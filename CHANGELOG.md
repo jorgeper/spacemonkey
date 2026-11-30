@@ -44,6 +44,7 @@
 
 ### Changed
 
+- A call whose `params` is there but not an object is refused with 400, as a body that is no call is.
 - An app may have a method named `status`: it takes the place of the kit's.
 - Everything the command line prints is made inert: control characters and the characters that reorder
   text are shown as U+FFFD.

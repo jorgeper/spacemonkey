@@ -67,6 +67,7 @@ async function rpcReply(core: Core, caller: Caller, body: string | null): Promis
     parsed = null;
   }
   if (!isObject(parsed) || typeof parsed.method !== "string" || parsed.method === "") return refuse(400, SAID.badCall);
+  if (parsed.params !== undefined && !isObject(parsed.params)) return refuse(400, SAID.badCall);
   try {
     return json({ ok: true, result: await core.call(caller, parsed.method, parsed.params ?? {}) });
   } catch (e) {

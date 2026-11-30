@@ -46,6 +46,7 @@ test("the core port takes the owner's token for every call, and nothing without 
   expect((await core("/rpc", post("album.list", {}, as("wrong")))).status).toBe(401);
   expect((await core("/nothing")).status).toBe(404);
   expect((await core("/rpc", { method: "POST", headers: as(token), body: "not json" })).status).toBe(400);
+  for (const params of [[1], "x", 5, null]) expect((await core("/rpc", post("album.list", params as object, as(token)))).status).toBe(400);
   const refused = await (await core("/rpc", post("album.create", {}, as(token)))).json();
   expect(refused).toMatchObject({ ok: false, error: { code: "invalid" } });
 });
