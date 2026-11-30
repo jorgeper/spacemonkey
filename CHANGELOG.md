@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-11-30)
+
+For whatever is written against an app: its API says what it gives, and only grows unless a break is meant.
+
 ### Added
 
 - `output` on a method: what it gives, as a zod schema. `run` must return it, the answer is checked as the
