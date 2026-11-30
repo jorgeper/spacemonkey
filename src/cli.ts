@@ -1,6 +1,7 @@
-import { call, CliError, mcpTokenName, type Target, usageError, where } from "./client.ts";
+import { call, CliError, events, mcpTokenName, type Target, usageError, where } from "./client.ts";
 import { type AppDef, checkDef, describe } from "./core.ts";
 import { ensureHome, ensureToken, homeDir, paths } from "./home.ts";
+import { inert, safeJson } from "./inert.ts";
 import { serveStdio, toolsOf } from "./mcp.ts";
 import { inputSchema, type Method, type Table } from "./methods.ts";
 import { type Io, runServe } from "./serve.ts";
@@ -22,9 +23,10 @@ function valueFor(key: string, prop: Record<string, unknown>, text: string): unk
 /**
  * A command's arguments as the method's input. Each field is a flag (`--title Trips`, `--title=Trips`); a
  * field that is true or false takes no value (`--all`, `--no-all`); a list is its flag given more than once.
- * Words without a flag fill the required fields in the order the method declares them. `--json` gives the
- * whole input at once. What a value must be is checked by the core, not here. A text
- * field given as `-` is read from standard input by `run`.
+ * Words without a flag fill the required fields in the order the method declares them, a list that is the last
+ * of them taking every word left. `--params` gives the whole input at once, as a JSON object. After `--`
+ * every word is a word, dashes and all. What a value must be is checked by the core, not here. A text field
+ * given as `-` is read from standard input by `run`.
  */
 export function parseArgs(schema: Schema, args: readonly string[]): Record<string, unknown> {
   const props = schema.properties;
@@ -33,7 +35,11 @@ export function parseArgs(schema: Schema, args: readonly string[]): Record<strin
   const words: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (!arg.startsWith("--") || arg === "--") {
+    if (arg === "--") {
+      words.push(...args.slice(i + 1));
+      break;
+    }
+    if (!arg.startsWith("--")) {
       words.push(arg);
       continue;
     }
@@ -45,14 +51,14 @@ export function parseArgs(schema: Schema, args: readonly string[]): Record<strin
       if (v === undefined) throw usageError(`--${flag} needs a value.`);
       return v;
     };
-    if (flag === "json") {
+    if (flag === "params") {
       let given: unknown;
       try {
         given = JSON.parse(next());
       } catch {
-        throw usageError("--json takes a JSON object.");
+        throw usageError("--params takes a JSON object.");
       }
-      if (typeof given !== "object" || given === null || Array.isArray(given)) throw usageError("--json takes a JSON object.");
+      if (typeof given !== "object" || given === null || Array.isArray(given)) throw usageError("--params takes a JSON object.");
       Object.assign(out, given);
       continue;
     }
@@ -69,11 +75,16 @@ export function parseArgs(schema: Schema, args: readonly string[]): Record<strin
     else out[key] = valueFor(key, prop, next());
   }
   const open = (schema.required ?? []).filter((k) => out[k] === undefined);
-  if (words.length > open.length) throw usageError(`"${words[open.length]}" is one word too many.`);
+  const last = open.at(-1);
+  const rest = last !== undefined && props[last]!.type === "array";
+  if (words.length > open.length && !rest) throw usageError(`"${words[open.length]}" is one word too many.`);
   words.forEach((word, i) => {
-    const key = open[i]!;
-    out[key] = props[key]!.type === "array" ? [valueFor(key, props[key]!, word)] : valueFor(key, props[key]!, word);
+    const key = open[Math.min(i, open.length - 1)]!;
+    const value = valueFor(key, props[key]!, word);
+    out[key] = props[key]!.type === "array" ? [...((out[key] as unknown[] | undefined) ?? []), value] : value;
   });
+  // A list that is the last required field and got no word is an empty one.
+  if (rest && out[last] === undefined) out[last] = [];
   return out;
 }
 
@@ -85,17 +96,18 @@ function usage(name: string, m: Method): string {
   return [name.replaceAll(".", " "), ...required.map((k) => `<${k}>`), ...optional.map((k) => `[${asFlag(k)}]`)].join(" ");
 }
 
+/** The kit's own commands. An app's command of the same name takes the place of `setup`, `version` or `mcp`. */
 const OWN: [string, string][] = [
   ["setup", "Make this app's folder and the owner's token."],
   ["serve", "Run the core. `--as <login>` takes every visitor of the page to be that person, to try it on one computer."],
   ["mcp", "Serve the tools as an MCP server over stdio, for an agent."],
-  ["help", "This list, or `help <command>` for one command."],
+  ["help", "This list, or `help <command>` for one command. `--json` after any command prints its result as JSON."],
   ["version", "The version."],
 ];
 
 function help(def: AppDef, table: Table): string {
   const rows: [string, string][] = [
-    ...OWN,
+    ...OWN.filter(([name]) => !Object.hasOwn(def.commands ?? {}, name)),
     ...Object.entries(def.commands ?? {}).map(([name, c]): [string, string] => [name, c.about]),
     ...Object.entries(table).map(([name, m]): [string, string] => [usage(name, m), m.about]),
   ];
@@ -127,16 +139,33 @@ const show = (m: Method, result: unknown): string => {
   return typeof result === "string" ? result : JSON.stringify(result, null, 2);
 };
 
+/** The app's command the first words of `args` name, the one of most words first, and the words after it. */
+function commandOf(def: AppDef, args: readonly string[]): { name: string; rest: string[] } | null {
+  for (let n = Math.min(args.length, 4); n > 0; n--) {
+    const name = args.slice(0, n).join(" ");
+    if (Object.hasOwn(def.commands ?? {}, name)) return { name, rest: args.slice(n) };
+  }
+  return null;
+}
+
 /**
  * The app's command line: what `args` asks for, done, with the exit code. Every method is a command (its
  * name with spaces for dots), run by the core that is running; `serve`, `setup`, `mcp`, `help` and `version`
- * are the kit's own, and the app's `commands` come before its methods.
+ * are the kit's own, and the app's `commands` (each named by one word or a few) come before its methods and
+ * before the kit's `setup`, `mcp` and `version`. `--json` among a method's words prints its result as JSON.
+ * Everything printed is made inert first (see `inert`): what is stored is never a terminal's instruction.
  */
-export async function run(def: AppDef, args: readonly string[], io: Io, target: Target = {}): Promise<number> {
+export async function run(def: AppDef, args: readonly string[], given: Io, target: Target = {}): Promise<number> {
   checkDef(def);
   const table = describe(def);
   const home = target.home ?? homeDir(def.name);
+  const io: Io = { ...given, out: (s) => given.out(inert(s)), err: (s) => given.err(inert(s)) };
   try {
+    const own = commandOf(def, args);
+    if (own !== null && own.name !== "serve" && own.name !== "help") {
+      const at = { ...target, home };
+      return await def.commands![own.name]!.run(own.rest, { ...io, call: (method, params) => call(def, method, params, at), events: () => events(def, at), target: at });
+    }
     const [first, ...rest] = args;
     if (first === undefined || first === "help" || first === "--help" || first === "-h") {
       const named = methodOf(table, rest);
@@ -166,7 +195,7 @@ export async function run(def: AppDef, args: readonly string[], io: Io, target: 
       await serveStdio(process.stdin, (message) => process.stdout.write(`${JSON.stringify(message)}\n`), {
         name: def.name,
         version: def.version,
-        instructions: def.about,
+        instructions: def.instructions ?? def.about,
         tools: toolsOf(table),
         call: (method, params) =>
           call(def, method, params, at).then(
@@ -176,8 +205,6 @@ export async function run(def: AppDef, args: readonly string[], io: Io, target: 
       });
       return 0;
     }
-    const own = def.commands?.[first];
-    if (own !== undefined) return await own.run(rest, { ...io, call: (method, params) => call(def, method, params, { ...target, home }) });
     const named = methodOf(table, args);
     if (named === null) throw usageError(`There is no command "${first}". See \`${def.name} help\`.`);
     const m = table[named.name]!;
@@ -186,7 +213,10 @@ export async function run(def: AppDef, args: readonly string[], io: Io, target: 
       return 0;
     }
     const schema = inputSchema(m);
-    const input = parseArgs(schema, named.rest);
+    const cut = named.rest.indexOf("--");
+    const flags = cut === -1 ? named.rest : named.rest.slice(0, cut);
+    const asJson = flags.includes("--json");
+    const input = parseArgs(schema, asJson ? named.rest.filter((w, i) => w !== "--json" || (cut !== -1 && i > cut)) : named.rest);
     // `-` for a text field is what is piped in: `photos note add - < list.txt`.
     const piped = Object.keys(input).filter((k) => input[k] === "-" && schema.properties[k]?.type === "string");
     if (piped.length > 1) throw usageError("Only one field can be read from standard input.");
@@ -194,7 +224,8 @@ export async function run(def: AppDef, args: readonly string[], io: Io, target: 
       if (io.input === undefined) throw usageError("There is no standard input to read here.");
       input[piped[0]!] = await io.input();
     }
-    io.out(show(m, await call(def, named.name, input, { ...target, home })));
+    const result = await call(def, named.name, input, { ...target, home });
+    io.out(asJson ? safeJson(result) : show(m, result));
     return 0;
   } catch (e) {
     if (!(e instanceof CliError)) throw e;

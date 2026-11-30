@@ -73,11 +73,18 @@ That is the whole program. What it is depends on how it is run:
 | You run | It is |
 |---|---|
 | `photos serve` | The core: opens the store, runs the migrations, listens on both ports. |
-| `photos album create Trips` | The command line: checks the words against `album.create` and asks the running core. A text field given as `-` is read from standard input. |
+| `photos album create Trips` | The command line: checks the words against `album.create` and asks the running core. A text field given as `-` is read from standard input; `--json` prints the result as JSON, `--params '{…}'` gives the whole input at once, and after `--` every word is a word. |
 | `photos mcp` | An MCP server over stdio, with one tool for each method agents may call. |
 | `photos setup`, `help`, `version` | The kit's own. |
 
-Every app also has `me`, `status`, and `token create`, `token list` and `token revoke`.
+Every app also has `me`, `status`, and `token create`, `token list` and `token revoke`. An app's own
+`status` takes the place of the kit's, and its `commands` (one word or a few, like `album delete`) come
+before its methods and before the kit's `setup`, `mcp` and `version`. What the command line prints is made
+inert first: a stored name cannot move the cursor or clear the screen.
+
+A command line can also be signed in to someone else's app as a person: `run(def, args, io, { page: { address,
+bearer } })` calls through that page, with a bearer the app's `identify` knows, and `events(def, target)` opens
+the events socket of either port.
 
 ## Who may call what
 

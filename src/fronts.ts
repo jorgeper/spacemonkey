@@ -240,7 +240,7 @@ export function mcpServer(core: Core, caller: Caller): McpServer {
   return {
     name: core.def.name,
     version: core.def.version,
-    instructions: core.def.about,
+    instructions: core.def.instructions ?? core.def.about,
     tools: toolsOf(core.table),
     call: async (method, params) => {
       try {

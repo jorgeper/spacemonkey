@@ -21,9 +21,25 @@
 - `headers` in an app's description: added to every answer on the page port, refusals and the events socket
   included.
 
+- On the command line `--json` prints a method's result as JSON, and after `--` every word is a word.
+- A list that is the last required field takes every word left on the command line (an empty list when
+  none is left).
+- An app's `commands` may be named by several words (`album delete`), and one named `setup`, `version` or
+  `mcp` takes the kit's place. They are given `events()` and the `target` too.
+- A command line can call as a person through an app's page: `target.page` is its address and a bearer the
+  app's `identify` knows. `events(def, target)` opens the events socket, on either port.
+- `instructions`: what agents are told about the app, when it is more than `about`.
+- `inert` and `safeJson`: text and JSON made safe to print to a terminal.
+
 ### Changed
 
 - An app may have a method named `status`: it takes the place of the kit's.
+- Everything the command line prints is made inert: control characters and the characters that reorder
+  text are shown as U+FFFD.
+
+### Breaking
+
+- `--json` no longer gives a method's whole input: use `--params '{…}'`.
 
 ## 0.2.0 (2026-11-30)
 

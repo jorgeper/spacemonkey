@@ -4,6 +4,7 @@ import { type Clock, realClock } from "./clock.ts";
 import { RpcError } from "./errors.ts";
 import { Hub } from "./hub.ts";
 import { loadConfig, paths } from "./home.ts";
+import type { Target } from "./client.ts";
 import type { Log } from "./log.ts";
 import { type Caller, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
 import { type Migration, openStore } from "./store.ts";
@@ -28,16 +29,28 @@ export type RouteCtx = {
 /** The app's own answer to a request on the page port that is not a call, or undefined to leave it to the kit. */
 export type Route = (req: Request, ctx: RouteCtx) => Response | undefined | Promise<Response | undefined>;
 
-/** What the command line gives a command of the app's own. */
-export type CommandIo = { out: (s: string) => void; err: (s: string) => void; call: <T>(method: string, params?: object) => Promise<T> };
+/**
+ * What the command line gives a command of the app's own: where to write (made inert), the calls and the
+ * events of the core it was pointed at, and that `target` itself; `input` reads standard input when there is one.
+ */
+export type CommandIo = {
+  out: (s: string) => void;
+  err: (s: string) => void;
+  input?: () => Promise<string>;
+  call: <T>(method: string, params?: object) => Promise<T>;
+  events: () => Promise<WebSocket>;
+  target: Target;
+};
 
 /** Everything an app tells the kit about itself. */
 export type AppDef = {
   /** Lower-case, like `photos`: the command, the home folder (`~/.photos`) and the start of its environment variables. */
   name: string;
   version?: string;
-  /** One sentence saying what the app is: the top of `help`, and what agents are told. */
+  /** One sentence saying what the app is: the top of `help`, and what agents are told unless `instructions` says more. */
   about?: string;
+  /** What an agent is told about the app and its tools, when it is more than `about`. */
+  instructions?: string;
   /** The core's port, on 127.0.0.1 only. The page port is the next one unless `pagePort` names it. */
   port: number;
   pagePort?: number;
@@ -81,7 +94,10 @@ export type AppDef = {
    * refuses the connection (a sign-in that ended since the request came in, say).
    */
   hello?: (caller: Caller) => object | null | undefined;
-  /** Commands that are not methods, by their first word: a terminal chat, an import. */
+  /**
+   * Commands that are not methods, by their words (`chat`, or `group delete`): a terminal chat, an import, one
+   * that asks before it acts. They come before the methods, and before the kit's `setup`, `mcp` and `version`.
+   */
   commands?: Record<string, { about: string; run(args: string[], io: CommandIo): Promise<number> | number }>;
 };
 

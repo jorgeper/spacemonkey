@@ -17,11 +17,11 @@ test("words fill the required fields, and each field is a flag", () => {
   expect(parseArgs(create, ["--title", "Trips", "--year", "2026"])).toEqual({ title: "Trips", year: 2026 });
   expect(parseArgs(create, ["--year=2026", "Trips", "--shared"])).toEqual({ title: "Trips", year: 2026, shared: true });
   expect(parseArgs(create, ["Trips", "--no-shared", "--tags", "sea", "--tags", "sun"])).toEqual({ title: "Trips", shared: false, tags: ["sea", "sun"] });
-  expect(parseArgs(create, ["--json", '{"title":"Trips","year":1}'])).toEqual({ title: "Trips", year: 1 });
+  expect(parseArgs(create, ["--params", '{"title":"Trips","year":1}'])).toEqual({ title: "Trips", year: 1 });
 });
 
 test("a command used wrongly says how, and exits 2", () => {
-  for (const args of [["Trips", "More"], ["--nothing", "x"], ["Trips", "--year", "soon"], ["Trips", "--year"], ["--json", "[]"]]) {
+  for (const args of [["Trips", "More"], ["--nothing", "x"], ["Trips", "--year", "soon"], ["Trips", "--year"], ["--params", "[]"]]) {
     expect(() => parseArgs(create, args)).toThrow(expect.objectContaining({ exit: 2 }));
   }
 });
@@ -119,4 +119,68 @@ test("MCP over stdio: a line in, a line out, and nothing for a notification or a
   expect(calls).toEqual([["album.create", { title: "Trips" }]]);
   expect(written[2].result).toEqual({ content: [{ type: "text", text: "made" }], isError: false });
   expect(written[3].error.code).toBe(-32601);
+});
+
+test("--json prints the result as JSON, and what is printed can never be a terminal's instruction", async () => {
+  expect(await cli("album", "create", "Red\x1b[2Jalert‮", "--json")).toBe(0);
+  const line = out.pop()!;
+  expect(line).not.toMatch(/[\x1b‮]/);
+  expect(JSON.parse(line)).toMatchObject({ title: "Red\x1b[2Jalert‮" });
+  expect(await cli("album", "list")).toBe(0);
+  expect(out.pop()).toBe("Red�[2Jalert�");
+  // After --, every word is a word: an album may be called --json.
+  expect(await cli("album", "create", "--", "--json")).toBe(0);
+  expect(JSON.parse(out.pop()!)).toMatchObject({ title: "--json" });
+});
+
+test("a list that is the last required field takes every word left", () => {
+  const schema = { type: "object" as const, properties: { slug: { type: "string" }, title: { type: "string" }, members: { type: "array", items: { type: "string" } } }, required: ["slug", "title", "members"] };
+  expect(parseArgs(schema, ["family", "The family", "ana", "bo"])).toEqual({ slug: "family", title: "The family", members: ["ana", "bo"] });
+  expect(parseArgs(schema, ["family", "The family"])).toEqual({ slug: "family", title: "The family", members: [] });
+  expect(parseArgs(schema, ["--", "-x", "-1 title", "--ana"])).toEqual({ slug: "-x", title: "-1 title", members: ["--ana"] });
+});
+
+test("an app's commands may be several words, and stand in for the kit's setup and version", async () => {
+  const said: string[] = [];
+  const def = {
+    ...albums,
+    commands: {
+      version: { about: "Its own version.", run: (_: string[], c: { out(s: string): void }) => (c.out("v-own"), 0) },
+      "album delete": { about: "Asks first.", run: (args: string[], c: { out(s: string): void }) => (said.push(...args), c.out("asked"), 3) },
+    },
+  };
+  expect(await run(def, ["version"], io, { home, port: app.port })).toBe(0);
+  expect(out.pop()).toBe("v-own");
+  expect(await run(def, ["album", "delete", "7", "--yes"], io, { home, port: app.port })).toBe(3);
+  expect(said).toEqual(["7", "--yes"]);
+  expect(await run(def, ["album", "list"], io, { home, port: app.port })).toBe(0);
+  expect(await run(def, ["help"], io, { home, port: app.port })).toBe(0);
+  expect(out.pop()).toContain("albums album delete");
+});
+
+test("a command line can call as a person through the page, with a bearer the app's identify knows", async () => {
+  const def = {
+    ...albums,
+    identify: (req: Request) => (req.headers.get("authorization") === "Bearer s3cret" ? { id: "ada", role: "member" } : null),
+  };
+  const { home: h } = albumsHome();
+  const running = await start(def, h);
+  const page = { address: `http://127.0.0.1:${running.pagePort}`, bearer: "s3cret" };
+  try {
+    expect(await run(def, ["me"], io, { page })).toBe(0);
+    expect(out.pop()).toBe("ada (member)");
+    expect(await run(def, ["album", "delete", "--id", "1"], io, { page })).toBe(1);
+    expect(err.pop()).toBe("You may not do that.");
+    expect(await run(def, ["me"], io, { page: { ...page, bearer: "wrong" } })).toBe(1);
+    expect(err.pop()).toBe("You are not signed in.");
+    const { events } = await import("../src/client.ts");
+    const ws = await events(def, { page });
+    const got = new Promise<unknown>((resolve) => (ws.onmessage = (m) => resolve(JSON.parse(String(m.data)))));
+    await run(def, ["album", "create", "Trips"], io, { page });
+    expect(await got).toMatchObject({ type: "album" });
+    ws.close();
+    await expect(events(def, { page: { ...page, bearer: "wrong" } })).rejects.toMatchObject({ code: "signed_out" });
+  } finally {
+    running.stop();
+  }
 });
