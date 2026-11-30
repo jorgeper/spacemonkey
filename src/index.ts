@@ -9,4 +9,4 @@ export { headerWords, type IdentityOptions, proxyIdentity, tailscaleIdentity } f
 export type { Log } from "./log.ts";
 export { type Caller, type Ctx, type Match, type Method, method, type Person, roleOf, type Table, type To } from "./methods.ts";
 export { type Opened, open, type Running, start } from "./serve.ts";
-export type { Migration } from "./store.ts";
+export { type Migration, openStore } from "./store.ts";

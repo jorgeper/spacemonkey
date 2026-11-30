@@ -30,6 +30,8 @@
   app's `identify` knows. `events(def, target)` opens the events socket, on either port.
 - `instructions`: what agents are told about the app, when it is more than `about`.
 - `inert` and `safeJson`: text and JSON made safe to print to a terminal.
+- `openStore(file, migrations)`: the store as the core opens it, for an app's own setup that writes to it
+  before any core has run.
 - `core.callNow(caller, method, params)`: `call` for a method that answers at once, with its events sent
   before it returns, for an app whose methods are all synchronous.
 - `refused` in an app's description: the sentence a caller is told when they may not call a method.
