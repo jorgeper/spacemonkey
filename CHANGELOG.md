@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0 (2026-11-30)
+
 ### Added
 
 - The first version. An app declares its methods once and is a core with a SQLite store, a command line, a
