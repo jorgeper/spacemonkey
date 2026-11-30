@@ -61,7 +61,7 @@ export type Ctx = {
  * One thing the app can do. Declared once, it is a call on `/rpc`, a command on the command line and, when
  * agents may call it, an MCP tool.
  */
-export type Method<S extends z.ZodObject = z.ZodObject> = {
+export type Method<S extends z.ZodObject = z.ZodObject, O extends z.ZodType = z.ZodType> = {
   /** One sentence saying what it does: the command's help and the tool's description. */
   about: string;
   /**
@@ -75,15 +75,22 @@ export type Method<S extends z.ZodObject = z.ZodObject> = {
   changes?: boolean;
   /** What it takes. Left out, it takes nothing. */
   input?: S;
-  run(ctx: Ctx, input: z.infer<S>): unknown;
+  /**
+   * What it gives. Left out, it gives whatever `run` returns and nothing says what that is. With it, the
+   * answer is checked as the input is: a field it does not name is left out, and an answer that does not fit
+   * is the method's mistake ("internal" to the caller, and logged). It is also what the app's API file says
+   * a caller can count on (see `checkApi`).
+   */
+  output?: O;
+  run(ctx: Ctx, input: z.infer<S>): z.input<O> | Promise<z.input<O>>;
   /** How the command line prints the result, given the input it was called with. Left out, text is printed as it is and anything else as JSON. */
   show?(result: any, input: any): string;
 };
 
-export type Table = Record<string, Method<any>>;
+export type Table = Record<string, Method<any, any>>;
 
-/** Declares one method, so that `run` knows the type of its input. */
-export const method = <S extends z.ZodObject>(m: Method<S>): Method<S> => m;
+/** Declares one method, so that `run` knows the type of its input and, when `output` is given, of its answer. */
+export const method = <S extends z.ZodObject, O extends z.ZodType = z.ZodType>(m: Method<S, O>): Method<S, O> => m;
 
 const NAME = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*$/;
 const NOTHING = z.object({});
@@ -101,6 +108,26 @@ export const agentMethods = (table: Table): [string, Method][] => Object.entries
 export function inputSchema(m: Method): { type: "object"; properties: Record<string, Record<string, unknown>>; required?: string[] } {
   const { $schema: _, ...schema } = z.toJSONSchema(m.input ?? NOTHING, { io: "input" }) as Record<string, unknown>;
   return { type: "object", properties: {}, ...schema } as ReturnType<typeof inputSchema>;
+}
+
+/** A method's answer as a JSON Schema, when it says what it gives. */
+export function outputSchema(m: Method): Record<string, unknown> | undefined {
+  if (m.output === undefined) return undefined;
+  const { $schema: _, ...schema } = z.toJSONSchema(m.output, { io: "output" }) as Record<string, unknown>;
+  return schema;
+}
+
+/**
+ * A method's answer as it is given to the caller: as it is when the method does not say what it gives, else
+ * with only what its `output` names. Throws when the answer does not fit, naming the field and never its value.
+ */
+export function checked(name: string, m: Method, result: unknown): unknown {
+  if (m.output === undefined) return result;
+  const parsed = m.output.safeParse(result);
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  const at = issue === undefined || issue.path.length === 0 ? "" : ` at "${issue.path.join(".")}"`;
+  throw new Error(`${name} gave an answer its output does not describe${at}: ${issue?.code ?? "invalid"}`);
 }
 
 /** Throws when a table cannot be served: a name that is not lower-case words joined by dots. */

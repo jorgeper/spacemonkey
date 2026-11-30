@@ -1,3 +1,4 @@
+export { type Api, type ApiMethod, apiOf, breaks, checkApi } from "./api.ts";
 export { app, parseArgs, run } from "./cli.ts";
 export { call, CliError, events, pagePost, type Target, usageError } from "./client.ts";
 export { inert, safeJson } from "./inert.ts";

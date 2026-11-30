@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- `output` on a method: what it gives, as a zod schema. `run` must return it, the answer is checked as the
+  input is (a field `output` does not name is left out; an answer that does not fit is "internal", logged
+  with the field's name), and a method without it works as before.
+- `checkApi(def, file)`, for one test: `file` is the app's API (every method, who may call it, what it takes
+  and gives), written on the first run. The test fails when the app no longer matches it:
+  `SPACEMONKEY_API=write` keeps an API that only grew, and only `SPACEMONKEY_API=break` keeps one that would
+  stop a caller working. `apiOf(def)` and `breaks(before, after)` are exported too. A new app has the test.
+
 ## 0.3.0 (2026-11-30)
 
 For a second app: a messenger, with its own sign-in, events and command line.

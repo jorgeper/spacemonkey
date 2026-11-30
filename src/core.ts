@@ -6,7 +6,7 @@ import { Hub } from "./hub.ts";
 import { loadConfig, paths } from "./home.ts";
 import type { Target } from "./client.ts";
 import type { Log } from "./log.ts";
-import { type Caller, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
+import { type Caller, checked, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
 import { type Migration, openStore } from "./store.ts";
 import { Tokens } from "./tokens.ts";
 
@@ -276,7 +276,10 @@ export class Core {
       clock: this.clock,
       home: this.home,
     };
-    return m.run(ctx, input as never);
+    const result: unknown = m.run(ctx, input as never);
+    if (m.output === undefined) return result;
+    const isPromise = typeof (result as { then?: unknown } | null)?.then === "function";
+    return isPromise ? (result as Promise<unknown>).then((r) => checked(name, m, r)) : checked(name, m, result);
   }
 
   /** The caller an access token is, or null. */

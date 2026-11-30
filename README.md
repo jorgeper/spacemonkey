@@ -86,6 +86,49 @@ A command line can also be signed in to someone else's app as a person: `run(def
 bearer } })` calls through that page, with a bearer the app's `identify` knows, and `events(def, target)` opens
 the events socket of either port.
 
+## An API that only grows
+
+Anything written against an app (another program, a phone app, an agent's habits) keeps working as long as
+the app's API only grows. A method says what it gives as well as what it takes:
+
+```ts
+const Album = z.object({ id: z.number().int(), title: z.string() });
+
+"album.create": method({
+  about: "Make an album.",
+  input: z.object({ title: z.string().min(1) }),
+  output: Album,
+  run: ({ db }, { title }) => /* typed: must give an Album */,
+}),
+```
+
+With `output`, the answer is checked like the input: a field it does not name is left out, and an answer that
+does not fit is an "internal" error, logged with the field's name. Without it, the answer is whatever `run`
+returns.
+
+One test holds the app to what it has given out:
+
+```ts
+import { checkApi } from "spacemonkey";
+
+test("the API only grows", () => {
+  expect(checkApi(def, join(import.meta.dir, "..", "api.json"))).toEqual([]);
+});
+```
+
+`api.json` is every method with who may call it, what it takes and what it gives, written on the first run
+and kept with the code. It is also what to write a client from. After that:
+
+| What changed | The test |
+|---|---|
+| Nothing | passes |
+| A new method, a role let in, a new input field that may be left out, a new output field, a looser limit | fails until `SPACEMONKEY_API=write bun test` writes the file again |
+| A method gone or closed to a role, a tool renamed, an input that asks for more or lost a field, an output that lost a field or changed its kind | fails, saying each one; `SPACEMONKEY_API=break bun test` keeps it, when it is meant |
+
+So a caller should ignore fields it does not know, and a break is something you decide, not something that
+slips in. `apiOf(def)` gives the API as it is written now and `breaks(before, after)` the sentences, for a
+tool of your own. An app's own routes are not in the file: only its methods are.
+
 ## Who may call what
 
 Each method says who may call it, in `who`. The check is made by the core on every call, wherever it came from.

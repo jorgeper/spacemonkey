@@ -6,7 +6,9 @@ export const migrations = [
   "CREATE TABLE note (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL) STRICT",
 ];
 
-export type Note = { id: number; text: string; by: string; at: number };
+/** A note as every method gives it. What a method says it gives is what the app's API file (`api.json`) holds it to. */
+const Note = z.object({ id: z.number().int(), text: z.string(), by: z.string(), at: z.number().int() });
+export type Note = z.infer<typeof Note>;
 
 /**
  * Everything __Name__ can do. Each method is at once a call from the page, a command (`__name__ note add
@@ -17,6 +19,7 @@ export const methods: Table = {
   "note.list": method({
     about: "The notes, newest first.",
     who: ["member", "agent"],
+    output: z.array(Note),
     run: ({ db }) => db.query<Note, []>("SELECT id, text, by, at FROM note ORDER BY id DESC").all(),
     show: (notes: Note[]) => (notes.length === 0 ? "No notes yet." : notes.map((n) => `${n.id}  ${n.text}`).join("\n")),
   }),
@@ -26,6 +29,7 @@ export const methods: Table = {
     who: ["member", "agent"],
     changes: true,
     input: z.object({ text: z.string().trim().min(1).max(2000).describe("What the note says.") }),
+    output: Note,
     run({ db, caller, clock, emit }, { text }) {
       const by = caller.kind === "person" ? caller.person.id : caller.kind;
       const note = db.query<Note, [string, string, number]>("INSERT INTO note (text, by, at) VALUES (?, ?, ?) RETURNING id, text, by, at").get(text, by, clock.now())!;
@@ -41,6 +45,7 @@ export const methods: Table = {
     who: ["member"],
     changes: true,
     input: z.object({ id: z.number().int().describe("The note's number.") }),
+    output: z.object({ id: z.number().int() }),
     run({ db, emit }, { id }) {
       if (db.run("DELETE FROM note WHERE id = ?", [id]).changes === 0) throw new RpcError("not_found", `There is no note ${id}.`);
       emit({ type: "note_gone", id });
