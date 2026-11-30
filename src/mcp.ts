@@ -1,12 +1,12 @@
 import { createInterface } from "node:readline";
-import { agentMethods, inputSchema, type Table } from "./methods.ts";
+import { agentMethods, inputSchema, type Table, toolName } from "./methods.ts";
 
-/** One MCP tool: a method agents may call, under a name MCP allows (`album.create` is `album_create`). */
+/** One MCP tool: a method agents may call, under a name MCP allows (`album.create` is `album_create`, unless the method names its `tool`). */
 export type Tool = { name: string; method: string; description: string; inputSchema: object; changes: boolean };
 
 /** The tools of a table: one for each method whose `who` has "agent", and no other. */
 export const toolsOf = (table: Table): Tool[] =>
-  agentMethods(table).map(([name, m]) => ({ name: name.replaceAll(".", "_"), method: name, description: m.about, inputSchema: inputSchema(m), changes: m.changes === true }));
+  agentMethods(table).map(([name, m]) => ({ name: toolName(name, m), method: name, description: m.about, inputSchema: inputSchema(m), changes: m.changes === true }));
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 

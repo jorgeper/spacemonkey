@@ -67,6 +67,8 @@ export type AppDef = {
   web?: string;
   /** Who a request on the page port comes from. Left out, nobody can call through the page port. */
   identify?: Identify;
+  /** Headers added to every answer on the page port, refusals and the events socket included: a policy for what the page may load. */
+  headers?: Record<string, string>;
   /** Requests on the page port that are not calls: an upload, a download, a webhook. */
   routes?: Route;
   /**
@@ -85,7 +87,7 @@ export type AppDef = {
 
 const APP_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 /** Names the kit's own commands and methods use. */
-const RESERVED = ["me", "status", "token.create", "token.list", "token.revoke"];
+const RESERVED = ["me", "token.create", "token.list", "token.revoke"];
 
 /** Throws when an app's description cannot be run. */
 export function checkDef(def: AppDef): void {
@@ -97,7 +99,7 @@ export function checkDef(def: AppDef): void {
 /** What a call leaves to do once it has returned, in order: an event to send, or connections to end. */
 type Pending = { event: object; to?: To } | { end: Match };
 
-/** The methods every app has. */
+/** The methods every app has. An app's own `status` takes the place of the kit's. */
 function builtins(core: Core, tokens: Tokens): Table {
   const name = z.object({ name: z.string().describe("The token's name, like laptop.") });
   return {

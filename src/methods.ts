@@ -69,6 +69,8 @@ export type Method<S extends z.ZodObject = z.ZodObject> = {
    * "*" for anyone the fronts let in. Left out, only the owner may.
    */
   who?: readonly string[];
+  /** The MCP tool's name, when agents may call it and it is not the method's with `_` for `.`. */
+  tool?: string;
   /** Whether it changes anything. Tools are marked read-only without it. */
   changes?: boolean;
   /** What it takes. Left out, it takes nothing. */
@@ -103,10 +105,21 @@ export function inputSchema(m: Method): { type: "object"; properties: Record<str
 
 /** Throws when a table cannot be served: a name that is not lower-case words joined by dots. */
 export function checkTable(table: Table): void {
-  for (const name of Object.keys(table)) {
+  const tools = new Set<string>();
+  for (const [name, m] of Object.entries(table)) {
     if (!NAME.test(name)) throw new Error(`The method name "${name}" must be lower-case words joined by dots, like "album.create".`);
+    if (!m.who?.includes("agent") && !m.who?.includes("*")) continue;
+    const tool = toolName(name, m);
+    if (!TOOL.test(tool)) throw new Error(`The tool name "${tool}" must be letters, digits, _ and -, up to 64.`);
+    if (tools.has(tool)) throw new Error(`Two methods are the tool "${tool}".`);
+    tools.add(tool);
   }
 }
+
+const TOOL = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The name a method has as an MCP tool. */
+export const toolName = (name: string, m: Method): string => m.tool ?? name.replaceAll(".", "_");
 
 /** What is wrong with an input, as one sentence naming the field. */
 function problem(error: z.ZodError): string {

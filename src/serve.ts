@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { Clock } from "./clock.ts";
 import { type AppDef, Core } from "./core.ts";
-import { type Front, pageRoute, serveCore, servePage } from "./fronts.ts";
+import { type Front, pageRoute, serveCore, servePage, withHeaders } from "./fronts.ts";
 import { loadConfig, origins, ownerToken, paths, ports } from "./home.ts";
 import { acquireLock, CORE_LOCK, LockHeldError, releaseLock } from "./lock.ts";
 import { jsonLogger, type Log } from "./log.ts";
@@ -33,7 +33,7 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
     const route = pageRoute(core, page, { origins: origins(core.config), as: opts.as });
     return {
       core,
-      fetch: async (req, srv) => (await route(req, srv)) ?? new Response(null, { status: 400 }),
+      fetch: async (req, srv) => withHeaders(core, (await route(req, srv)) ?? new Response(null, { status: 400 })),
       stop() {
         ended?.();
         core.stop();

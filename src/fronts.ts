@@ -309,7 +309,7 @@ export function pageRoute(
     if (isEvents) {
       const caller = await callerOf(req);
       if (caller === null) return refuse(401, SAID.forbidden);
-      return srv?.upgrade?.(req, { data: { caller, unsubscribe: null } }) ? undefined : refuse(400, SAID.notUpgraded);
+      return srv?.upgrade?.(req, { data: { caller, unsubscribe: null }, headers: core.def.headers }) ? undefined : refuse(400, SAID.notUpgraded);
     }
     if (core.def.routes !== undefined) {
       const caller = await callerOf(req);
@@ -326,6 +326,21 @@ export function pageRoute(
   };
 }
 
+/** `res` with the app's `headers` on it. */
+export function withHeaders(core: Core, res: Response): Response {
+  const add = Object.entries(core.def.headers ?? {});
+  if (add.length === 0) return res;
+  let out = res;
+  try {
+    for (const [k, v] of add) out.headers.set(k, v);
+  } catch {
+    // Headers that cannot be changed (a redirect's): the same answer, made anew.
+    out = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    for (const [k, v] of add) out.headers.set(k, v);
+  }
+  return out;
+}
+
 /** The page port: `pageRoute`, listening. */
 export function servePage(core: Core, page: Page, port: number, opts: PageOptions = {}): Front {
   const log = opts.log ?? (() => {});
@@ -336,10 +351,11 @@ export function servePage(core: Core, page: Page, port: number, opts: PageOption
     maxRequestBodySize: core.def.maxBody ?? BODY_ROOM,
     async fetch(req, srv) {
       try {
-        return await route(req, srv);
+        const res = await route(req, srv);
+        return res === undefined ? undefined : withHeaders(core, res);
       } catch (e) {
         log("page request failed", { method: req.method, error: e instanceof Error ? e.name : "unknown" });
-        return refuse(500, SAID.internal);
+        return withHeaders(core, refuse(500, SAID.internal));
       }
     },
     websocket: websocket(core),

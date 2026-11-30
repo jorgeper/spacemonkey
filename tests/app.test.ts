@@ -198,3 +198,24 @@ test("on the command line a text field given as - is read from standard input", 
   expect(err.pop()).toContain("standard input");
   running.stop();
 });
+
+test("an app's own status takes the kit's place, a method can name its tool, and headers go on every page answer", async () => {
+  const def = notes({
+    headers: { "content-security-policy": "default-src 'self'" },
+    routes: (req) => (new URL(req.url).pathname === "/away" ? Response.redirect("http://notes.example.net/", 302) : undefined),
+    methods: {
+      ...notes().methods,
+      status: method({ about: "Whether the notes are open.", who: ["agent", "member"], run: () => ({ open: true }) }),
+      "note.count": method({ about: "How many notes.", who: ["agent"], tool: "how_many", run: ({ db }) => db.query("SELECT count(*) AS n FROM note").get() }),
+    },
+  });
+  const app = await open(def, tmpHome());
+  expect(await app.core.call({ kind: "agent", name: "a" }, "status", {})).toEqual({ open: true });
+  const { toolsOf } = await import("../src/mcp.ts");
+  expect(toolsOf(app.core.table).map((t) => t.name)).toEqual(["me", "status", "how_many"]);
+  for (const res of [await app.fetch(post("note.list", {}, { "x-user": "ada" })), await app.fetch(new Request("http://notes.example.net/nothing")), await app.fetch(new Request("http://notes.example.net/away"))]) {
+    expect(res.headers.get("content-security-policy")).toBe("default-src 'self'");
+  }
+  app.stop();
+  expect(() => open(notes({ methods: { "a.b": method({ about: "", who: ["agent"], tool: "x y", run: () => 1 }) } }), tmpHome())).toThrow();
+});

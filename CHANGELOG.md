@@ -16,6 +16,14 @@
 - `ctx.call(method, params)` runs another of the app's methods as the same caller, checked as theirs; its
   events go out with the call's.
 - `open` and `start` take a `clock`, and `open` a `log`, for an app's tests.
+- `tool` on a method: its name as an MCP tool, when that is not the method's name with `_` for `.`, so an app
+  that had tools before keeps their names.
+- `headers` in an app's description: added to every answer on the page port, refusals and the events socket
+  included.
+
+### Changed
+
+- An app may have a method named `status`: it takes the place of the kit's.
 
 ## 0.2.0 (2026-11-30)
 
