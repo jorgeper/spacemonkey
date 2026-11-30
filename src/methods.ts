@@ -134,9 +134,15 @@ function problem(error: z.ZodError): string {
  * input. The permission comes first, so nobody learns what else exists: to anyone but the owner a method
  * that is not there is refused like one they may not call.
  */
-export function resolve(table: Table, caller: Caller, name: string, params: unknown): { method: Method; input: unknown } {
+export function resolve(
+  table: Table,
+  caller: Caller,
+  name: string,
+  params: unknown,
+  refused?: (caller: Caller, method: string) => string,
+): { method: Method; input: unknown } {
   const m = Object.hasOwn(table, name) ? table[name] : undefined;
-  if (!mayCall(caller, m?.who)) throw new RpcError("forbidden", "You may not do that.");
+  if (!mayCall(caller, m?.who)) throw new RpcError("forbidden", refused?.(caller, name) ?? "You may not do that.");
   if (m === undefined) throw new RpcError("not_found", "There is no such method.");
   if (typeof params !== "object" || params === null || Array.isArray(params)) throw new RpcError("invalid", "The parameters must be an object.");
   const parsed = (m.input ?? NOTHING).safeParse(params);

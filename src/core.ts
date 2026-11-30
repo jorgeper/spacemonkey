@@ -73,13 +73,19 @@ export type AppDef = {
   gate?: (req: Request) => Response | undefined | Promise<Response | undefined>;
   /**
    * Called once when the core starts, before it listens: for what takes time and is needed only by the
-   * running core, not by each command. What it returns is called when the core stops.
+   * running core, not by each command. `say` writes a line where `serve` writes (nowhere under `open`), for
+   * what the running core tells whoever watches it. What it returns is called when the core stops.
    */
-  started?: (core: Core) => void | (() => void) | Promise<void | (() => void)>;
+  started?: (core: Core, say: (line: string) => void) => void | (() => void) | Promise<void | (() => void)>;
   /** The folder with the page's `index.html`. Left out, the app has no page. */
   web?: string;
   /** Who a request on the page port comes from. Left out, nobody can call through the page port. */
   identify?: Identify;
+  /**
+   * The sentence a caller is told when they may not call a method (or it does not exist, for anyone but the
+   * owner). Left out, "You may not do that."
+   */
+  refused?: (caller: Caller, method: string) => string;
   /** Headers added to every answer on the page port, refusals and the events socket included: a policy for what the page may load. */
   headers?: Record<string, string>;
   /** Requests on the page port that are not calls: an upload, a download, a webhook. */
@@ -200,20 +206,49 @@ export class Core {
     try {
       result = await this.run(caller, name, params, pending);
     } catch (e) {
-      if (e instanceof RpcError) throw e;
-      this.log("method failed", { method: name, error: e });
-      throw new RpcError("internal", "Something went wrong; see the core log.");
+      throw this.failed(name, e);
     }
+    this.flush(pending);
+    return result ?? null;
+  }
+
+  /**
+   * `call` for a method whose `run` gives its answer at once: the answer, its events already sent, with
+   * nothing awaited in between. For an app whose methods are all synchronous, and its tests. A method that
+   * gives a promise is a mistake here (logged, and "internal" to the caller).
+   */
+  callNow(caller: Caller, name: string, params: unknown): unknown {
+    if (this.stopped) throw new RpcError("internal", "The core is stopping.");
+    const pending: Pending[] = [];
+    let result: unknown;
+    try {
+      result = this.run(caller, name, params, pending);
+      if (typeof (result as { then?: unknown } | null)?.then === "function") throw new Error(`${name} is not synchronous; use call.`);
+    } catch (e) {
+      throw this.failed(name, e);
+    }
+    this.flush(pending);
+    return result ?? null;
+  }
+
+  /** What the caller is told of a failure: its own `RpcError`, or "internal" for anything else, which is logged. */
+  private failed(name: string, e: unknown): RpcError {
+    if (e instanceof RpcError) return e;
+    this.log("method failed", { method: name, error: e });
+    return new RpcError("internal", "Something went wrong; see the core log.");
+  }
+
+  /** Sends a call's events and ends its connections, in the order the method asked. */
+  private flush(pending: Pending[]): void {
     for (const p of pending) {
       if ("end" in p) this.hub.end(p.end);
       else this.hub.send(p.event, p.to);
     }
-    return result ?? null;
   }
 
   /** Checks and runs one method, its events and ends kept in `pending`; a method it calls shares them. */
   private run(caller: Caller, name: string, params: unknown, pending: Pending[]): unknown {
-    const { method: m, input } = resolve(this.table, caller, name, params);
+    const { method: m, input } = resolve(this.table, caller, name, params, this.def.refused);
     const ctx: Ctx = {
       caller,
       db: this.db,

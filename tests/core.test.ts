@@ -156,3 +156,18 @@ test("me never gives what the app keeps about a sign-in", async () => {
   const me = await core.call({ kind: "person", person: { id: "ada", role: "member", data: { session: "s1" } } }, "me", {});
   expect(me).toEqual({ kind: "person", id: "ada", role: "member" });
 });
+
+test("callNow gives a synchronous method's answer at once, its events sent, and refuses one that is not", async () => {
+  const c = new Core(
+    { ...albums, refused: (caller, name) => `${caller.kind} may not ${name}.`, methods: { ...albums.methods, "album.later": method({ about: "Answers later.", run: async () => 1 }) } },
+    tmpHome(),
+    (msg, fields) => void logged.push({ msg, fields }),
+  );
+  const got: object[] = [];
+  c.subscribe(OWNER, (e) => got.push(e));
+  expect(c.callNow(ada, "album.create", { title: "Now" })).toMatchObject({ title: "Now" });
+  expect(got).toHaveLength(1);
+  expect(() => c.callNow(OWNER, "album.later", {})).toThrow("Something went wrong; see the core log.");
+  expect(() => c.callNow(guest, "album.delete", { id: 1 })).toThrow("person may not album.delete.");
+  c.stop();
+});

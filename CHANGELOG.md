@@ -30,12 +30,21 @@
   app's `identify` knows. `events(def, target)` opens the events socket, on either port.
 - `instructions`: what agents are told about the app, when it is more than `about`.
 - `inert` and `safeJson`: text and JSON made safe to print to a terminal.
+- `core.callNow(caller, method, params)`: `call` for a method that answers at once, with its events sent
+  before it returns, for an app whose methods are all synchronous.
+- `refused` in an app's description: the sentence a caller is told when they may not call a method.
+- `started` is given `say`, which writes a line where `serve` writes, for what the running core tells whoever
+  watches it.
 
 ### Changed
 
 - An app may have a method named `status`: it takes the place of the kit's.
 - Everything the command line prints is made inert: control characters and the characters that reorder
   text are shown as U+FFFD.
+
+### Fixed
+
+- Ports given to `start` win over the environment and config.toml, as a test asking for port 0 expects.
 
 ### Breaking
 

@@ -28,7 +28,7 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
   const core = new Core(def, home, opts.log, opts.clock);
   let ended: void | (() => void);
   try {
-    ended = await def.started?.(core);
+    ended = await def.started?.(core, () => {});
     const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
     const route = pageRoute(core, page, { origins: origins(core.config), as: opts.as });
     return {
@@ -50,7 +50,11 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
  * ports. Throws a plain `Error` whose message is one sentence when it cannot: the home is not set up,
  * another core holds the lock, a port is taken. `as` is passed to the page port (see `servePage`).
  */
-export async function start(def: AppDef, home: string, opts: { as?: string; port?: number; pagePort?: number; clock?: Clock } = {}): Promise<Running> {
+export async function start(
+  def: AppDef,
+  home: string,
+  opts: { as?: string; port?: number; pagePort?: number; clock?: Clock; say?: (line: string) => void } = {},
+): Promise<Running> {
   const p = paths(home, def.name);
   const token = ownerToken(home, def.name);
   if (token === null || !existsSync(p.home)) throw new Error(`${def.name} is not set up here. Run \`${def.name} setup\`.`);
@@ -72,8 +76,10 @@ export async function start(def: AppDef, home: string, opts: { as?: string; port
   };
   try {
     core = new Core(def, home, log, opts.clock);
-    ended = await def.started?.(core);
-    const want = ports(def.name, core.config, { port: opts.port ?? def.port, pagePort: opts.pagePort ?? def.pagePort, env: def.env });
+    ended = await def.started?.(core, opts.say ?? (() => {}));
+    // Ports given here win over the environment and config.toml: a test asks for 0, any free one.
+    const found = ports(def.name, core.config, { port: def.port, pagePort: def.pagePort, env: def.env });
+    const want = { core: opts.port ?? found.core, page: opts.pagePort ?? (opts.port === 0 ? 0 : found.page) };
     const coreFront = listenOn(want.core, (port) => serveCore(core!, token, port, log));
     fronts.push(coreFront);
     let pagePort: number | null = null;
@@ -110,7 +116,7 @@ export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: s
   if (problem !== null) io.err(problem);
   let running: Running;
   try {
-    running = await start(def, home, { as: opts.as });
+    running = await start(def, home, { as: opts.as, say: io.out });
   } catch (e) {
     io.err(e instanceof Error ? e.message : String(e));
     return 1;

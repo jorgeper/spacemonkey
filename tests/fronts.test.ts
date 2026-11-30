@@ -150,3 +150,12 @@ test("--as takes whoever opens the page to be that person, only where identify n
   expect(await (await page("/rpc", post("me", {}, {}))).json()).toMatchObject({ result: { id: "you", role: "member" } });
   expect(await (await page("/rpc", post("me", {}, { "x-user": "ada@example.net" }))).json()).toMatchObject({ result: { id: "ada@example.net" } });
 });
+
+test("ports given to start win over config.toml's, and started can say what the running core does", async () => {
+  const { home } = albumsHome("[core]\nport = 1\n");
+  const said: string[] = [];
+  const running = await start({ ...albums, started: (_core, say) => void say("ready") }, home, { port: 0, say: (s) => said.push(s) });
+  expect(running.port).not.toBe(1);
+  expect(said).toEqual(["ready"]);
+  running.stop();
+});
