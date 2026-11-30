@@ -222,7 +222,8 @@ test("an app's own status takes the kit's place, a method can name its tool, and
 
 test("the gate is told where a request came from", async () => {
   let seen = "";
-  const { home } = albumsHome();
+  const home = tmpHome();
+  (await import("../src/home.ts")).ensureToken(home, "notes");
   const running = await start(notes({ gate: (_req, from) => ((seen = from.ip), new Response("gated")) }), home, { port: 0 });
   expect(await (await fetch(`http://127.0.0.1:${running.pagePort}/`)).text()).toBe("gated");
   expect(seen).toBe("127.0.0.1");
