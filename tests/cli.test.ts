@@ -146,7 +146,7 @@ test("a list that is the last required field takes every word left", () => {
   expect(parseArgs(schema, ["--", "-x", "-1 title", "--ana"])).toEqual({ slug: "-x", title: "-1 title", members: ["--ana"] });
 });
 
-test("an app's commands may be several words, and stand in for the kit's setup and version", async () => {
+test("an app's commands may be several words, and stand in for the kit's own, help and serve included", async () => {
   const said: string[] = [];
   const def = {
     ...albums,
@@ -162,6 +162,10 @@ test("an app's commands may be several words, and stand in for the kit's setup a
   expect(await run(def, ["album", "list"], io, { home, port: app.port })).toBe(0);
   expect(await run(def, ["help"], io, { home, port: app.port })).toBe(0);
   expect(out.pop()).toContain("albums album delete");
+  const own = { ...albums, commands: { help: { about: "Its own list.", run: (_: string[], c: { out(s: string): void }) => (c.out("mine"), 0) }, serve: { about: "Its own.", run: () => 4 } } };
+  expect(await run(own, ["help"], io, { home, port: app.port })).toBe(0);
+  expect(out.pop()).toBe("mine");
+  expect(await run(own, ["serve", "--as", "ada"], io, { home })).toBe(4);
 });
 
 test("a command line can call as a person through the page, with a bearer the app's identify knows", async () => {

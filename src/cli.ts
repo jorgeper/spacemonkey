@@ -96,7 +96,7 @@ function usage(name: string, m: Method): string {
   return [name.replaceAll(".", " "), ...required.map((k) => `<${k}>`), ...optional.map((k) => `[${asFlag(k)}]`)].join(" ");
 }
 
-/** The kit's own commands. An app's command of the same name takes the place of `setup`, `version` or `mcp`. */
+/** The kit's own commands. An app's command of the same name takes the place of any of them. */
 const OWN: [string, string][] = [
   ["setup", "Make this app's folder and the owner's token."],
   ["serve", "Run the core. `--as <login>` takes every visitor of the page to be that person, to try it on one computer."],
@@ -152,7 +152,7 @@ function commandOf(def: AppDef, args: readonly string[]): { name: string; rest: 
  * The app's command line: what `args` asks for, done, with the exit code. Every method is a command (its
  * name with spaces for dots), run by the core that is running; `serve`, `setup`, `mcp`, `help` and `version`
  * are the kit's own, and the app's `commands` (each named by one word or a few) come before its methods and
- * before the kit's `setup`, `mcp` and `version`. `--json` among a method's words prints its result as JSON.
+ * before the kit's own: an app may have its own `serve` or `help`. `--json` among a method's words prints its result as JSON.
  * Everything printed is made inert first (see `inert`): what is stored is never a terminal's instruction.
  */
 export async function run(def: AppDef, args: readonly string[], given: Io, target: Target = {}): Promise<number> {
@@ -162,7 +162,7 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
   const io: Io = { ...given, out: (s) => given.out(inert(s)), err: (s) => given.err(inert(s)) };
   try {
     const own = commandOf(def, args);
-    if (own !== null && own.name !== "serve" && own.name !== "help") {
+    if (own !== null) {
       const at = { ...target, home };
       return await def.commands![own.name]!.run(own.rest, { ...io, call: (method, params) => call(def, method, params, at), events: () => events(def, at), target: at });
     }
