@@ -134,8 +134,8 @@ function methodOf(table: Table, args: readonly string[]): { name: string; rest: 
   return null;
 }
 
-const show = (m: Method, result: unknown): string => {
-  if (m.show !== undefined) return m.show(result);
+const show = (m: Method, result: unknown, input: unknown): string => {
+  if (m.show !== undefined) return m.show(result, input);
   return typeof result === "string" ? result : JSON.stringify(result, null, 2);
 };
 
@@ -225,7 +225,7 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
       input[piped[0]!] = await io.input();
     }
     const result = await call(def, named.name, input, { ...target, home });
-    io.out(asJson ? safeJson(result) : show(m, result));
+    io.out(asJson ? safeJson(result) : show(m, result, input));
     return 0;
   } catch (e) {
     if (!(e instanceof CliError)) throw e;

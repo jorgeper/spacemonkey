@@ -29,6 +29,7 @@
 - A command line can call as a person through an app's page: `target.page` is its address and a bearer the
   app's `identify` knows. `events(def, target)` opens the events socket, on either port.
 - `instructions`: what agents are told about the app, when it is more than `about`.
+- A method's `show` is given the input it was called with, as well as the result.
 - `inert` and `safeJson`: text and JSON made safe to print to a terminal.
 - `gate` is told the address a request came from. `start` takes a `log`, and the core's `log` can be read.
 - `ensureHome`, `ensureToken`, `readEnv`, `setEnv`, `loadConfig` and `jsonLogger` are exported, for an app's

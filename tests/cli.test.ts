@@ -121,6 +121,12 @@ test("MCP over stdio: a line in, a line out, and nothing for a notification or a
   expect(written[3].error.code).toBe(-32601);
 });
 
+test("a method's show is given the input it was called with", async () => {
+  const def = { ...albums, methods: { ...albums.methods, "album.create": { ...albums.methods["album.create"]!, show: (r: { id: number }, input: { title: string }) => `Made ${input.title} (${r.id}).` } } };
+  expect(await run(def, ["album", "create", "Trips"], io, { home, port: app.port })).toBe(0);
+  expect(out.pop()).toBe("Made Trips (1).");
+});
+
 test("--json prints the result as JSON, and what is printed can never be a terminal's instruction", async () => {
   expect(await cli("album", "create", "Red\x1b[2Jalert‮", "--json")).toBe(0);
   const line = out.pop()!;

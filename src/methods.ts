@@ -76,8 +76,8 @@ export type Method<S extends z.ZodObject = z.ZodObject> = {
   /** What it takes. Left out, it takes nothing. */
   input?: S;
   run(ctx: Ctx, input: z.infer<S>): unknown;
-  /** How the command line prints the result. Left out, text is printed as it is and anything else as JSON. */
-  show?(result: any): string;
+  /** How the command line prints the result, given the input it was called with. Left out, text is printed as it is and anything else as JSON. */
+  show?(result: any, input: any): string;
 };
 
 export type Table = Record<string, Method<any>>;
