@@ -126,7 +126,8 @@ function problem(error: z.ZodError): string {
   const issue = error.issues[0];
   if (issue === undefined) return "The parameters are not what this method takes.";
   const at = issue.path.join(".");
-  return at === "" ? issue.message : `The field "${at}": ${issue.message}`;
+  const said = /[.!?]$/.test(issue.message) ? issue.message : `${issue.message}.`;
+  return at === "" ? said : `The field "${at}": ${said}`;
 }
 
 /**

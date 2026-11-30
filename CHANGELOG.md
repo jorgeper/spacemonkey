@@ -4,6 +4,7 @@
 
 ### Added
 
+- The core logs one line per call: the method, who called (their kind, and the person's id and role or the token's name) and whether it failed, with the error's code. Never the parameters or the answer.
 - `ctx.end(match)` in a method ends the open connections whose caller `match` picks, once the method has
   returned and after the events it emitted first; `core.end(match)` ends them at once, for what happens
   outside a method.
@@ -44,6 +45,7 @@
 
 ### Changed
 
+- The sentence for parameters a method does not take ends with a full stop.
 - A call whose `params` is there but not an object is refused with 400, as a body that is no call is.
 - An app may have a method named `status`: it takes the place of the kit's.
 - Everything the command line prints is made inert: control characters and the characters that reorder

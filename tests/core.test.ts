@@ -28,6 +28,25 @@ test("something unexpected is logged and the caller is told nothing of it", asyn
   expect(logged[0]).toMatchObject({ msg: "method failed", fields: { method: "album.break" } });
 });
 
+test("each call is one log line: the method, who called and how it went, never its parameters", async () => {
+  await core.call(ada, "album.create", { title: "Secret trip" });
+  await core.call(guest, "album.create", { title: "Mine" }).catch(() => {});
+  core.callNow(OWNER, "album.list", {});
+  const calls = logged.filter((l) => l.msg === "call").map((l) => l.fields);
+  expect(calls).toEqual([
+    { method: "album.create", as: "person", person: "ada@example.net", role: "member", ok: true },
+    { method: "album.create", as: "person", person: "guy@example.net", role: "guest", ok: false, code: "forbidden" },
+    { method: "album.list", as: "owner", ok: true },
+  ]);
+  expect(JSON.stringify(logged)).not.toContain("Secret trip");
+});
+
+test("a sentence for parameters that are not what a method takes ends as a sentence does", async () => {
+  const e = (await core.call(ada, "album.create", { title: 5 }).catch((x) => x)) as Error;
+  expect(e).toMatchObject({ code: "invalid" });
+  expect(e.message).toMatch(/^The field "title": .*\.$/);
+});
+
 test("events go out once a method has returned, to everyone or to one person; a method that throws sends none", async () => {
   const owner: object[] = [];
   const hers: object[] = [];

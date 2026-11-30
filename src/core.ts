@@ -207,8 +207,9 @@ export class Core {
     try {
       result = await this.run(caller, name, params, pending);
     } catch (e) {
-      throw this.failed(name, e);
+      throw this.failed(caller, name, e);
     }
+    this.called(caller, name);
     this.flush(pending);
     return result ?? null;
   }
@@ -226,17 +227,31 @@ export class Core {
       result = this.run(caller, name, params, pending);
       if (typeof (result as { then?: unknown } | null)?.then === "function") throw new Error(`${name} is not synchronous; use call.`);
     } catch (e) {
-      throw this.failed(name, e);
+      throw this.failed(caller, name, e);
     }
+    this.called(caller, name);
     this.flush(pending);
     return result ?? null;
   }
 
-  /** What the caller is told of a failure: its own `RpcError`, or "internal" for anything else, which is logged. */
-  private failed(name: string, e: unknown): RpcError {
-    if (e instanceof RpcError) return e;
+  /**
+   * What the caller is told of a failure: its own `RpcError`, or "internal" for anything else, which is
+   * logged with what went wrong. Either way the call's line says it failed.
+   */
+  private failed(caller: Caller, name: string, e: unknown): RpcError {
+    if (e instanceof RpcError) {
+      this.called(caller, name, e.code);
+      return e;
+    }
     this.log("method failed", { method: name, error: e });
+    this.called(caller, name, "internal");
     return new RpcError("internal", "Something went wrong; see the core log.");
+  }
+
+  /** One log line per call: the method, who called and whether it failed; never its parameters or its answer. */
+  private called(caller: Caller, name: string, code?: string): void {
+    const who = caller.kind === "person" ? { person: caller.person.id, role: caller.person.role } : caller.kind === "agent" ? { agent: caller.name } : {};
+    this.log("call", { method: name, as: caller.kind, ...who, ok: code === undefined, ...(code === undefined ? {} : { code }) });
   }
 
   /** Sends a call's events and ends its connections, in the order the method asked. */
