@@ -1,15 +1,48 @@
 import { existsSync } from "node:fs";
 import { type AppDef, Core } from "./core.ts";
-import { type Front, serveCore, servePage } from "./fronts.ts";
+import { type Front, pageRoute, serveCore, servePage } from "./fronts.ts";
 import { loadConfig, origins, ownerToken, paths, ports } from "./home.ts";
 import { acquireLock, CORE_LOCK, LockHeldError, releaseLock } from "./lock.ts";
 import { jsonLogger } from "./log.ts";
 import { buildPage } from "./page.ts";
 
-export type Io = { out: (s: string) => void; err: (s: string) => void };
+/** Where a command writes, and (when it can be read) the text on its standard input. */
+export type Io = { out: (s: string) => void; err: (s: string) => void; input?: () => Promise<string> };
 
 /** What a running app is reached at; `stop` ends it. */
 export type Running = { core: Core; port: number; pagePort: number | null; stop(): void };
+
+/** Whether the app has a page port: it has a page, or people, or routes of its own. */
+const hasPage = (def: AppDef) => def.web !== undefined || def.identify !== undefined || def.routes !== undefined;
+
+/** An app with no ports: its core, and what its page port would answer to a request. */
+export type Opened = { core: Core; fetch(req: Request, srv?: { timeout(req: Request, seconds: number): void }): Promise<Response>; stop(): void };
+
+/**
+ * Opens an app in `home` without listening anywhere, for the app's own tests: the store is opened, `started`
+ * is run and the page is built, and `fetch` answers as the page port would. `home` need not be set up, and
+ * no lock is taken. A request for a WebSocket is refused, there being no connection to turn into one.
+ */
+export async function open(def: AppDef, home: string, opts: { as?: string } = {}): Promise<Opened> {
+  const core = new Core(def, home);
+  let ended: void | (() => void);
+  try {
+    ended = await def.started?.(core);
+    const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
+    const route = pageRoute(core, page, { origins: origins(core.config), as: opts.as });
+    return {
+      core,
+      fetch: async (req, srv) => (await route(req, srv)) ?? new Response(null, { status: 400 }),
+      stop() {
+        ended?.();
+        core.stop();
+      },
+    };
+  } catch (e) {
+    core.stop();
+    throw e;
+  }
+}
 
 /**
  * Starts an app in `home`: takes the home's lock, opens the store, builds the page and listens on both
@@ -29,18 +62,21 @@ export async function start(def: AppDef, home: string, opts: { as?: string; port
   const log = jsonLogger(p.log);
   let core: Core | null = null;
   const fronts: Front[] = [];
+  let ended: void | (() => void);
   const stop = () => {
     for (const f of fronts) f.stop();
+    ended?.();
     core?.stop();
     releaseLock(p.lock);
   };
   try {
     core = new Core(def, home, log);
-    const want = ports(def.name, core.config, { port: opts.port ?? def.port, pagePort: opts.pagePort ?? def.pagePort });
+    ended = await def.started?.(core);
+    const want = ports(def.name, core.config, { port: opts.port ?? def.port, pagePort: opts.pagePort ?? def.pagePort, env: def.env });
     const coreFront = listenOn(want.core, (port) => serveCore(core!, token, port, log));
     fronts.push(coreFront);
     let pagePort: number | null = null;
-    if (def.web !== undefined || def.identify !== undefined || def.routes !== undefined) {
+    if (hasPage(def)) {
       const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
       const pageFront = listenOn(want.page, (port) => servePage(core!, page, port, { origins: origins(core!.config), as: opts.as, log }));
       fronts.push(pageFront);

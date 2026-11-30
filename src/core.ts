@@ -6,14 +6,24 @@ import { Hub } from "./hub.ts";
 import { loadConfig, paths } from "./home.ts";
 import type { Log } from "./log.ts";
 import { type Caller, checkTable, type Ctx, method, type Person, resolve, type Table, type To } from "./methods.ts";
-import { openStore } from "./store.ts";
+import { type Migration, openStore } from "./store.ts";
 import { Tokens } from "./tokens.ts";
 
 /** Says who a request on the page port comes from, or null when it cannot tell. */
 export type Identify = (req: Request) => Person | null | Promise<Person | null>;
 
-/** What a route of the app's own is given: who is asking (null when nobody `identify` knows) and the core. */
-export type RouteCtx = { caller: Caller | null; core: Core };
+/** What a route of the app's own is given. */
+export type RouteCtx = {
+  /** Who is asking: null when nobody `identify` knows. */
+  caller: Caller | null;
+  core: Core;
+  /**
+   * The answer that is the caller's events as server-sent events, for a page that listens with `EventSource`
+   * at an address of the app's own. Each event is `event: <its type>` (when it has one) and `data: <the event
+   * as JSON>`; a comment line every 20 seconds keeps the connection open.
+   */
+  events(): Response;
+};
 
 /** The app's own answer to a request on the page port that is not a call, or undefined to leave it to the kit. */
 export type Route = (req: Request, ctx: RouteCtx) => Response | undefined | Promise<Response | undefined>;
@@ -32,8 +42,27 @@ export type AppDef = {
   port: number;
   pagePort?: number;
   methods: Table;
-  /** The store's tables, as SQL run once each, in order. */
-  migrations?: readonly string[];
+  /** The store's file. Left out, it is `state/<name>.db` in the app's home. */
+  store?: string;
+  /** The store's tables, as SQL (or a function given the store) run once each, in order. */
+  migrations?: readonly Migration[];
+  /**
+   * The names of the environment variables that set the ports, when they are not the kit's `<NAME>_PORT`
+   * (the core's) and `<NAME>_PAGE_PORT`.
+   */
+  env?: { port?: string; pagePort?: string };
+  /** The most a request to the app's own routes may carry, in bytes. Left out, 64 MB. A call is 1 MB at most. */
+  maxBody?: number;
+  /**
+   * Asked first about every request on the page port, before a call, the events or a route: an answer given
+   * here is the answer. For what an app never serves at all, or serves at another address.
+   */
+  gate?: (req: Request) => Response | undefined | Promise<Response | undefined>;
+  /**
+   * Called once when the core starts, before it listens: for what takes time and is needed only by the
+   * running core, not by each command. What it returns is called when the core stops.
+   */
+  started?: (core: Core) => void | (() => void) | Promise<void | (() => void)>;
   /** The folder with the page's `index.html`. Left out, the app has no page. */
   web?: string;
   /** Who a request on the page port comes from. Left out, nobody can call through the page port. */
@@ -117,7 +146,7 @@ export class Core {
   ) {
     checkDef(def);
     this.config = loadConfig(home).values;
-    this.db = openStore(paths(home, def.name).db, def.migrations);
+    this.db = openStore(def.store ?? paths(home, def.name).db, def.migrations);
     this.tokens = new Tokens(this.db, clock);
     this.table = { ...builtins(this, this.tokens), ...def.methods };
     this.started = clock.now();

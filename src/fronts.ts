@@ -9,7 +9,7 @@ import { reply as mcpReply, type Server as McpServer, toolsOf } from "./mcp.ts";
 import type { Caller } from "./methods.ts";
 import type { Page } from "./page.ts";
 
-/** The most a call's body may be. An app's own routes read their bodies themselves, up to `BODY_ROOM`. */
+/** The most a call's body may be. An app's own routes read their bodies themselves, up to `BODY_ROOM` or the app's `maxBody`. */
 export const MAX_BODY = 1024 * 1024;
 export const BODY_ROOM = 64 * MAX_BODY;
 
@@ -105,6 +105,61 @@ const websocket = (core: Core): Bun.WebSocketHandler<SocketData> => ({
 });
 
 export type Front = { port: number; stop(): void };
+
+/** The part of a running server a request's answer may need: lifting the time a quiet connection is given. */
+type Srv = { timeout(req: Request, seconds: number): void };
+
+const BEAT_MS = 20_000;
+
+/**
+ * `caller`'s events as server-sent events: `event: <type>` when the event has one made of plain letters, and
+ * `data: <the event as JSON>`. It ends when the reader goes away or the core stops.
+ */
+function eventStream(core: Core, caller: Caller): Response {
+  const encoder = new TextEncoder();
+  let end = () => {};
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      let beat: ReturnType<typeof setInterval> | undefined;
+      let unsubscribe = () => {};
+      let ended = false;
+      end = () => {
+        if (ended) return;
+        ended = true;
+        clearInterval(beat);
+        unsubscribe();
+        try {
+          c.close();
+        } catch {
+          // closed by the reader already
+        }
+      };
+      // A browser that loses the stream asks again after this long.
+      c.enqueue(encoder.encode("retry: 2000\n\n"));
+      unsubscribe = core.subscribe(
+        caller,
+        (event) => {
+          const type = (event as { type?: unknown }).type;
+          const named = typeof type === "string" && /^[A-Za-z0-9_.-]+$/.test(type) ? `event: ${type}\n` : "";
+          c.enqueue(encoder.encode(`${named}data: ${JSON.stringify(event)}\n\n`));
+        },
+        () => end(),
+      );
+      beat = setInterval(() => {
+        try {
+          c.enqueue(encoder.encode(": beat\n\n"));
+        } catch {
+          end();
+        }
+      }, BEAT_MS);
+      beat.unref?.();
+    },
+    cancel() {
+      end();
+    },
+  });
+  return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store", "x-accel-buffering": "no" } });
+}
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest();
 
@@ -209,13 +264,19 @@ function ownPage(req: Request, allowed: readonly string[]): boolean {
   return host === req.headers.get("host") || host === req.headers.get("x-forwarded-host");
 }
 
+export type PageOptions = { origins?: readonly string[]; as?: string; log?: Log };
+
 /**
- * The page port: the page's files, `POST /rpc` and `GET /events` for whoever `identify` says is asking, and
- * the app's own routes. `as` is a person every request is taken to come from when `identify` names nobody:
- * for trying the app on one computer, never behind a published address.
+ * What the page port answers to one request: the app's `gate` first, then `POST /rpc` and `GET /events` (a
+ * WebSocket) for whoever `identify` says is asking, the app's own routes, and the page's files. `as` is a
+ * person every request is taken to come from when `identify` names nobody: for trying the app on one
+ * computer, never behind a published address. Undefined is a request that became a WebSocket.
  */
-export function servePage(core: Core, page: Page, port: number, opts: { origins?: readonly string[]; as?: string; log?: Log } = {}): Front {
-  const log = opts.log ?? (() => {});
+export function pageRoute(
+  core: Core,
+  page: Page,
+  opts: PageOptions = {},
+): (req: Request, srv?: Srv & { upgrade?: Bun.Server<SocketData>["upgrade"] }) => Promise<Response | undefined> {
   const callerOf = async (req: Request): Promise<Caller | null> => {
     const person = (await core.def.identify?.(req)) ?? (opts.as === undefined ? null : { id: opts.as, role: "member", name: opts.as });
     if (person === null) return null;
@@ -224,10 +285,13 @@ export function servePage(core: Core, page: Page, port: number, opts: { origins?
     return { kind: "person", person };
   };
 
-  const route = async (req: Request, srv: Bun.Server<SocketData>): Promise<Response | undefined> => {
+  return async (req, srv) => {
+    const gated = await core.def.gate?.(req);
+    if (gated !== undefined) return gated;
     const path = new URL(req.url).pathname;
     const reads = req.method === "GET" || req.method === "HEAD";
-    const isEvents = path === "/events" && req.method === "GET";
+    // Only a request for a WebSocket: any other `GET /events` is the app's, as every other address is.
+    const isEvents = path === "/events" && req.method === "GET" && req.headers.get("upgrade")?.toLowerCase() === "websocket";
     if ((!reads || isEvents) && !ownPage(req, opts.origins ?? [])) return refuse(403, SAID.forbidden);
     if (path === "/rpc" && req.method === "POST") {
       const body = await readBody(req);
@@ -238,17 +302,31 @@ export function servePage(core: Core, page: Page, port: number, opts: { origins?
     if (isEvents) {
       const caller = await callerOf(req);
       if (caller === null) return refuse(401, SAID.forbidden);
-      return srv.upgrade(req, { data: { caller, unsubscribe: null } }) ? undefined : refuse(400, SAID.notUpgraded);
+      return srv?.upgrade?.(req, { data: { caller, unsubscribe: null } }) ? undefined : refuse(400, SAID.notUpgraded);
     }
-    const own = await core.def.routes?.(req, { caller: await callerOf(req), core });
-    if (own !== undefined) return own;
+    if (core.def.routes !== undefined) {
+      const caller = await callerOf(req);
+      const events = (): Response => {
+        if (caller === null) return refuse(401, SAID.forbidden);
+        // A stream is quiet for as long as nothing happens: it is not to be ended for that.
+        srv?.timeout(req, 0);
+        return eventStream(core, caller);
+      };
+      const own = await core.def.routes(req, { caller, core, events });
+      if (own !== undefined) return own;
+    }
     return (reads ? page.get(path) : null) ?? refuse(404, SAID.nothing);
   };
+}
 
+/** The page port: `pageRoute`, listening. */
+export function servePage(core: Core, page: Page, port: number, opts: PageOptions = {}): Front {
+  const log = opts.log ?? (() => {});
+  const route = pageRoute(core, page, opts);
   const server = Bun.serve<SocketData>({
     hostname: "127.0.0.1",
     port,
-    maxRequestBodySize: BODY_ROOM,
+    maxRequestBodySize: core.def.maxBody ?? BODY_ROOM,
     async fetch(req, srv) {
       try {
         return await route(req, srv);

@@ -87,7 +87,7 @@ test("a call from another site's page is refused; one from the page itself, or f
   expect((await from("https://albums.example.net")).status).toBe(200); // [page] origins
   expect((await from("https://photos.example.net", { "x-forwarded-host": "photos.example.net" })).status).toBe(200);
   expect((await from(`http://127.0.0.1:${app.pagePort}`, { "sec-fetch-site": "cross-site" })).status).toBe(403);
-  expect((await page("/events", { headers: { ...ada, origin: "https://evil.example.com" } })).status).toBe(403);
+  expect((await page("/events", { headers: { ...ada, upgrade: "websocket", origin: "https://evil.example.com" } })).status).toBe(403);
 });
 
 test("the page is built once and served, with the files beside it; nothing outside its folder", async () => {

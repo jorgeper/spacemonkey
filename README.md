@@ -73,7 +73,7 @@ That is the whole program. What it is depends on how it is run:
 | You run | It is |
 |---|---|
 | `photos serve` | The core: opens the store, runs the migrations, listens on both ports. |
-| `photos album create Trips` | The command line: checks the words against `album.create` and asks the running core. |
+| `photos album create Trips` | The command line: checks the words against `album.create` and asks the running core. A text field given as `-` is read from standard input. |
 | `photos mcp` | An MCP server over stdio, with one tool for each method agents may call. |
 | `photos setup`, `help`, `version` | The kit's own. |
 
@@ -105,7 +105,7 @@ Both listen on 127.0.0.1 only.
   through it. A call from another site's page is refused.
 
 `identify` says who a request on the page port comes from. `tailscaleIdentity()` reads the headers Tailscale
-Serve adds; `proxyIdentity({ id: "x-user" })` reads another proxy's; or write your own function from a request
+Serve adds (with `{ nobody: "guest" }`, a request with no login is a person with that role, not nobody); `proxyIdentity({ id: "x-user" })` reads another proxy's; or write your own function from a request
 to a person. These headers are only as true as the proxy: any program on the same machine can reach the page
 port and write them itself.
 
@@ -127,6 +127,12 @@ A new app's page uses [tofu](https://github.com/jorgeper/tofu) for its look. The
 it: any HTML works.
 
 Requests that are not calls (an upload, a download) go in `routes`, a function from the request to a response.
+It is told who is asking, and `events()` gives that person's events as server-sent events, for a page that
+listens with `EventSource`. A request may carry 64 MB, or what `maxBody` says.
+
+An app can also write its page itself: with no `web`, its routes answer every address on the page port.
+`started` is where it makes what that takes (it is run by `serve` alone, before the ports open), and `gate`
+is asked about every request before anything else, for what the app never serves at all.
 
 ## Agents
 
@@ -149,6 +155,12 @@ The tools are the methods with `"agent"` in `who`, and no others, whoever holds 
 | `~/.photos/logs/core.log` | One JSON line per event; anything that looks like a secret is left out. |
 
 `PHOTOS_HOME`, `PHOTOS_PORT` and `PHOTOS_PAGE_PORT` override the folder and the ports.
+
+An app with a store from before it used the kit says where it is in `store`, and makes its first migration
+one that can meet the tables already there. `env` names the port variables when the app has its own.
+
+In an app's tests, `open(def, home)` is the app with no ports: `core.call(...)` for its methods and
+`fetch(request)` for what the page port would answer.
 
 ## Not built yet
 

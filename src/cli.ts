@@ -23,7 +23,8 @@ function valueFor(key: string, prop: Record<string, unknown>, text: string): unk
  * A command's arguments as the method's input. Each field is a flag (`--title Trips`, `--title=Trips`); a
  * field that is true or false takes no value (`--all`, `--no-all`); a list is its flag given more than once.
  * Words without a flag fill the required fields in the order the method declares them. `--json` gives the
- * whole input at once. What a value must be is checked by the core, not here.
+ * whole input at once. What a value must be is checked by the core, not here. A text
+ * field given as `-` is read from standard input by `run`.
  */
 export function parseArgs(schema: Schema, args: readonly string[]): Record<string, unknown> {
   const props = schema.properties;
@@ -184,7 +185,16 @@ export async function run(def: AppDef, args: readonly string[], io: Io, target: 
       io.out(helpFor(def, named.name, m));
       return 0;
     }
-    io.out(show(m, await call(def, named.name, parseArgs(inputSchema(m), named.rest), { ...target, home })));
+    const schema = inputSchema(m);
+    const input = parseArgs(schema, named.rest);
+    // `-` for a text field is what is piped in: `photos note add - < list.txt`.
+    const piped = Object.keys(input).filter((k) => input[k] === "-" && schema.properties[k]?.type === "string");
+    if (piped.length > 1) throw usageError("Only one field can be read from standard input.");
+    if (piped.length === 1) {
+      if (io.input === undefined) throw usageError("There is no standard input to read here.");
+      input[piped[0]!] = await io.input();
+    }
+    io.out(show(m, await call(def, named.name, input, { ...target, home })));
     return 0;
   } catch (e) {
     if (!(e instanceof CliError)) throw e;
@@ -195,6 +205,6 @@ export async function run(def: AppDef, args: readonly string[], io: Io, target: 
 
 /** The whole program: an app's `main.ts` ends with `await app({ … })`. */
 export async function app(def: AppDef): Promise<never> {
-  const code = await run(def, process.argv.slice(2), { out: (s) => console.log(s), err: (s) => console.error(s) });
+  const code = await run(def, process.argv.slice(2), { out: (s) => console.log(s), err: (s) => console.error(s), input: () => Bun.stdin.text() });
   process.exit(code);
 }

@@ -110,15 +110,20 @@ export function loadConfig(home: string): Config {
 const isPort = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 65535;
 
 /**
- * The two ports, each from the first that names one: the environment (`<NAME>_PORT`, `<NAME>_PAGE_PORT`),
+ * The two ports, each from the first that names one: the environment (`<NAME>_PORT`, `<NAME>_PAGE_PORT`, or
+ * the variables the app names in `env`),
  * config.toml (`[core] port`, `[page] port`), the app's own. The page port is the one after the core's
  * unless something names it.
  */
-export function ports(name: string, config: Record<string, unknown>, def: { port: number; pagePort?: number }): { core: number; page: number } {
+export function ports(
+  name: string,
+  config: Record<string, unknown>,
+  def: { port: number; pagePort?: number; env?: { port?: string; pagePort?: string } },
+): { core: number; page: number } {
   const section = (key: string) => (typeof config[key] === "object" && config[key] !== null ? (config[key] as Record<string, unknown>).port : undefined);
   const pick = (...from: unknown[]) => from.map((v) => (typeof v === "string" && v !== "" ? Number(v) : v)).find(isPort);
-  const core = pick(process.env[`${envName(name)}_PORT`], section("core"), def.port) ?? def.port;
-  const page = pick(process.env[`${envName(name)}_PAGE_PORT`], section("page"), def.pagePort) ?? (core === 0 ? 0 : core + 1);
+  const core = pick(process.env[def.env?.port ?? `${envName(name)}_PORT`], section("core"), def.port) ?? def.port;
+  const page = pick(process.env[def.env?.pagePort ?? `${envName(name)}_PAGE_PORT`], section("page"), def.pagePort) ?? (core === 0 ? 0 : core + 1);
   return { core, page };
 }
 

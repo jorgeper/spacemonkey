@@ -24,7 +24,7 @@ const CALL_TIMEOUT_MS = 60_000;
 /** Which core to talk to, and as whom: left out, the one of the app's home, with the owner's token. */
 export type Target = { home?: string; port?: number; token?: string };
 
-type App = { name: string; port: number; pagePort?: number };
+type App = { name: string; port: number; pagePort?: number; env?: { port?: string; pagePort?: string } };
 type Reply = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
 
 /** The core's port and the token to call it with. */
