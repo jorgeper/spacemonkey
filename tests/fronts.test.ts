@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { connect } from "node:net";
 import { type Running, start } from "../src/serve.ts";
 import { albums, albumsHome } from "./helpers.ts";
 
@@ -158,4 +159,29 @@ test("ports given to start win over config.toml's, and started can say what the 
   expect(running.port).not.toBe(1);
   expect(said).toEqual(["ready"]);
   running.stop();
+});
+
+/** The head of the answer to a WebSocket upgrade of `/events` on `port`, as sent. */
+async function upgradeHead(port: number, headers: Record<string, string>): Promise<string> {
+  const sock = connect(port, "127.0.0.1");
+  await new Promise((done) => sock.once("connect", done));
+  let got = "";
+  const head = new Promise<string>((done) =>
+    sock.on("data", (c: Buffer) => {
+      got += c.toString();
+      if (got.includes("\r\n\r\n")) done(got.slice(0, got.indexOf("\r\n\r\n")));
+    }),
+  );
+  const more = Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join("");
+  sock.write(`GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n${more}\r\n`);
+  const out = await head;
+  sock.destroy();
+  return out.toLowerCase();
+}
+
+test("an events socket's 101 is never cached, on either port", async () => {
+  for (const head of [await upgradeHead(app.port, as(token)), await upgradeHead(app.pagePort!, { "x-user": "ada@example.net" })]) {
+    expect(head).toStartWith("http/1.1 101");
+    expect(head).toContain("cache-control: no-store");
+  }
 });

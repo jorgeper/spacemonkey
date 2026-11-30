@@ -206,7 +206,7 @@ export function serveCore(core: Core, ownerToken: string, port: number, log: Log
     if (what === "GET /events") {
       const caller = callerOf(req);
       if (caller?.kind !== "owner") return refuse(401, SAID.token);
-      return srv.upgrade(req, { data: { caller, unsubscribe: null } }) ? undefined : refuse(400, SAID.notUpgraded);
+      return srv.upgrade(req, { data: { caller, unsubscribe: null }, headers: UPGRADE_HEADERS }) ? undefined : refuse(400, SAID.notUpgraded);
     }
     // The body first: from the token's check to the call nothing waits, so a revoked token runs nothing.
     const body = await readBody(req);
@@ -309,7 +309,7 @@ export function pageRoute(
     if (isEvents) {
       const caller = await callerOf(req);
       if (caller === null) return refuse(401, SAID.forbidden);
-      return srv?.upgrade?.(req, { data: { caller, unsubscribe: null }, headers: core.def.headers }) ? undefined : refuse(400, SAID.notUpgraded);
+      return srv?.upgrade?.(req, { data: { caller, unsubscribe: null }, headers: { ...UPGRADE_HEADERS, ...core.def.headers } }) ? undefined : refuse(400, SAID.notUpgraded);
     }
     if (core.def.routes !== undefined) {
       const caller = await callerOf(req);
@@ -325,6 +325,9 @@ export function pageRoute(
     return (reads ? page.get(path) : null) ?? refuse(404, SAID.nothing);
   };
 }
+
+/** The 101 of an events socket is never cached, like every other answer. */
+const UPGRADE_HEADERS = { "cache-control": "no-store" };
 
 /** `res` with the app's `headers` on it. */
 export function withHeaders(core: Core, res: Response): Response {

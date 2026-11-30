@@ -50,6 +50,7 @@
 
 ### Fixed
 
+- An events socket's 101 says `cache-control: no-store`, as every other answer of the kit does.
 - Ports given to `start` win over the environment and config.toml, as a test asking for port 0 expects.
 
 ### Breaking
