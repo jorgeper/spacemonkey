@@ -17,7 +17,11 @@ export type Running = { core: Core; port: number; pagePort: number | null; stop(
 const hasPage = (def: AppDef) => def.web !== undefined || def.identify !== undefined || def.routes !== undefined;
 
 /** An app with no ports: its core, and what its page port would answer to a request. */
-export type Opened = { core: Core; fetch(req: Request, srv?: { timeout(req: Request, seconds: number): void }): Promise<Response>; stop(): void };
+export type Opened = {
+  core: Core;
+  fetch(req: Request, srv?: { timeout(req: Request, seconds: number): void; requestIP?(req: Request): { address: string } | null }): Promise<Response>;
+  stop(): void;
+};
 
 /**
  * Opens an app in `home` without listening anywhere, for the app's own tests: the store is opened, `started`
@@ -53,7 +57,7 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
 export async function start(
   def: AppDef,
   home: string,
-  opts: { as?: string; port?: number; pagePort?: number; clock?: Clock; say?: (line: string) => void } = {},
+  opts: { as?: string; port?: number; pagePort?: number; clock?: Clock; log?: Log; say?: (line: string) => void } = {},
 ): Promise<Running> {
   const p = paths(home, def.name);
   const token = ownerToken(home, def.name);
@@ -64,7 +68,7 @@ export async function start(
     if (e instanceof LockHeldError) throw new Error(`${def.name} is already running here (process ${e.pid}).`);
     throw e;
   }
-  const log = jsonLogger(p.log);
+  const log = opts.log ?? jsonLogger(p.log);
   let core: Core | null = null;
   const fronts: Front[] = [];
   let ended: void | (() => void);

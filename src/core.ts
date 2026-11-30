@@ -68,9 +68,10 @@ export type AppDef = {
   maxBody?: number;
   /**
    * Asked first about every request on the page port, before a call, the events or a route: an answer given
-   * here is the answer. For what an app never serves at all, or serves at another address.
+   * here is the answer. For what an app never serves at all, or serves at another address. `from.ip` is the
+   * address the request came from ("unknown" when it cannot be told): behind a proxy, the proxy's.
    */
-  gate?: (req: Request) => Response | undefined | Promise<Response | undefined>;
+  gate?: (req: Request, from: { ip: string }) => Response | undefined | Promise<Response | undefined>;
   /**
    * Called once when the core starts, before it listens: for what takes time and is needed only by the
    * running core, not by each command. `say` writes a line where `serve` writes (nowhere under `open`), for
@@ -182,7 +183,7 @@ export class Core {
   constructor(
     readonly def: AppDef,
     readonly home: string,
-    private readonly log: Log = () => {},
+    readonly log: Log = () => {},
     private readonly clock: Clock = realClock,
   ) {
     checkDef(def);

@@ -109,7 +109,7 @@ const websocket = (core: Core): Bun.WebSocketHandler<SocketData> => ({
 export type Front = { port: number; stop(): void };
 
 /** The part of a running server a request's answer may need: lifting the time a quiet connection is given. */
-type Srv = { timeout(req: Request, seconds: number): void };
+type Srv = { timeout(req: Request, seconds: number): void; requestIP?(req: Request): { address: string } | null };
 
 const BEAT_MS = 20_000;
 
@@ -293,7 +293,7 @@ export function pageRoute(
   };
 
   return async (req, srv) => {
-    const gated = await core.def.gate?.(req);
+    const gated = await core.def.gate?.(req, { ip: srv?.requestIP?.(req)?.address ?? "unknown" });
     if (gated !== undefined) return gated;
     const path = new URL(req.url).pathname;
     const reads = req.method === "GET" || req.method === "HEAD";
