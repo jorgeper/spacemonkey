@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
+import type { Clock } from "./clock.ts";
 import { type AppDef, Core } from "./core.ts";
 import { type Front, pageRoute, serveCore, servePage } from "./fronts.ts";
 import { loadConfig, origins, ownerToken, paths, ports } from "./home.ts";
 import { acquireLock, CORE_LOCK, LockHeldError, releaseLock } from "./lock.ts";
-import { jsonLogger } from "./log.ts";
+import { jsonLogger, type Log } from "./log.ts";
 import { buildPage } from "./page.ts";
 
 /** Where a command writes, and (when it can be read) the text on its standard input. */
@@ -23,8 +24,8 @@ export type Opened = { core: Core; fetch(req: Request, srv?: { timeout(req: Requ
  * is run and the page is built, and `fetch` answers as the page port would. `home` need not be set up, and
  * no lock is taken. A request for a WebSocket is refused, there being no connection to turn into one.
  */
-export async function open(def: AppDef, home: string, opts: { as?: string } = {}): Promise<Opened> {
-  const core = new Core(def, home);
+export async function open(def: AppDef, home: string, opts: { as?: string; clock?: Clock; log?: Log } = {}): Promise<Opened> {
+  const core = new Core(def, home, opts.log, opts.clock);
   let ended: void | (() => void);
   try {
     ended = await def.started?.(core);
@@ -49,7 +50,7 @@ export async function open(def: AppDef, home: string, opts: { as?: string } = {}
  * ports. Throws a plain `Error` whose message is one sentence when it cannot: the home is not set up,
  * another core holds the lock, a port is taken. `as` is passed to the page port (see `servePage`).
  */
-export async function start(def: AppDef, home: string, opts: { as?: string; port?: number; pagePort?: number } = {}): Promise<Running> {
+export async function start(def: AppDef, home: string, opts: { as?: string; port?: number; pagePort?: number; clock?: Clock } = {}): Promise<Running> {
   const p = paths(home, def.name);
   const token = ownerToken(home, def.name);
   if (token === null || !existsSync(p.home)) throw new Error(`${def.name} is not set up here. Run \`${def.name} setup\`.`);
@@ -70,7 +71,7 @@ export async function start(def: AppDef, home: string, opts: { as?: string; port
     releaseLock(p.lock);
   };
   try {
-    core = new Core(def, home, log);
+    core = new Core(def, home, log, opts.clock);
     ended = await def.started?.(core);
     const want = ports(def.name, core.config, { port: opts.port ?? def.port, pagePort: opts.pagePort ?? def.pagePort, env: def.env });
     const coreFront = listenOn(want.core, (port) => serveCore(core!, token, port, log));

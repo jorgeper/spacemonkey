@@ -5,7 +5,17 @@ import { RpcError } from "./errors.ts";
 import type { Log } from "./log.ts";
 
 /** A person the page port knows: who an app's `identify` says is asking. `role` is the app's own word for what they are. */
-export type Person = { id: string; role: string; name?: string; picture?: string };
+export type Person = {
+  id: string;
+  role: string;
+  name?: string;
+  picture?: string;
+  /**
+   * What the app keeps about how this person came in (the sign-in a session cookie names, say), for its own
+   * methods and for `end`. The kit never sends it anywhere: `me` leaves it out.
+   */
+  data?: unknown;
+};
 
 /**
  * Who is calling. The fronts work it out from the token or from `identify`; a request never says who it is.
@@ -17,8 +27,11 @@ export type Caller = { kind: "owner" } | { kind: "agent"; name: string } | { kin
 /** The word a method's `who` is checked against: "owner", "agent", or the person's own role. */
 export const roleOf = (caller: Caller): string => (caller.kind === "person" ? caller.person.role : caller.kind);
 
-/** Who an event goes to: everyone listening when left out, else one person's connections. */
+/** Who an event goes to: everyone listening when left out, else one person's connections (see `personOf` in `AppDef`). */
 export type To = { person: string };
+
+/** Picks connections by who opened them: for `end`. */
+export type Match = (caller: Caller) => boolean;
 
 /** What a method is given besides its input. */
 export type Ctx = {
@@ -29,6 +42,16 @@ export type Ctx = {
   config: Record<string, unknown>;
   /** Tells open connections what changed. Sent only once the method has returned; a method that throws sends nothing. */
   emit(event: object, to?: To): void;
+  /**
+   * Ends the open connections whose caller `match` picks (a sign-in that ended, a person removed), once the
+   * method has returned, in order with its events: an event emitted before `end` still reaches them.
+   */
+  end(match: Match): void;
+  /**
+   * Runs another of the app's methods as the same caller, checked as a call of theirs would be, and gives what
+   * it returns (a promise only when that method's `run` gives one). What it emits goes out with this call's.
+   */
+  call(method: string, params?: object): unknown;
   log: Log;
   clock: Clock;
   home: string;

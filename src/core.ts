@@ -5,7 +5,7 @@ import { RpcError } from "./errors.ts";
 import { Hub } from "./hub.ts";
 import { loadConfig, paths } from "./home.ts";
 import type { Log } from "./log.ts";
-import { type Caller, checkTable, type Ctx, method, type Person, resolve, type Table, type To } from "./methods.ts";
+import { type Caller, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
 import { type Migration, openStore } from "./store.ts";
 import { Tokens } from "./tokens.ts";
 
@@ -69,6 +69,16 @@ export type AppDef = {
   identify?: Identify;
   /** Requests on the page port that are not calls: an upload, a download, a webhook. */
   routes?: Route;
+  /**
+   * Whose events a caller's connections hear, as a person's id (what `emit(event, { person })` names). Left
+   * out, a person hears their own and the owner none: for an app whose owner is also one of its people.
+   */
+  personOf?: (caller: Caller) => string | null;
+  /**
+   * The first event each new connection gets, before any other: what the page needs to draw at once. Throwing
+   * refuses the connection (a sign-in that ended since the request came in, say).
+   */
+  hello?: (caller: Caller) => object | null | undefined;
   /** Commands that are not methods, by their first word: a terminal chat, an import. */
   commands?: Record<string, { about: string; run(args: string[], io: CommandIo): Promise<number> | number }>;
 };
@@ -84,6 +94,9 @@ export function checkDef(def: AppDef): void {
   for (const name of RESERVED) if (Object.hasOwn(def.methods, name)) throw new Error(`The method name "${name}" is the kit's own.`);
 }
 
+/** What a call leaves to do once it has returned, in order: an event to send, or connections to end. */
+type Pending = { event: object; to?: To } | { end: Match };
+
 /** The methods every app has. */
 function builtins(core: Core, tokens: Tokens): Table {
   const name = z.object({ name: z.string().describe("The token's name, like laptop.") });
@@ -91,7 +104,11 @@ function builtins(core: Core, tokens: Tokens): Table {
     me: method({
       about: "Who you are to this app.",
       who: ["*"],
-      run: ({ caller }) => (caller.kind === "person" ? { kind: "person", ...caller.person } : caller),
+      run: ({ caller }) => {
+        if (caller.kind !== "person") return caller;
+        const { data: _, ...person } = caller.person;
+        return { kind: "person", ...person };
+      },
       show: (r) => (r.kind === "person" ? `${r.name ?? r.id} (${r.role})` : r.kind === "agent" ? `the agent ${r.name}` : "the owner"),
     }),
     status: method({
@@ -134,7 +151,7 @@ export class Core {
   readonly db: Database;
   readonly started: number;
   readonly config: Record<string, unknown>;
-  private readonly hub = new Hub();
+  private readonly hub: Hub;
   private readonly tokens: Tokens;
   private stopped = false;
 
@@ -145,6 +162,7 @@ export class Core {
     private readonly clock: Clock = realClock,
   ) {
     checkDef(def);
+    this.hub = new Hub(def.personOf);
     this.config = loadConfig(home).values;
     this.db = openStore(def.store ?? paths(home, def.name).db, def.migrations);
     this.tokens = new Tokens(this.db, clock);
@@ -159,27 +177,37 @@ export class Core {
    */
   async call(caller: Caller, name: string, params: unknown): Promise<unknown> {
     if (this.stopped) throw new RpcError("internal", "The core is stopping.");
-    const { method: m, input } = resolve(this.table, caller, name, params);
-    const pending: { event: object; to?: To }[] = [];
-    const ctx: Ctx = {
-      caller,
-      db: this.db,
-      config: this.config,
-      emit: (event, to) => void pending.push({ event, to }),
-      log: this.log,
-      clock: this.clock,
-      home: this.home,
-    };
+    const pending: Pending[] = [];
     let result: unknown;
     try {
-      result = await m.run(ctx, input as never);
+      result = await this.run(caller, name, params, pending);
     } catch (e) {
       if (e instanceof RpcError) throw e;
       this.log("method failed", { method: name, error: e });
       throw new RpcError("internal", "Something went wrong; see the core log.");
     }
-    for (const { event, to } of pending) this.hub.send(event, to);
+    for (const p of pending) {
+      if ("end" in p) this.hub.end(p.end);
+      else this.hub.send(p.event, p.to);
+    }
     return result ?? null;
+  }
+
+  /** Checks and runs one method, its events and ends kept in `pending`; a method it calls shares them. */
+  private run(caller: Caller, name: string, params: unknown, pending: Pending[]): unknown {
+    const { method: m, input } = resolve(this.table, caller, name, params);
+    const ctx: Ctx = {
+      caller,
+      db: this.db,
+      config: this.config,
+      emit: (event, to) => void pending.push({ event, to }),
+      end: (match) => void pending.push({ end: match }),
+      call: (method, more = {}) => this.run(caller, method, more, pending),
+      log: this.log,
+      clock: this.clock,
+      home: this.home,
+    };
+    return m.run(ctx, input as never);
   }
 
   /** The caller an access token is, or null. */
@@ -188,10 +216,27 @@ export class Core {
     return name === null ? null : { kind: "agent", name };
   }
 
-  /** Adds a listener for events; agents never listen. Returns what removes it. */
+  /**
+   * Adds a listener for events; agents never listen. Its first event is the app's `hello`, when it has one;
+   * a `hello` that throws refuses it. Returns what removes it.
+   */
   subscribe(caller: Caller, send: (event: object) => void, ended?: () => void): () => void {
     if (this.stopped || caller.kind === "agent") throw new RpcError("forbidden", "You may not listen.");
-    return this.hub.subscribe(caller, send, ended);
+    let first: object | null | undefined;
+    try {
+      first = this.def.hello?.(caller);
+    } catch (e) {
+      if (!(e instanceof RpcError)) this.log("hello failed", { error: e });
+      throw new RpcError("forbidden", "You may not listen.");
+    }
+    const unsubscribe = this.hub.subscribe(caller, send, ended);
+    if (first !== null && first !== undefined) this.hub.sendTo(unsubscribe, first);
+    return unsubscribe;
+  }
+
+  /** Ends the open connections whose caller `match` picks, now: for what happens outside a method. */
+  end(match: Match): void {
+    this.hub.end(match);
   }
 
   /** Tells listeners something from outside a method: a timer, a route. */

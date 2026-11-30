@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { z } from "zod";
 import { Core } from "../src/core.ts";
+import { RpcError } from "../src/errors.ts";
+import { method } from "../src/methods.ts";
 import { ada, AGENT, albums, guest, OWNER, tmpHome } from "./helpers.ts";
 
 let core: Core;
@@ -66,4 +69,90 @@ test("every app has me, status and tokens; a token is an agent, held to what age
 
 test("a method is given the app's own part of config.toml", () => {
   expect(core.config).toEqual({ albums: { colour: "blue" } });
+});
+
+test("a method can end connections after its events, and the core can end them at once", async () => {
+  const seen: string[] = [];
+  const def = {
+    ...albums,
+    methods: {
+      ...albums.methods,
+      "album.close": method({
+        about: "Says goodbye to Ada, then ends her connections.",
+        changes: true,
+        run({ emit, end }) {
+          emit({ type: "bye" });
+          end((c) => c.kind === "person" && c.person.id === "ada@example.net");
+          emit({ type: "after" });
+        },
+      }),
+    },
+  };
+  const c = new Core(def, tmpHome());
+  c.subscribe(ada, (e) => seen.push(`ada ${(e as { type: string }).type}`), () => seen.push("ada ended"));
+  c.subscribe(guest, (e) => seen.push(`guest ${(e as { type: string }).type}`), () => seen.push("guest ended"));
+  await c.call(OWNER, "album.close", {});
+  expect(seen).toEqual(["ada bye", "guest bye", "ada ended", "guest after"]);
+  c.end((caller) => caller.kind === "person");
+  expect(seen.at(-1)).toBe("guest ended");
+  c.stop();
+});
+
+test("a new connection hears the app's hello first, and a hello that throws refuses it", async () => {
+  const c = new Core(
+    {
+      ...albums,
+      hello: (caller) => {
+        if (caller.kind === "person" && caller.person.role === "guest") throw new RpcError("forbidden", "no");
+        return { type: "hello", kind: caller.kind };
+      },
+    },
+    tmpHome(),
+  );
+  const got: object[] = [];
+  c.subscribe(ada, (e) => got.push(e));
+  await c.call(ada, "album.create", { title: "Trips" });
+  expect(got[0]).toEqual({ type: "hello", kind: "person" });
+  expect(got).toHaveLength(3);
+  expect(() => c.subscribe(guest, () => {})).toThrow("You may not listen.");
+  c.stop();
+});
+
+test("an app whose owner is one of its people says so, and the owner's connections hear that person's events", async () => {
+  const c = new Core({ ...albums, personOf: (caller) => (caller.kind === "owner" ? "ada@example.net" : caller.kind === "person" ? caller.person.id : null) }, tmpHome());
+  const owner: object[] = [];
+  c.subscribe(OWNER, (e) => owner.push(e));
+  await c.call(ada, "album.create", { title: "Trips" });
+  expect(owner).toContainEqual({ type: "yours", title: "Trips" });
+  c.stop();
+});
+
+test("a method can run another as the same caller, checked as theirs, and its events go out with the call's", async () => {
+  const c = new Core(
+    {
+      ...albums,
+      methods: {
+        ...albums.methods,
+        "album.copy": method({
+          about: "Makes an album through album.create, as whoever asked.",
+          who: ["member", "guest"],
+          changes: true,
+          input: z.object({ title: z.string() }),
+          run: ({ call }, { title }) => call("album.create", { title }),
+        }),
+      },
+    },
+    tmpHome(),
+  );
+  const got: object[] = [];
+  c.subscribe(OWNER, (e) => got.push(e));
+  expect(await c.call(ada, "album.copy", { title: "Copy" })).toMatchObject({ title: "Copy" });
+  expect(got).toEqual([{ type: "album", album: { id: 1, title: "Copy", year: null } }]);
+  await expect(c.call(guest, "album.copy", { title: "No" })).rejects.toMatchObject({ code: "forbidden" });
+  c.stop();
+});
+
+test("me never gives what the app keeps about a sign-in", async () => {
+  const me = await core.call({ kind: "person", person: { id: "ada", role: "member", data: { session: "s1" } } }, "me", {});
+  expect(me).toEqual({ kind: "person", id: "ada", role: "member" });
 });

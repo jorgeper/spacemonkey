@@ -6,6 +6,6 @@ export { RpcError } from "./errors.ts";
 export { homeDir, paths } from "./home.ts";
 export { headerWords, type IdentityOptions, proxyIdentity, tailscaleIdentity } from "./identity.ts";
 export type { Log } from "./log.ts";
-export { type Caller, type Ctx, type Method, method, type Person, roleOf, type Table, type To } from "./methods.ts";
+export { type Caller, type Ctx, type Match, type Method, method, type Person, roleOf, type Table, type To } from "./methods.ts";
 export { type Opened, open, type Running, start } from "./serve.ts";
 export type { Migration } from "./store.ts";

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+- `ctx.end(match)` in a method ends the open connections whose caller `match` picks, once the method has
+  returned and after the events it emitted first; `core.end(match)` ends them at once, for what happens
+  outside a method.
+- `hello` in an app's description: the first event every new connection gets. One that throws refuses the
+  connection (a WebSocket closes with 1008).
+- `personOf` in an app's description: whose events a caller's connections hear, for an app whose owner is
+  also one of its people.
+- A person may carry `data`, what the app keeps about how they came in (a sign-in's id, say). `me` leaves it
+  out.
+- `ctx.call(method, params)` runs another of the app's methods as the same caller, checked as theirs; its
+  events go out with the call's.
+- `open` and `start` take a `clock`, and `open` a `log`, for an app's tests.
+
 ## 0.2.0 (2026-11-30)
 
 For an app that was there before it used the kit.

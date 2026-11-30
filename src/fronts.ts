@@ -88,8 +88,10 @@ function listen(core: Core, ws: Bun.ServerWebSocket<SocketData>): void {
       },
       () => ws.close(1001, "closed"),
     );
-  } catch {
-    ws.close(1011, "unavailable");
+  } catch (e) {
+    // Refused (a `hello` that says no) is 1008; a core that cannot take it now, 1011.
+    if (e instanceof RpcError && e.code === "forbidden") ws.close(1008, "refused");
+    else ws.close(1011, "unavailable");
   }
 }
 
@@ -136,15 +138,20 @@ function eventStream(core: Core, caller: Caller): Response {
       };
       // A browser that loses the stream asks again after this long.
       c.enqueue(encoder.encode("retry: 2000\n\n"));
-      unsubscribe = core.subscribe(
-        caller,
-        (event) => {
-          const type = (event as { type?: unknown }).type;
-          const named = typeof type === "string" && /^[A-Za-z0-9_.-]+$/.test(type) ? `event: ${type}\n` : "";
-          c.enqueue(encoder.encode(`${named}data: ${JSON.stringify(event)}\n\n`));
-        },
-        () => end(),
-      );
+      try {
+        unsubscribe = core.subscribe(
+          caller,
+          (event) => {
+            const type = (event as { type?: unknown }).type;
+            const named = typeof type === "string" && /^[A-Za-z0-9_.-]+$/.test(type) ? `event: ${type}\n` : "";
+            c.enqueue(encoder.encode(`${named}data: ${JSON.stringify(event)}\n\n`));
+          },
+          () => end(),
+        );
+      } catch {
+        end();
+        return;
+      }
       beat = setInterval(() => {
         try {
           c.enqueue(encoder.encode(": beat\n\n"));
