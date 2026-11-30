@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.0 (2026-11-30)
+
+For a second app: a messenger, with its own sign-in, events and command line.
+
 ### Added
 
 - The core logs one line per call: the method, who called (their kind, and the person's id and role or the token's name) and whether it failed, with the error's code. Never the parameters or the answer.

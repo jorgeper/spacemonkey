@@ -1,6 +1,6 @@
 {
   "name": "spacemonkey",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "One shape for every self-hosted service: declare its methods once and get a core, a command line, a page and MCP tools.",
   "private": true,
   "type": "module",
