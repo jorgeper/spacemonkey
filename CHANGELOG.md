@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-11-30)
+
 For an app that was there before it used the kit.
 
 ### Added
