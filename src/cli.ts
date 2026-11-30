@@ -1,0 +1,200 @@
+import { call, CliError, mcpTokenName, type Target, usageError, where } from "./client.ts";
+import { type AppDef, checkDef, describe } from "./core.ts";
+import { ensureHome, ensureToken, homeDir, paths } from "./home.ts";
+import { serveStdio, toolsOf } from "./mcp.ts";
+import { inputSchema, type Method, type Table } from "./methods.ts";
+import { type Io, runServe } from "./serve.ts";
+
+const flagKey = (s: string) => s.toLowerCase().replace(/[-_]/g, "");
+const asFlag = (key: string) => `--${key.replace(/_/g, "-").replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+
+type Schema = ReturnType<typeof inputSchema>;
+
+/** One value typed on the command line as what the field takes: a number for a number, else the text. */
+function valueFor(key: string, prop: Record<string, unknown>, text: string): unknown {
+  const type = prop.type === "array" ? (prop.items as { type?: unknown } | undefined)?.type : prop.type;
+  if (type !== "number" && type !== "integer") return text;
+  const n = Number(text);
+  if (text.trim() === "" || !Number.isFinite(n)) throw usageError(`${asFlag(key)} takes a number.`);
+  return n;
+}
+
+/**
+ * A command's arguments as the method's input. Each field is a flag (`--title Trips`, `--title=Trips`); a
+ * field that is true or false takes no value (`--all`, `--no-all`); a list is its flag given more than once.
+ * Words without a flag fill the required fields in the order the method declares them. `--json` gives the
+ * whole input at once. What a value must be is checked by the core, not here.
+ */
+export function parseArgs(schema: Schema, args: readonly string[]): Record<string, unknown> {
+  const props = schema.properties;
+  const keys = Object.keys(props);
+  const out: Record<string, unknown> = {};
+  const words: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (!arg.startsWith("--") || arg === "--") {
+      words.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    const flag = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+    const next = (): string => {
+      if (eq !== -1) return arg.slice(eq + 1);
+      const v = args[++i];
+      if (v === undefined) throw usageError(`--${flag} needs a value.`);
+      return v;
+    };
+    if (flag === "json") {
+      let given: unknown;
+      try {
+        given = JSON.parse(next());
+      } catch {
+        throw usageError("--json takes a JSON object.");
+      }
+      if (typeof given !== "object" || given === null || Array.isArray(given)) throw usageError("--json takes a JSON object.");
+      Object.assign(out, given);
+      continue;
+    }
+    const no = flag.startsWith("no-") ? keys.find((k) => flagKey(k) === flagKey(flag.slice(3)) && props[k]!.type === "boolean") : undefined;
+    if (no !== undefined) {
+      out[no] = false;
+      continue;
+    }
+    const key = keys.find((k) => flagKey(k) === flagKey(flag));
+    if (key === undefined) throw usageError(`There is no --${flag} here.`);
+    const prop = props[key]!;
+    if (prop.type === "boolean") out[key] = eq === -1 ? true : arg.slice(eq + 1) !== "false";
+    else if (prop.type === "array") out[key] = [...((out[key] as unknown[] | undefined) ?? []), valueFor(key, prop, next())];
+    else out[key] = valueFor(key, prop, next());
+  }
+  const open = (schema.required ?? []).filter((k) => out[k] === undefined);
+  if (words.length > open.length) throw usageError(`"${words[open.length]}" is one word too many.`);
+  words.forEach((word, i) => {
+    const key = open[i]!;
+    out[key] = props[key]!.type === "array" ? [valueFor(key, props[key]!, word)] : valueFor(key, props[key]!, word);
+  });
+  return out;
+}
+
+/** A method as it is typed: its name with spaces, then its required fields and its flags. */
+function usage(name: string, m: Method): string {
+  const schema = inputSchema(m);
+  const required = schema.required ?? [];
+  const optional = Object.keys(schema.properties).filter((k) => !required.includes(k));
+  return [name.replaceAll(".", " "), ...required.map((k) => `<${k}>`), ...optional.map((k) => `[${asFlag(k)}]`)].join(" ");
+}
+
+const OWN: [string, string][] = [
+  ["setup", "Make this app's folder and the owner's token."],
+  ["serve", "Run the core. `--as <login>` takes every visitor of the page to be that person, to try it on one computer."],
+  ["mcp", "Serve the tools as an MCP server over stdio, for an agent."],
+  ["help", "This list, or `help <command>` for one command."],
+  ["version", "The version."],
+];
+
+function help(def: AppDef, table: Table): string {
+  const rows: [string, string][] = [
+    ...OWN,
+    ...Object.entries(def.commands ?? {}).map(([name, c]): [string, string] => [name, c.about]),
+    ...Object.entries(table).map(([name, m]): [string, string] => [usage(name, m), m.about]),
+  ];
+  const width = Math.min(40, Math.max(...rows.map(([left]) => left.length)));
+  return [...(def.about === undefined ? [] : [def.about, ""]), ...rows.map(([left, about]) => `  ${def.name} ${left.padEnd(width)}  ${about}`)].join("\n");
+}
+
+function helpFor(def: AppDef, name: string, m: Method): string {
+  const schema = inputSchema(m);
+  const fields = Object.entries(schema.properties).map(([key, prop]) => {
+    const about = typeof prop.description === "string" ? prop.description : "";
+    return `  ${asFlag(key).padEnd(20)}  ${about}${(schema.required ?? []).includes(key) ? "" : " (optional)"}`;
+  });
+  return [`${def.name} ${usage(name, m)}`, "", m.about, ...(fields.length > 0 ? ["", ...fields] : [])].join("\n");
+}
+
+/** The method the first words of `args` name, the longest name first, and the words after it. */
+function methodOf(table: Table, args: readonly string[]): { name: string; rest: string[] } | null {
+  for (let n = Math.min(args.length, 4); n > 0; n--) {
+    if (args.slice(0, n).some((a) => a.startsWith("-"))) continue;
+    const name = args.slice(0, n).join(".");
+    if (Object.hasOwn(table, name)) return { name, rest: args.slice(n) };
+  }
+  return null;
+}
+
+const show = (m: Method, result: unknown): string => {
+  if (m.show !== undefined) return m.show(result);
+  return typeof result === "string" ? result : JSON.stringify(result, null, 2);
+};
+
+/**
+ * The app's command line: what `args` asks for, done, with the exit code. Every method is a command (its
+ * name with spaces for dots), run by the core that is running; `serve`, `setup`, `mcp`, `help` and `version`
+ * are the kit's own, and the app's `commands` come before its methods.
+ */
+export async function run(def: AppDef, args: readonly string[], io: Io, target: Target = {}): Promise<number> {
+  checkDef(def);
+  const table = describe(def);
+  const home = target.home ?? homeDir(def.name);
+  try {
+    const [first, ...rest] = args;
+    if (first === undefined || first === "help" || first === "--help" || first === "-h") {
+      const named = methodOf(table, rest);
+      io.out(named === null ? help(def, table) : helpFor(def, named.name, table[named.name]!));
+      return 0;
+    }
+    if (first === "version" || first === "--version") {
+      io.out(def.version ?? "0");
+      return 0;
+    }
+    if (first === "setup") {
+      ensureHome(home);
+      ensureToken(home, def.name);
+      io.out(`${def.name} is set up in ${home}. Settings go in ${paths(home, def.name).config}. Start it with \`${def.name} serve\`.`);
+      return 0;
+    }
+    if (first === "serve") {
+      const as = rest[0] === "--as" ? rest[1] : rest[0]?.startsWith("--as=") ? rest[0].slice(5) : undefined;
+      if (rest.length > 0 && !as) throw usageError(`Use it as: ${def.name} serve [--as <login>]`);
+      return await runServe(def, home, io, { as });
+    }
+    if (first === "mcp") {
+      const token = process.env[mcpTokenName(def.name)];
+      if (!token) throw new CliError(`Give the access token in ${mcpTokenName(def.name)}. Make one with \`${def.name} token create <name>\`.`, "token");
+      const at = { ...target, home, token };
+      where(def, at);
+      await serveStdio(process.stdin, (message) => process.stdout.write(`${JSON.stringify(message)}\n`), {
+        name: def.name,
+        version: def.version,
+        instructions: def.about,
+        tools: toolsOf(table),
+        call: (method, params) =>
+          call(def, method, params, at).then(
+            (result) => ({ ok: true as const, result }),
+            (e) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }),
+          ),
+      });
+      return 0;
+    }
+    const own = def.commands?.[first];
+    if (own !== undefined) return await own.run(rest, { ...io, call: (method, params) => call(def, method, params, { ...target, home }) });
+    const named = methodOf(table, args);
+    if (named === null) throw usageError(`There is no command "${first}". See \`${def.name} help\`.`);
+    const m = table[named.name]!;
+    if (named.rest.includes("--help")) {
+      io.out(helpFor(def, named.name, m));
+      return 0;
+    }
+    io.out(show(m, await call(def, named.name, parseArgs(inputSchema(m), named.rest), { ...target, home })));
+    return 0;
+  } catch (e) {
+    if (!(e instanceof CliError)) throw e;
+    io.err(e.message);
+    return e.exit;
+  }
+}
+
+/** The whole program: an app's `main.ts` ends with `await app({ … })`. */
+export async function app(def: AppDef): Promise<never> {
+  const code = await run(def, process.argv.slice(2), { out: (s) => console.log(s), err: (s) => console.error(s) });
+  process.exit(code);
+}

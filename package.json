@@ -1,0 +1,28 @@
+{
+  "name": "spacemonkey",
+  "version": "0.1.0",
+  "description": "One shape for every self-hosted service: declare its methods once and get a core, a command line, a page and MCP tools.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:jorgeper/spacemonkey",
+  "bin": {
+    "spacemonkey": "bin/spacemonkey"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./web": "./src/web/client.ts"
+  },
+  "files": ["src", "bin", "template"],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "zod": "^4"
+  }
+}

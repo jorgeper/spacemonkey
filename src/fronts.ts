@@ -1,0 +1,263 @@
+// The core's two HTTP fronts, both on 127.0.0.1. The core port is for programs on this machine that hold a
+// token: the owner's command line, and agents. The page port is for people, through whatever is published
+// in front of it; it never takes a token for the owner, so nothing the owner alone may do can be done from it.
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { Core } from "./core.ts";
+import { RpcError } from "./errors.ts";
+import type { Log } from "./log.ts";
+import { reply as mcpReply, type Server as McpServer, toolsOf } from "./mcp.ts";
+import type { Caller } from "./methods.ts";
+import type { Page } from "./page.ts";
+
+/** The most a call's body may be. An app's own routes read their bodies themselves, up to `BODY_ROOM`. */
+export const MAX_BODY = 1024 * 1024;
+export const BODY_ROOM = 64 * MAX_BODY;
+
+/** Fixed sentences: a refusal says nothing about what was wrong beyond its status. */
+const SAID = {
+  badCall: "The request body must be JSON with a method and params.",
+  forbidden: "This request is refused.",
+  nothing: "There is nothing here.",
+  tooBig: "The request body is over 1 MB.",
+  notUpgraded: "Expected a WebSocket upgrade.",
+  internal: "Something went wrong; see the core log.",
+  token: "A valid token is needed.",
+} as const;
+
+const refuse = (status: number, sentence: string): Response =>
+  new Response(sentence, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The body as text, or null when it is over `MAX_BODY` bytes: refused by its length, or as soon as more is read. */
+async function readBody(req: Request): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return null;
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+const bearerOf = (req: Request): string | null => /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? null;
+
+/**
+ * `POST /rpc` for `caller`, its `body` already read: 413 or 400 for the body, else `{ ok: true, result }` or
+ * `{ ok: false, error: { code, message } }`, both HTTP 200.
+ */
+async function rpcReply(core: Core, caller: Caller, body: string | null): Promise<Response> {
+  if (body === null) return refuse(413, SAID.tooBig);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    parsed = null;
+  }
+  if (!isObject(parsed) || typeof parsed.method !== "string" || parsed.method === "") return refuse(400, SAID.badCall);
+  try {
+    return json({ ok: true, result: await core.call(caller, parsed.method, parsed.params ?? {}) });
+  } catch (e) {
+    const err = e instanceof RpcError ? e : new RpcError("internal", SAID.internal);
+    return json({ ok: false, error: { code: err.code, message: err.message } });
+  }
+}
+
+type SocketData = { caller: Caller; unsubscribe: (() => void) | null };
+
+/** Subscribes an open events socket to the core's events, one JSON text frame each. */
+function listen(core: Core, ws: Bun.ServerWebSocket<SocketData>): void {
+  try {
+    ws.data.unsubscribe = core.subscribe(
+      ws.data.caller,
+      (event) => {
+        // 0: the connection is gone. Throwing drops this subscription only.
+        if (ws.send(JSON.stringify(event)) === 0) throw new Error("send failed");
+      },
+      () => ws.close(1001, "closed"),
+    );
+  } catch {
+    ws.close(1011, "unavailable");
+  }
+}
+
+const websocket = (core: Core): Bun.WebSocketHandler<SocketData> => ({
+  open: (ws) => listen(core, ws),
+  message() {
+    // clients only listen
+  },
+  close(ws) {
+    ws.data.unsubscribe?.();
+    ws.data.unsubscribe = null;
+  },
+});
+
+export type Front = { port: number; stop(): void };
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest();
+
+/**
+ * Whether a request carries a header a front door adds (`Forwarded`, `Via`, `X-Forwarded-*`, `Tailscale-*`).
+ * Nothing is ever published in front of the core port, so such a request came through one by mistake. Only
+ * the names are looked at, never a value.
+ */
+function forwarded(req: Request): boolean {
+  for (const name of req.headers.keys()) {
+    if (name === "forwarded" || name === "via" || name.startsWith("x-forwarded-") || name.startsWith("tailscale-")) return true;
+  }
+  return false;
+}
+
+/**
+ * The core port. `POST /rpc` takes `{ method, params }`; `GET /events` upgrades to a WebSocket that gets each
+ * event as one JSON text frame (the owner only); `POST /mcp` is the app's MCP server, a JSON-RPC message in
+ * and its answer out. All need `Authorization: Bearer <token>`: the owner's, or an agent's access token.
+ * Never logs a token, a body or an event.
+ */
+export function serveCore(core: Core, ownerToken: string, port: number, log: Log = () => {}): Front {
+  const want = sha256(ownerToken);
+  /** Compared as SHA-256 hashes, so the time taken says nothing about how much of the token matched. */
+  const callerOf = (req: Request): Caller | null => {
+    const given = bearerOf(req);
+    if (given === null) return null;
+    return timingSafeEqual(sha256(given), want) ? { kind: "owner" } : core.agentFor(given);
+  };
+
+  const route = async (req: Request, srv: Bun.Server<SocketData>): Promise<Response | undefined> => {
+    // Checked before the token, so a refusal does not tell whether the token was right.
+    if (forwarded(req)) return refuse(403, SAID.forbidden);
+    const path = new URL(req.url).pathname;
+    const what = `${req.method} ${path}`;
+    if (what !== "POST /rpc" && what !== "GET /events" && what !== "POST /mcp") return refuse(404, SAID.nothing);
+    if (what === "GET /events") {
+      const caller = callerOf(req);
+      if (caller?.kind !== "owner") return refuse(401, SAID.token);
+      return srv.upgrade(req, { data: { caller, unsubscribe: null } }) ? undefined : refuse(400, SAID.notUpgraded);
+    }
+    // The body first: from the token's check to the call nothing waits, so a revoked token runs nothing.
+    const body = await readBody(req);
+    const caller = callerOf(req);
+    if (caller === null) return refuse(401, SAID.token);
+    if (what === "POST /rpc") return rpcReply(core, caller, body);
+    if (body === null) return refuse(413, SAID.tooBig);
+    const out = await mcpReply(body, mcpServer(core, caller));
+    return out === null ? new Response(null, { status: 202 }) : json(out);
+  };
+
+  const server = Bun.serve<SocketData>({
+    hostname: "127.0.0.1",
+    port,
+    maxRequestBodySize: BODY_ROOM,
+    async fetch(req, srv) {
+      try {
+        return await route(req, srv);
+      } catch (e) {
+        log("core request failed", { method: req.method, error: e instanceof Error ? e.name : "unknown" });
+        return refuse(500, SAID.internal);
+      }
+    },
+    websocket: websocket(core),
+  });
+  return { port: server.port ?? port, stop: () => void server.stop(true) };
+}
+
+/** The app's MCP server for `caller`: the tools are the ones agents may call, whoever holds the token. */
+export function mcpServer(core: Core, caller: Caller): McpServer {
+  return {
+    name: core.def.name,
+    version: core.def.version,
+    instructions: core.def.about,
+    tools: toolsOf(core.table),
+    call: async (method, params) => {
+      try {
+        return { ok: true, result: await core.call(caller, method, params) };
+      } catch (e) {
+        return { ok: false, message: e instanceof RpcError ? e.message : SAID.internal };
+      }
+    },
+  };
+}
+
+/**
+ * Whether a request that changes something, or opens a socket, was made by the page itself. A browser says
+ * where such a request comes from (`Origin`); one from another site's page is refused, as it would otherwise
+ * carry the person's identity along. A request with no `Origin` is not from a browser page and is let through.
+ */
+function ownPage(req: Request, allowed: readonly string[]): boolean {
+  if (req.headers.get("sec-fetch-site") === "cross-site") return false;
+  const origin = req.headers.get("origin");
+  if (origin === null) return true;
+  if (allowed.includes(origin)) return true;
+  let host: string;
+  try {
+    host = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  return host === req.headers.get("host") || host === req.headers.get("x-forwarded-host");
+}
+
+/**
+ * The page port: the page's files, `POST /rpc` and `GET /events` for whoever `identify` says is asking, and
+ * the app's own routes. `as` is a person every request is taken to come from when `identify` names nobody:
+ * for trying the app on one computer, never behind a published address.
+ */
+export function servePage(core: Core, page: Page, port: number, opts: { origins?: readonly string[]; as?: string; log?: Log } = {}): Front {
+  const log = opts.log ?? (() => {});
+  const callerOf = async (req: Request): Promise<Caller | null> => {
+    const person = (await core.def.identify?.(req)) ?? (opts.as === undefined ? null : { id: opts.as, role: "member", name: opts.as });
+    if (person === null) return null;
+    // Whatever `identify` answers, a person is never the owner or an agent: those hold a token.
+    if (person.role === "owner" || person.role === "agent" || person.role === "*") return null;
+    return { kind: "person", person };
+  };
+
+  const route = async (req: Request, srv: Bun.Server<SocketData>): Promise<Response | undefined> => {
+    const path = new URL(req.url).pathname;
+    const reads = req.method === "GET" || req.method === "HEAD";
+    const isEvents = path === "/events" && req.method === "GET";
+    if ((!reads || isEvents) && !ownPage(req, opts.origins ?? [])) return refuse(403, SAID.forbidden);
+    if (path === "/rpc" && req.method === "POST") {
+      const body = await readBody(req);
+      const caller = await callerOf(req);
+      if (caller === null) return json({ ok: false, error: { code: "signed_out", message: "You are not signed in." } }, 401);
+      return rpcReply(core, caller, body);
+    }
+    if (isEvents) {
+      const caller = await callerOf(req);
+      if (caller === null) return refuse(401, SAID.forbidden);
+      return srv.upgrade(req, { data: { caller, unsubscribe: null } }) ? undefined : refuse(400, SAID.notUpgraded);
+    }
+    const own = await core.def.routes?.(req, { caller: await callerOf(req), core });
+    if (own !== undefined) return own;
+    return (reads ? page.get(path) : null) ?? refuse(404, SAID.nothing);
+  };
+
+  const server = Bun.serve<SocketData>({
+    hostname: "127.0.0.1",
+    port,
+    maxRequestBodySize: BODY_ROOM,
+    async fetch(req, srv) {
+      try {
+        return await route(req, srv);
+      } catch (e) {
+        log("page request failed", { method: req.method, error: e instanceof Error ? e.name : "unknown" });
+        return refuse(500, SAID.internal);
+      }
+    },
+    websocket: websocket(core),
+  });
+  return { port: server.port ?? port, stop: () => void server.stop(true) };
+}

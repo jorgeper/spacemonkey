@@ -1,0 +1,109 @@
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import type { Clock } from "./clock.ts";
+import { RpcError } from "./errors.ts";
+import type { Log } from "./log.ts";
+
+/** A person the page port knows: who an app's `identify` says is asking. `role` is the app's own word for what they are. */
+export type Person = { id: string; role: string; name?: string; picture?: string };
+
+/**
+ * Who is calling. The fronts work it out from the token or from `identify`; a request never says who it is.
+ * The `owner` holds the owner's token, on the core's port. An `agent` holds an access token, known by its
+ * name. A `person` came in through the page port.
+ */
+export type Caller = { kind: "owner" } | { kind: "agent"; name: string } | { kind: "person"; person: Person };
+
+/** The word a method's `who` is checked against: "owner", "agent", or the person's own role. */
+export const roleOf = (caller: Caller): string => (caller.kind === "person" ? caller.person.role : caller.kind);
+
+/** Who an event goes to: everyone listening when left out, else one person's connections. */
+export type To = { person: string };
+
+/** What a method is given besides its input. */
+export type Ctx = {
+  caller: Caller;
+  /** The app's store, with its migrations run. */
+  db: Database;
+  /** The app's own sections of config.toml, as written. */
+  config: Record<string, unknown>;
+  /** Tells open connections what changed. Sent only once the method has returned; a method that throws sends nothing. */
+  emit(event: object, to?: To): void;
+  log: Log;
+  clock: Clock;
+  home: string;
+};
+
+/**
+ * One thing the app can do. Declared once, it is a call on `/rpc`, a command on the command line and, when
+ * agents may call it, an MCP tool.
+ */
+export type Method<S extends z.ZodObject = z.ZodObject> = {
+  /** One sentence saying what it does: the command's help and the tool's description. */
+  about: string;
+  /**
+   * The roles that may call it besides the owner, who may call everything: "agent", an app's own roles, or
+   * "*" for anyone the fronts let in. Left out, only the owner may.
+   */
+  who?: readonly string[];
+  /** Whether it changes anything. Tools are marked read-only without it. */
+  changes?: boolean;
+  /** What it takes. Left out, it takes nothing. */
+  input?: S;
+  run(ctx: Ctx, input: z.infer<S>): unknown;
+  /** How the command line prints the result. Left out, text is printed as it is and anything else as JSON. */
+  show?(result: any): string;
+};
+
+export type Table = Record<string, Method<any>>;
+
+/** Declares one method, so that `run` knows the type of its input. */
+export const method = <S extends z.ZodObject>(m: Method<S>): Method<S> => m;
+
+const NAME = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*$/;
+const NOTHING = z.object({});
+
+/** Whether `caller` may call a method with this `who`. */
+export function mayCall(caller: Caller, who: readonly string[] | undefined): boolean {
+  if (caller.kind === "owner") return true;
+  return who !== undefined && (who.includes("*") || who.includes(roleOf(caller)));
+}
+
+/** The methods agents may call: the ones offered as MCP tools. */
+export const agentMethods = (table: Table): [string, Method][] => Object.entries(table).filter(([, m]) => mayCall({ kind: "agent", name: "" }, m.who));
+
+/** A method's input as a JSON Schema object, for a tool's `inputSchema` and the command line's flags. */
+export function inputSchema(m: Method): { type: "object"; properties: Record<string, Record<string, unknown>>; required?: string[] } {
+  const { $schema: _, ...schema } = z.toJSONSchema(m.input ?? NOTHING, { io: "input" }) as Record<string, unknown>;
+  return { type: "object", properties: {}, ...schema } as ReturnType<typeof inputSchema>;
+}
+
+/** Throws when a table cannot be served: a name that is not lower-case words joined by dots. */
+export function checkTable(table: Table): void {
+  for (const name of Object.keys(table)) {
+    if (!NAME.test(name)) throw new Error(`The method name "${name}" must be lower-case words joined by dots, like "album.create".`);
+  }
+}
+
+/** What is wrong with an input, as one sentence naming the field. */
+function problem(error: z.ZodError): string {
+  const issue = error.issues[0];
+  if (issue === undefined) return "The parameters are not what this method takes.";
+  const at = issue.path.join(".");
+  return at === "" ? issue.message : `The field "${at}": ${issue.message}`;
+}
+
+/**
+ * Checks that `caller` may call `name` and that `params` is what it takes, and gives the method with its
+ * input. The permission comes first, so nobody learns what else exists: to anyone but the owner a method
+ * that is not there is refused like one they may not call.
+ */
+export function resolve(table: Table, caller: Caller, name: string, params: unknown): { method: Method; input: unknown } {
+  const m = Object.hasOwn(table, name) ? table[name] : undefined;
+  if (!mayCall(caller, m?.who)) throw new RpcError("forbidden", "You may not do that.");
+  if (m === undefined) throw new RpcError("not_found", "There is no such method.");
+  if (typeof params !== "object" || params === null || Array.isArray(params)) throw new RpcError("invalid", "The parameters must be an object.");
+  const parsed = (m.input ?? NOTHING).safeParse(params);
+  if (!parsed.success) throw new RpcError("invalid", problem(parsed.error));
+  return { method: m, input: parsed.data };
+}

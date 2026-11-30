@@ -1,0 +1,4 @@
+#!/usr/bin/env bun
+import { main } from "../src/new.ts";
+
+process.exit(main(process.argv.slice(2), { out: (s) => console.log(s), err: (s) => console.error(s) }));

@@ -1,0 +1,15 @@
+# secrets
+.env*
+!.env.example
+*.pem
+*.key
+id_*
+*.p12
+*.pfx
+*.tfvars
+credentials*
+secrets*
+*.kdbx
+
+node_modules/
+.DS_Store

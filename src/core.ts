@@ -1,0 +1,179 @@
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { type Clock, realClock } from "./clock.ts";
+import { RpcError } from "./errors.ts";
+import { Hub } from "./hub.ts";
+import { loadConfig, paths } from "./home.ts";
+import type { Log } from "./log.ts";
+import { type Caller, checkTable, type Ctx, method, type Person, resolve, type Table, type To } from "./methods.ts";
+import { openStore } from "./store.ts";
+import { Tokens } from "./tokens.ts";
+
+/** Says who a request on the page port comes from, or null when it cannot tell. */
+export type Identify = (req: Request) => Person | null | Promise<Person | null>;
+
+/** What a route of the app's own is given: who is asking (null when nobody `identify` knows) and the core. */
+export type RouteCtx = { caller: Caller | null; core: Core };
+
+/** The app's own answer to a request on the page port that is not a call, or undefined to leave it to the kit. */
+export type Route = (req: Request, ctx: RouteCtx) => Response | undefined | Promise<Response | undefined>;
+
+/** What the command line gives a command of the app's own. */
+export type CommandIo = { out: (s: string) => void; err: (s: string) => void; call: <T>(method: string, params?: object) => Promise<T> };
+
+/** Everything an app tells the kit about itself. */
+export type AppDef = {
+  /** Lower-case, like `photos`: the command, the home folder (`~/.photos`) and the start of its environment variables. */
+  name: string;
+  version?: string;
+  /** One sentence saying what the app is: the top of `help`, and what agents are told. */
+  about?: string;
+  /** The core's port, on 127.0.0.1 only. The page port is the next one unless `pagePort` names it. */
+  port: number;
+  pagePort?: number;
+  methods: Table;
+  /** The store's tables, as SQL run once each, in order. */
+  migrations?: readonly string[];
+  /** The folder with the page's `index.html`. Left out, the app has no page. */
+  web?: string;
+  /** Who a request on the page port comes from. Left out, nobody can call through the page port. */
+  identify?: Identify;
+  /** Requests on the page port that are not calls: an upload, a download, a webhook. */
+  routes?: Route;
+  /** Commands that are not methods, by their first word: a terminal chat, an import. */
+  commands?: Record<string, { about: string; run(args: string[], io: CommandIo): Promise<number> | number }>;
+};
+
+const APP_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+/** Names the kit's own commands and methods use. */
+const RESERVED = ["me", "status", "token.create", "token.list", "token.revoke"];
+
+/** Throws when an app's description cannot be run. */
+export function checkDef(def: AppDef): void {
+  if (!APP_NAME.test(def.name)) throw new Error(`The app name "${def.name}" must be lower-case letters, digits and -, starting with a letter.`);
+  checkTable(def.methods);
+  for (const name of RESERVED) if (Object.hasOwn(def.methods, name)) throw new Error(`The method name "${name}" is the kit's own.`);
+}
+
+/** The methods every app has. */
+function builtins(core: Core, tokens: Tokens): Table {
+  const name = z.object({ name: z.string().describe("The token's name, like laptop.") });
+  return {
+    me: method({
+      about: "Who you are to this app.",
+      who: ["*"],
+      run: ({ caller }) => (caller.kind === "person" ? { kind: "person", ...caller.person } : caller),
+      show: (r) => (r.kind === "person" ? `${r.name ?? r.id} (${r.role})` : r.kind === "agent" ? `the agent ${r.name}` : "the owner"),
+    }),
+    status: method({
+      about: "Whether the core is running, its version and since when.",
+      who: ["agent"],
+      run: () => ({ name: core.def.name, version: core.def.version ?? null, started: core.started }),
+      show: (r) => `${r.name}${r.version === null ? "" : ` ${r.version}`} is running, since ${new Date(r.started).toISOString()}.`,
+    }),
+    "token.create": method({
+      about: "Make an access token for an agent. It is shown once.",
+      changes: true,
+      input: name,
+      run: (_, input) => tokens.create(input.name),
+      show: (r) => r.token,
+    }),
+    "token.list": method({
+      about: "The access tokens: name, when made and when last used. Never a token.",
+      run: () => tokens.list(),
+      show: (rows) => (rows.length === 0 ? "There are no tokens." : rows.map((r: { name: string }) => r.name).join("\n")),
+    }),
+    "token.revoke": method({
+      about: "End an access token.",
+      changes: true,
+      input: name,
+      run: (_, input) => tokens.revoke(input.name),
+      show: (r) => `The token ${r.name} no longer works.`,
+    }),
+  };
+}
+
+/** An app's whole table, the kit's methods with its own, to read (names, inputs, who): nothing in it can be run. */
+export const describe = (def: AppDef): Table => ({ ...builtins(null as never, null as never), ...def.methods });
+
+/**
+ * The app itself, with no network: its store, its methods and its listeners. The fronts (fronts.ts) and the
+ * tests call it; it never trusts what a request says about who is asking.
+ */
+export class Core {
+  readonly table: Table;
+  readonly db: Database;
+  readonly started: number;
+  readonly config: Record<string, unknown>;
+  private readonly hub = new Hub();
+  private readonly tokens: Tokens;
+  private stopped = false;
+
+  constructor(
+    readonly def: AppDef,
+    readonly home: string,
+    private readonly log: Log = () => {},
+    private readonly clock: Clock = realClock,
+  ) {
+    checkDef(def);
+    this.config = loadConfig(home).values;
+    this.db = openStore(paths(home, def.name).db, def.migrations);
+    this.tokens = new Tokens(this.db, clock);
+    this.table = { ...builtins(this, this.tokens), ...def.methods };
+    this.started = clock.now();
+  }
+
+  /**
+   * Calls `name` as `caller`. Throws an `RpcError`: the caller's own (forbidden, invalid, whatever the method
+   * says), or "internal" for anything unexpected, which is logged and never shown. Events the method emitted
+   * go out once it has returned.
+   */
+  async call(caller: Caller, name: string, params: unknown): Promise<unknown> {
+    if (this.stopped) throw new RpcError("internal", "The core is stopping.");
+    const { method: m, input } = resolve(this.table, caller, name, params);
+    const pending: { event: object; to?: To }[] = [];
+    const ctx: Ctx = {
+      caller,
+      db: this.db,
+      config: this.config,
+      emit: (event, to) => void pending.push({ event, to }),
+      log: this.log,
+      clock: this.clock,
+      home: this.home,
+    };
+    let result: unknown;
+    try {
+      result = await m.run(ctx, input as never);
+    } catch (e) {
+      if (e instanceof RpcError) throw e;
+      this.log("method failed", { method: name, error: e });
+      throw new RpcError("internal", "Something went wrong; see the core log.");
+    }
+    for (const { event, to } of pending) this.hub.send(event, to);
+    return result ?? null;
+  }
+
+  /** The caller an access token is, or null. */
+  agentFor(token: string): Caller | null {
+    const name = this.tokens.nameOf(token);
+    return name === null ? null : { kind: "agent", name };
+  }
+
+  /** Adds a listener for events; agents never listen. Returns what removes it. */
+  subscribe(caller: Caller, send: (event: object) => void, ended?: () => void): () => void {
+    if (this.stopped || caller.kind === "agent") throw new RpcError("forbidden", "You may not listen.");
+    return this.hub.subscribe(caller, send, ended);
+  }
+
+  /** Tells listeners something from outside a method: a timer, a route. */
+  emit(event: object, to?: To): void {
+    this.hub.send(event, to);
+  }
+
+  stop(): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.hub.closeAll();
+    this.db.close();
+  }
+}
