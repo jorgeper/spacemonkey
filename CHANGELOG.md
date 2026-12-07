@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.0 (2026-12-07)
+
+For an app whose page streams to it: a route can take a WebSocket on the page port.
+
 ### Added
 
 - `ctx.socket(req, { open, message, close })` in a route: the request becomes a WebSocket on the app's own
