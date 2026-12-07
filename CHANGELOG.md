@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- `ctx.socket(req, { open, message, close })` in a route: the request becomes a WebSocket on the app's own
+  page port, so a page can stream to the app without a port of its own. The gate, the page's origin and the
+  caller are checked before the upgrade (`ws.caller` is who opened it), and a refusal is a plain 401 or 403.
+  Each socket has a biggest message (`maxMessage`, 1 MB) and an idle time (`idleSeconds`, 120), closes when
+  the core stops, and is logged when it opens and closes, never with what was sent.
+- `core.hold(close)`: a connection of the app's own that the core closes when it stops.
+
+### Changed
+
+- On the page port, any WebSocket upgrade from another site's page is refused (403) before the app's routes
+  are asked, not only one to `/events`.
+
 ## 0.4.0 (2026-11-30)
 
 For whatever is written against an app: its API says what it gives, and only grows unless a break is meant.

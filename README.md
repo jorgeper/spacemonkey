@@ -180,6 +180,27 @@ Requests that are not calls (an upload, a download) go in `routes`, a function f
 It is told who is asking, and `events()` gives that person's events as server-sent events, for a page that
 listens with `EventSource`. A request may carry 64 MB, or what `maxBody` says.
 
+A route can also take a request as a WebSocket of its own, for a page that streams to the app (audio, say):
+
+```ts
+routes: (req, ctx) => {
+  if (new URL(req.url).pathname === "/api/listen") {
+    return ctx.socket(req, {
+      open(ws) { /* ws.caller is who opened it */ },
+      message(ws, data) { /* a string, or an ArrayBuffer */ ws.send("got it"); },
+      close(ws, code, reason) {},
+    });
+  }
+}
+```
+
+Before the upgrade the kit checks it as any request: the `gate`, then that it comes from the page itself or an
+origin in `[page] origins` (a browser on another site cannot open it), then that `identify` knows the caller.
+A refusal is a plain HTTP answer (401, 403), never a socket. A message over `maxMessage` bytes (1 MB unless
+the handlers say more, up to `maxBody`) closes the socket with 1009, and one with no message either way for
+`idleSeconds` (120) with 1001. Stopping the core closes its sockets. The log says when each opens and closes,
+who opened it and for how long, never what was sent.
+
 An app can also write its page itself: with no `web`, its routes answer every address on the page port.
 `started` is where it makes what that takes (it is run by `serve` alone, before the ports open), and `gate`
 is asked about every request before anything else, for what the app never serves at all.

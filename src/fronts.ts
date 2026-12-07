@@ -8,6 +8,7 @@ import type { Log } from "./log.ts";
 import { reply as mcpReply, type Server as McpServer, toolsOf } from "./mcp.ts";
 import type { Caller } from "./methods.ts";
 import type { Page } from "./page.ts";
+import { type RouteSocketData, routeSocket, type SocketHandlers } from "./sockets.ts";
 
 /** The most a call's body may be. An app's own routes read their bodies themselves, up to `BODY_ROOM` or the app's `maxBody`. */
 export const MAX_BODY = 1024 * 1024;
@@ -76,10 +77,12 @@ async function rpcReply(core: Core, caller: Caller, body: string | null): Promis
   }
 }
 
-type SocketData = { caller: Caller; unsubscribe: (() => void) | null };
+type EventsData = { kind: "events"; caller: Caller; unsubscribe: (() => void) | null };
+/** A socket on either port: the core's events, or one of the app's own routes. */
+type SocketData = EventsData | RouteSocketData;
 
 /** Subscribes an open events socket to the core's events, one JSON text frame each. */
-function listen(core: Core, ws: Bun.ServerWebSocket<SocketData>): void {
+function listen(core: Core, ws: Bun.ServerWebSocket<EventsData>): void {
   try {
     ws.data.unsubscribe = core.subscribe(
       ws.data.caller,
@@ -96,12 +99,21 @@ function listen(core: Core, ws: Bun.ServerWebSocket<SocketData>): void {
   }
 }
 
-const websocket = (core: Core): Bun.WebSocketHandler<SocketData> => ({
-  open: (ws) => listen(core, ws),
-  message() {
-    // clients only listen
+const isEvents = (ws: Bun.ServerWebSocket<SocketData>): ws is Bun.ServerWebSocket<EventsData> => ws.data.kind === "events";
+
+/** `maxPayloadLength` is the most any socket's message may be; a route's socket may take less. */
+const websocket = (core: Core, maxPayloadLength?: number): Bun.WebSocketHandler<SocketData> => ({
+  maxPayloadLength,
+  open(ws) {
+    if (isEvents(ws)) listen(core, ws);
+    else routeSocket.open(core, ws as Bun.ServerWebSocket<RouteSocketData>);
   },
-  close(ws) {
+  message(ws, message) {
+    // An events client only listens.
+    if (!isEvents(ws)) routeSocket.message(core, ws as Bun.ServerWebSocket<RouteSocketData>, message);
+  },
+  close(ws, code, reason) {
+    if (!isEvents(ws)) return routeSocket.close(core, ws as Bun.ServerWebSocket<RouteSocketData>, code, reason);
     ws.data.unsubscribe?.();
     ws.data.unsubscribe = null;
   },
@@ -207,7 +219,7 @@ export function serveCore(core: Core, ownerToken: string, port: number, log: Log
     if (what === "GET /events") {
       const caller = callerOf(req);
       if (caller?.kind !== "owner") return refuse(401, SAID.token);
-      return srv.upgrade(req, { data: { caller, unsubscribe: null }, headers: UPGRADE_HEADERS }) ? undefined : refuse(400, SAID.notUpgraded);
+      return srv.upgrade(req, { data: { kind: "events", caller, unsubscribe: null }, headers: UPGRADE_HEADERS }) ? undefined : refuse(400, SAID.notUpgraded);
     }
     // The body first: from the token's check to the call nothing waits, so a revoked token runs nothing.
     const body = await readBody(req);
@@ -298,9 +310,11 @@ export function pageRoute(
     if (gated !== undefined) return gated;
     const path = new URL(req.url).pathname;
     const reads = req.method === "GET" || req.method === "HEAD";
+    const upgrade = req.headers.get("upgrade")?.toLowerCase() === "websocket";
     // Only a request for a WebSocket: any other `GET /events` is the app's, as every other address is.
-    const isEvents = path === "/events" && req.method === "GET" && req.headers.get("upgrade")?.toLowerCase() === "websocket";
-    if ((!reads || isEvents) && !ownPage(req, opts.origins ?? [])) return refuse(403, SAID.forbidden);
+    const isEvents = path === "/events" && req.method === "GET" && upgrade;
+    // A socket, the kit's or the app's, is opened by the page itself or by no browser at all.
+    if ((!reads || upgrade) && !ownPage(req, opts.origins ?? [])) return refuse(403, SAID.forbidden);
     if (path === "/rpc" && req.method === "POST") {
       const body = await readBody(req);
       const caller = await callerOf(req);
@@ -310,7 +324,9 @@ export function pageRoute(
     if (isEvents) {
       const caller = await callerOf(req);
       if (caller === null) return refuse(401, SAID.forbidden);
-      return srv?.upgrade?.(req, { data: { caller, unsubscribe: null }, headers: { ...UPGRADE_HEADERS, ...core.def.headers } }) ? undefined : refuse(400, SAID.notUpgraded);
+      return srv?.upgrade?.(req, { data: { kind: "events", caller, unsubscribe: null }, headers: { ...UPGRADE_HEADERS, ...core.def.headers } })
+        ? undefined
+        : refuse(400, SAID.notUpgraded);
     }
     if (core.def.routes !== undefined) {
       const caller = await callerOf(req);
@@ -320,14 +336,26 @@ export function pageRoute(
         srv?.timeout(req, 0);
         return eventStream(core, caller);
       };
-      const own = await core.def.routes(req, { caller, core, events });
-      if (own !== undefined) return own;
+      const socket = (asked: Request, handlers: SocketHandlers): Response => {
+        if (caller === null) return refuse(401, SAID.forbidden);
+        if (asked.headers.get("upgrade")?.toLowerCase() !== "websocket") return refuse(400, SAID.notUpgraded);
+        const data: RouteSocketData = { kind: "route", caller, path, handlers, socket: null, opened: 0, idle: undefined, release: () => {} };
+        if (!srv?.upgrade?.(asked, { data, headers: { ...UPGRADE_HEADERS, ...core.def.headers } })) return refuse(400, SAID.notUpgraded);
+        const upgraded = new Response(null, { status: 204 });
+        UPGRADED.add(upgraded);
+        return upgraded;
+      };
+      const own = await core.def.routes(req, { caller, core, events, socket });
+      if (own !== undefined) return UPGRADED.has(own) ? undefined : own;
     }
     return (reads ? page.get(path) : null) ?? refuse(404, SAID.nothing);
   };
 }
 
-/** The 101 of an events socket is never cached, like every other answer. */
+/** The answers `ctx.socket` gave for a request that became a WebSocket: the page port answers nothing more to it. */
+const UPGRADED = new WeakSet<Response>();
+
+/** The 101 of a socket is never cached, like every other answer. */
 const UPGRADE_HEADERS = { "cache-control": "no-store" };
 
 /** `res` with the app's `headers` on it. */
@@ -362,7 +390,7 @@ export function servePage(core: Core, page: Page, port: number, opts: PageOption
         return withHeaders(core, refuse(500, SAID.internal));
       }
     },
-    websocket: websocket(core),
+    websocket: websocket(core, core.def.maxBody ?? BODY_ROOM),
   });
   return { port: server.port ?? port, stop: () => void server.stop(true) };
 }

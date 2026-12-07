@@ -7,6 +7,7 @@ import { loadConfig, paths } from "./home.ts";
 import type { Target } from "./client.ts";
 import type { Log } from "./log.ts";
 import { type Caller, checked, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
+import type { SocketHandlers } from "./sockets.ts";
 import { type Migration, openStore } from "./store.ts";
 import { Tokens } from "./tokens.ts";
 
@@ -24,6 +25,12 @@ export type RouteCtx = {
    * as JSON>`; a comment line every 20 seconds keeps the connection open.
    */
   events(): Response;
+  /**
+   * Takes the request as a WebSocket of the app's own, and gives the answer the route returns. The caller,
+   * the app's `gate` and the page's origin have been checked by then; with no caller it is refused (401), as
+   * is a request that is not a WebSocket upgrade (400). `ws.caller` is who opened it.
+   */
+  socket(req: Request, handlers: SocketHandlers): Response;
 };
 
 /** The app's own answer to a request on the page port that is not a call, or undefined to leave it to the kit. */
@@ -178,6 +185,7 @@ export class Core {
   readonly config: Record<string, unknown>;
   private readonly hub: Hub;
   private readonly tokens: Tokens;
+  private readonly held = new Set<() => void>();
   private stopped = false;
 
   constructor(
@@ -316,10 +324,31 @@ export class Core {
     this.hub.send(event, to);
   }
 
+  /**
+   * A connection of the app's own that is to be closed when the core stops, as the events are: `close` is
+   * called then. Returns what lets it go, once it has closed by itself.
+   */
+  hold(close: () => void): () => void {
+    if (this.stopped) {
+      close();
+      return () => {};
+    }
+    this.held.add(close);
+    return () => void this.held.delete(close);
+  }
+
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
     this.hub.closeAll();
+    for (const close of [...this.held]) {
+      this.held.delete(close);
+      try {
+        close();
+      } catch (e) {
+        this.log("close failed", { error: e });
+      }
+    }
     this.db.close();
   }
 }
