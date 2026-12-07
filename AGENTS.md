@@ -39,3 +39,21 @@ an app change its code to keep working goes under `### Breaking`, with what to c
 
 Versions, while it is 0.x: the middle number for anything added, changed or breaking, the last for fixes only.
 Never release without the owner's yes.
+
+## How work is done here
+
+This project follows the `spacemonkey-*` skills (spacemonkey-start, spacemonkey-review, spacemonkey-address, spacemonkey-done, spacemonkey-issues, spacemonkey-release, spacemonkey-deploy).
+They read this table. `spacemonkey-setup` wrote it; change a row by hand when it is wrong.
+
+| | |
+|---|---|
+| Kind | client app: a library that apps take by git tag (`github:jorgeper/spacemonkey#vX.Y.Z`); nothing is installed anywhere |
+| Worktrees | `../spacemonkey-work/<slug>` (beside the main checkout), on the branch `work/<slug>` |
+| After making a worktree | `bun install --frozen-lockfile` |
+| Check a change | `bun run typecheck`, then the nearest test file |
+| Check before landing | `bun run typecheck`, then `bun test` |
+| Try a change | make an app from it in a scratch folder (`bin/spacemonkey new <name>`), point its `spacemonkey` dependency at the worktree, and run that app's tests |
+| Channels | release |
+| Version is kept in | the tag, `package.json` and the heading in `CHANGELOG.md` |
+| Release | push the tag `vX.Y.Z`; no workflow runs and no GitHub release is made. An app gets it when its tag is bumped |
+| Deploy | none |
