@@ -42,10 +42,13 @@ function psField(pid: number, field: string): string | null {
   }
 }
 
-/** The real `ProcOf`: `/bin/ps -o lstart=` and `-o command=`. */
+// Keep one stable value for this process even if the system clock changes.
+const ownStart = String(Math.round((Date.now() - process.uptime() * 1000) / 1000));
+
+/** Windows has no /bin/ps. We can still identify this process on a second start. */
 export const psProc: ProcOf = (pid) => {
-  if (process.platform==="win32" && pid===process.pid) {
-    return {start:String(Math.round((Date.now()-process.uptime()*1000)/1000)), command:process.argv.join(" ")};
+  if (process.platform === "win32") {
+    return pid === process.pid ? { start: ownStart, command: process.argv.join(" ") } : null;
   }
   const start = psField(pid, "lstart");
   const command = start === null ? null : psField(pid, "command");
@@ -73,11 +76,17 @@ function alive(pid: number): boolean {
  */
 function readLock(path: string): { ino: number; pid: number | null; start: string | null } | null {
   let fd: number;
-  try {
-    fd = openSync(path, "r");
-  } catch (e) {
-    if (errno(e) === "ENOENT") return null;
-    throw e;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fd = openSync(path, "r");
+      break;
+    } catch (e) {
+      if (errno(e) === "ENOENT") return null;
+      // On Windows a competing release can leave a file pending deletion for a
+      // moment. Retry the open, but never treat a denied read as a stale lock.
+      if (process.platform !== "win32" || errno(e) !== "EPERM" || attempt >= 5) throw e;
+      Bun.sleepSync(2 ** attempt);
+    }
   }
   try {
     const ino = fstatSync(fd).ino;

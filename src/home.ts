@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 /** An app's name as the start of its environment variables: `photo-box` is `PHOTO_BOX`. */
 export const envName = (name: string): string => name.toUpperCase().replaceAll("-", "_");
@@ -22,10 +22,27 @@ export function paths(home: string, name: string) {
   };
 }
 
-/** Creates the home folder with `state/` and `logs/` (all mode 0700) and a 0600 `.env`; tightens ones that exist. */
+// chmod on Windows only changes the read-only flag. Give a new home an
+// inheritable, owner-only ACL before creating the token or any other files.
+// Never replace permissions on a populated directory supplied by the caller.
+function privateWindowsHome(home: string): void {
+  if (lstatSync(home).isSymbolicLink()) throw new Error("Choose a dedicated Windows home directory.");
+  if (readdirSync(home).length !== 0) return;
+  const system = join(process.env.SystemRoot!, "System32");
+  const who = Bun.spawnSync([join(system, "whoami.exe"), "/user", "/fo", "csv", "/nh"], { timeout: 5000 });
+  const sid = /,"(S-1-\d+(?:-\d+)+)"$/.exec(who.stdout.toString().trim())?.[1];
+  if (!who.success || !sid) throw new Error("Could not identify the Windows account for setup.");
+  const acl = Bun.spawnSync([
+    join(system, "icacls.exe"), resolve(home), "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`,
+  ], { timeout: 5000 });
+  if (!acl.success) throw new Error("Could not make the Windows home private. Check the folder permissions.");
+}
+
+/** Creates the home, state, logs and owner settings. On Unix, also tighten existing permissions. */
 export function ensureHome(home: string): void {
   mkdirSync(home, { recursive: true, mode: 0o700 });
-  chmodSync(home, 0o700);
+  if (process.platform === "win32") privateWindowsHome(home);
+  else chmodSync(home, 0o700);
   for (const dir of [join(home, "state"), join(home, "logs")]) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);

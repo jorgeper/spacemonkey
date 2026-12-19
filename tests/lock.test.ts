@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import { acquireLock, CORE_LOCK, type LockCheck, LockHeldError, lockHolder, type ProcInfo, releaseLock } from "../src/lock.ts";
 import { tmpHome } from "./helpers.ts";
 
+// The parent is a live process other than this one on both Windows and Unix.
+const LIVE_PID = process.ppid;
 const DEAD_PID = "99999999";
 const lockIn = () => {
   const p = join(tmpHome(), "state", "core.lock");
@@ -55,9 +57,9 @@ test("an empty lock file is waited on, not treated as stale at once", () => {
 test("release removes only a lock holding this pid", () => {
   const p = lockIn();
   acquireLock(p);
-  writeFileSync(p, "1"); // pid 1 is always alive: someone else's lock
+  writeFileSync(p, String(LIVE_PID)); // someone else's lock
   releaseLock(p);
-  expect(read(p)).toBe("1");
+  expect(read(p)).toBe(String(LIVE_PID));
   writeFileSync(p, String(process.pid));
   releaseLock(p);
   expect(existsSync(p)).toBe(false);
@@ -158,27 +160,27 @@ test("with a check, the lock records the holder's start time next to its pid", (
 
 test("a live pid that started at another time is a stale lock: taken over", () => {
   const p = lockIn();
-  writeFileSync(p, `1\n${START}`); // pid 1 is alive, but it is not that process any more
-  const reused = check({ 1: core("Mon Nov 16 08:00:00 2026"), [process.pid]: core() });
+  writeFileSync(p, `${LIVE_PID}\n${START}`); // live pid, different start time
+  const reused = check({ [LIVE_PID]: core("Mon Nov 16 08:00:00 2026"), [process.pid]: core() });
   expect(lockHolder(p, reused)).toBeNull();
   acquireLock(p, { check: reused });
   expect(read(p)).toBe(`${process.pid}\n${START}`);
   // Two seconds apart is another process.
-  writeFileSync(p, `1\n${START}`);
-  acquireLock(p, { check: check({ 1: core("Thu Nov 19 09:00:02 2026"), [process.pid]: core() }) });
+  writeFileSync(p, `${LIVE_PID}\n${START}`);
+  acquireLock(p, { check: check({ [LIVE_PID]: core("Thu Nov 19 09:00:02 2026"), [process.pid]: core() }) });
   expect(read(p)).toBe(`${process.pid}\n${START}`);
 });
 
 test("the same start time is held whatever the command", () => {
   const p = lockIn();
-  writeFileSync(p, `1\n${START}`);
-  const other = check({ 1: { start: START, command: "/usr/bin/vim notes.txt" }, [process.pid]: core() });
-  expect(lockHolder(p, other)).toEqual({ pid: 1, verified: false }); // held, but not confirmed as the core
+  writeFileSync(p, `${LIVE_PID}\n${START}`);
+  const other = check({ [LIVE_PID]: { start: START, command: "/usr/bin/vim notes.txt" }, [process.pid]: core() });
+  expect(lockHolder(p, other)).toEqual({ pid: LIVE_PID, verified: false }); // held, but not confirmed as the core
   expect(() => acquireLock(p, { check: other })).toThrow(LockHeldError);
-  expect(read(p)).toBe(`1\n${START}`);
+  expect(read(p)).toBe(`${LIVE_PID}\n${START}`);
   // ps lstart can shift by a second: still the same process.
-  const shifted = check({ 1: core("Thu Nov 19 09:00:01 2026") });
-  expect(lockHolder(p, shifted)).toEqual({ pid: 1, verified: true });
+  const shifted = check({ [LIVE_PID]: core("Thu Nov 19 09:00:01 2026") });
+  expect(lockHolder(p, shifted)).toEqual({ pid: LIVE_PID, verified: true });
   expect(() => acquireLock(p, { check: shifted })).toThrow(LockHeldError);
 });
 
@@ -193,23 +195,23 @@ test("a lock from before start times naming this very process was not written by
 
 test("the same start time and the core's command: held. A pid ps cannot read is held too (never taken on a guess)", () => {
   const p = lockIn();
-  writeFileSync(p, `1\n${START}`);
-  const same = check({ 1: core() });
-  expect(lockHolder(p, same)).toEqual({ pid: 1, verified: true });
+  writeFileSync(p, `${LIVE_PID}\n${START}`);
+  const same = check({ [LIVE_PID]: core() });
+  expect(lockHolder(p, same)).toEqual({ pid: LIVE_PID, verified: true });
   expect(() => acquireLock(p, { check: same })).toThrow(LockHeldError);
   const unreadable = check({});
-  expect(lockHolder(p, unreadable)).toEqual({ pid: 1, verified: false });
+  expect(lockHolder(p, unreadable)).toEqual({ pid: LIVE_PID, verified: false });
   expect(() => acquireLock(p, { check: unreadable })).toThrow(LockHeldError);
-  expect(read(p)).toBe(`1\n${START}`);
+  expect(read(p)).toBe(`${LIVE_PID}\n${START}`);
 });
 
 test("a lock from before start times (a pid alone) is held while the pid lives, as before; confirmed only by its command", () => {
   const p = lockIn();
-  writeFileSync(p, "1");
-  expect(() => acquireLock(p, { check: check({ 1: { start: START, command: "/sbin/launchd" } }) })).toThrow(LockHeldError);
-  expect(lockHolder(p, check({ 1: { start: START, command: "/sbin/launchd" } }))).toEqual({ pid: 1, verified: false });
-  expect(lockHolder(p, check({ 1: core() }))).toEqual({ pid: 1, verified: true });
-  expect(read(p)).toBe("1");
+  writeFileSync(p, String(LIVE_PID));
+  expect(() => acquireLock(p, { check: check({ [LIVE_PID]: { start: START, command: "/sbin/launchd" } }) })).toThrow(LockHeldError);
+  expect(lockHolder(p, check({ [LIVE_PID]: { start: START, command: "/sbin/launchd" } }))).toEqual({ pid: LIVE_PID, verified: false });
+  expect(lockHolder(p, check({ [LIVE_PID]: core() }))).toEqual({ pid: LIVE_PID, verified: true });
+  expect(read(p)).toBe(String(LIVE_PID));
 });
 
 test("the core's command ends in serve, run by bun or directly", () => {

@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- Windows setup makes a new home private to the account running setup before writing the owner’s token.
+
+- On Windows, services starting together retry briefly when another process is still removing a lock file.
+
 - When a browser connection fails, people see the reason and how to retry. Administrators can open Connected apps directly to check registration.
 
 ### Added

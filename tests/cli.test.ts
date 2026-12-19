@@ -84,14 +84,37 @@ test("with no core running, or no setup, it says what to run", async () => {
   expect(err.pop()).toContain("albums setup");
 });
 
+// Unix mode bits carry no access information on Windows. Read the actual
+// rules, including inherited ones, without reading the contents of any file.
+function checkPrivateHome(home: string) {
+  if (process.platform !== "win32") {
+    expect(statSync(home).mode & 0o777).toBe(0o700);
+    expect(statSync(join(home, ".env")).mode & 0o777).toBe(0o600);
+    return;
+  }
+  const verify = `
+    $ErrorActionPreference = "Stop"
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    foreach ($name in ".", ".env", "state", "logs") {
+      $acl = Get-Acl -LiteralPath (Join-Path $env:TEST_HOME $name)
+      $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+      if ($rules.Count -ne 1 -or $rules[0].IdentityReference -ne $me -or
+          $rules[0].AccessControlType -ne "Allow" -or $rules[0].FileSystemRights -ne "FullControl") { exit 1 }
+    }`;
+  const shell = join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const result = Bun.spawnSync([shell, "-NoProfile", "-NonInteractive", "-Command", verify], {
+    env: { ...process.env, TEST_HOME: home }, timeout: 5000,
+  });
+  expect(result.exitCode).toBe(0);
+}
+
 test("setup makes the home, private to its owner, with the owner's token, and keeps the token when run again", async () => {
   const fresh = join(tmpEmptyDir(), "home");
   expect(await run(albums, ["setup"], io, { home: fresh })).toBe(0);
-  expect(statSync(fresh).mode & 0o777).toBe(0o700);
-  expect(statSync(join(fresh, ".env")).mode & 0o777).toBe(0o600);
+  checkPrivateHome(fresh);
   const token = ownerToken(fresh, "albums");
   expect(token).toHaveLength(43);
-  await run(albums, ["setup"], io, { home: fresh });
+  expect(await run(albums, ["setup"], io, { home: fresh })).toBe(0);
   expect(ownerToken(fresh, "albums")).toBe(token);
   expect(existsSync(join(fresh, "state"))).toBe(true);
   expect(out.join("\n")).not.toContain(token!);

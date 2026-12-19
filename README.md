@@ -8,8 +8,8 @@ spacemonkey makes it four things at the same time:
 - a **page**: your HTML, bundled and served, calling the same methods as whoever is signed in;
 - **MCP tools**: every method you let agents call, over stdio or HTTP.
 
-It is a library for [Bun](https://bun.sh), with one dependency ([zod](https://zod.dev), to describe a
-method's input). Nothing runs until an app imports it.
+It is a library for [Bun](https://bun.sh). It uses [zod](https://zod.dev) for method inputs,
+Cedar for permissions, OAuth 2 Server for app connections and tofu for the administration page.
 
 ## Start an app
 
@@ -20,6 +20,10 @@ cd photos && bun install && bun link
 photos setup              # makes ~/.photos and the owner's token
 photos serve --as you     # the core, and the page on http://127.0.0.1:4901
 ```
+
+On Windows, use a new, dedicated local folder for the app's home. Setup gives the
+current account private access to a new folder. If you supply a populated folder,
+check its access rules first. Setup preserves the existing Windows permissions.
 
 In another terminal:
 

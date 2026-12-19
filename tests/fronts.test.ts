@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { type Running, start } from "../src/serve.ts";
 import { albums, albumsHome } from "./helpers.ts";
@@ -100,7 +101,8 @@ test("the page is built once and served, with the files beside it; nothing outsi
   const js = await page(script.replace(/^\.?\/?/, "/"));
   expect(js.headers.get("cache-control")).toContain("immutable");
   expect(await js.text()).toContain("/rpc"); // the kit's page client was bundled in
-  expect(await (await page("/icon.txt")).text()).toBe("icon\n");
+  const icon = readFileSync(new URL("./fixtures/web/icon.txt", import.meta.url));
+  expect(await (await page("/icon.txt")).bytes()).toEqual(new Uint8Array(icon));
   expect((await page("/app.ts")).status).toBe(404);
   expect((await page("/..%2f..%2fhelpers.ts")).status).toBe(404);
   expect((await page("/%2e%2e/%2e%2e/helpers.ts")).status).toBe(404);
