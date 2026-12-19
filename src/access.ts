@@ -5,7 +5,7 @@ import { inputSchema, outputSchema, toolName, type Caller, type Method, type Per
 import { RpcError } from "./errors.ts";
 
 export type Action = { id: string; label: string; resource: string };
-export type Resource = { type: string; id: string; label: string; members?: string[] };
+export type Resource = { type: string; id: string; label: string; localOnly?: boolean; members?: string[] };
 export type Limit = { actions:string[]; resources:string[] };
 export type Grant = Limit & { id:string; client:string; subject:string; issuer:string; audience:string };
 export type Permissions = {

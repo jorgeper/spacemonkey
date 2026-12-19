@@ -71,7 +71,7 @@ function consent(a:Access,c:Caller,params:URLSearchParams) {
 export function html(content:string) {
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <link rel="stylesheet" href="./admin.css"><title>Service access</title><body><main class="t-page t-stack">${content}</main></body></html>`,
-    {headers:{...headers,"content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; font-src 'self' data:"}});
+    {headers:{...headers,"referrer-policy":"origin","content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; font-src 'self' data:"}});
 }
 
 function approve(a:Access,c:Caller,p:URLSearchParams) {

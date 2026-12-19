@@ -24,7 +24,7 @@ function inspect(a:Access,c:Caller) {
   const {db,spec,core}=a;
   return {
     service:core.def.name, version:core.def.version, actor:actor(c), provider:spec.provider,
-    origin:spec.origin, manage:spec.manage?.label, resources:a.resources(), ...a.catalog(),
+    origin:spec.origin, manage:spec.manage?.label, resources:a.resources().filter(x=>!x.localOnly), ...a.catalog(),
     roles:db.query("SELECT * FROM sm_roles").all(),
     assignments:db.query("SELECT * FROM sm_assign").all(),
     clients:db.query("SELECT * FROM sm_clients").all(),
@@ -40,7 +40,7 @@ function apply(a:Access,c:Caller,input:string) {
   const {op,name,actions,resources,redirect,members}=parsed.data;
   const who=subject(parsed.data.subject??"");
   const {spec,db}=a;
-  const known=a.resources();
+  const known=a.resources().filter(x=>!x.localOnly);
   if(actions.some(x=>!spec.actions.some(s=>s.id===x))||resources.some(x=>!known.some(r=>r.id===x))) invalid();
   const role=db.query<{builtin:number},[string]>("SELECT builtin FROM sm_roles WHERE name=?").get(name);
   const self=actor(c);
