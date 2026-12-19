@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-19
+
 ### Fixed
 
 - Windows setup makes a new home private to the account running setup before writing the owner’s token.
