@@ -1,13 +1,13 @@
 import { z } from "zod";
-import { type Access, deny } from "./access.ts";
+import { type Access, type Resource, deny } from "./access.ts";
 import { actor } from "./cedar.ts";
 import { type Caller, method, type Table } from "./methods.ts";
 import { RpcError } from "./errors.ts";
 
 const text=z.string().trim().min(1).max(160).regex(/^[^\p{C}]+$/u);
 const change=z.object({
-  op:z.enum(["resource","role","retire","assign","remove","client","revoke","preview"]),
-  name:text, actions:z.array(text).default([]), resources:z.array(text).default([]),
+  op:z.enum(["createForMe","resource","role","retire","assign","remove","client","revoke","preview"]),
+  name:text, role:text.optional(), actions:z.array(text).default([]), resources:z.array(text).default([]),
   members:z.array(text).default([]), subject:text.optional(), redirect:z.string().url().optional()
 });
 function invalid(): never { throw new RpcError("invalid","Check the name, permissions, membership and exact callback."); }
@@ -20,11 +20,26 @@ function user(a:Access,id:string):Caller {
   return {kind:"person",person:a.spec.person?.(a.db,login)??{id:login,role:"member"}};
 }
 
+// Only built-in roles that still match the declaration can be offered to a creator.
+function creatorRoles(a:Access,c:Caller,r?:Resource) {
+  const creator=a.spec.manage?.creator;
+  if(!creator||c.kind!=="person"||!a.admin(c)) return [];
+  const login=c.person.id;
+  if(r && (r.localOnly||!r.members?.includes(login))) return [];
+  const allowed=r===undefined?creator.roles:creator.rolesFor(a.db,r.id,login);
+  return creator.roles.filter(name=>{
+    if(!allowed.includes(name)||!Object.hasOwn(a.spec.roles??{},name)) return false;
+    const saved=a.db.query<{actions:string},[string]>("SELECT actions FROM sm_roles WHERE builtin=1 AND name=?").get(name);
+    return saved?.actions===JSON.stringify(a.spec.roles![name]);
+  });
+}
+
 function inspect(a:Access,c:Caller) {
   const {db,spec,core}=a;
   return {
     service:core.def.name, version:core.def.version, actor:actor(c), provider:spec.provider,
-    origin:spec.origin, manage:spec.manage?.label, resources:a.resources().filter(x=>!x.localOnly), ...a.catalog(),
+    origin:spec.origin, manage:spec.manage?.label, creatorRoles:creatorRoles(a,c),
+    resources:a.resources().filter(x=>!x.localOnly).map(r=>({...r,myRoles:creatorRoles(a,c,r)})), ...a.catalog(),
     roles:db.query("SELECT * FROM sm_roles").all(),
     assignments:db.query("SELECT * FROM sm_assign").all(),
     clients:db.query("SELECT * FROM sm_clients").all(),
@@ -46,6 +61,19 @@ function apply(a:Access,c:Caller,input:string) {
   const self=actor(c);
   const current=known.find(r=>r.id===name);
   switch(op) {
+    case "createForMe": {
+      const creator=spec.manage?.creator;
+      const selected=parsed.data.role;
+      if(!creator||c.kind!=="person"||!selected||!creatorRoles(a,c).includes(selected)) deny();
+      const before=new Set(a.resources().map(r=>r.id));
+      const id=creator.create(db,name,c.person.id,selected);
+      const created=a.resources().find(r=>r.id===id);
+      if(!created||before.has(id)||!creatorRoles(a,c,created).includes(selected)) deny();
+      db.run("INSERT INTO sm_assign VALUES (?,?,?)",[self,selected,id]);
+      a.audit(c,"create",id,"allowed");
+      a.audit(c,"assign",selected+" · "+id,"allowed");
+      return {ok:true};
+    }
     case "preview":
       return resources.flatMap(id=>spec.actions.map(({id:action})=>({id,action,...a.check(user(a,name),action,id,false)})));
     case "resource":
@@ -67,7 +95,7 @@ function apply(a:Access,c:Caller,input:string) {
     case "assign":
     case "remove":
       if(!parsed.data.subject||!role||!resources.length) invalid();
-      if(who===self) deny();
+      if(who===self && !resources.every(id=>known.some(r=>r.id===id && creatorRoles(a,c,r).includes(name)))) deny();
       for(const id of resources) db.run(op==="assign"?"INSERT OR IGNORE INTO sm_assign VALUES (?,?,?)":
         "DELETE FROM sm_assign WHERE subject=? AND role=? AND resource=?",[who,name,id]);
       break;

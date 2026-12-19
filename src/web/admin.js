@@ -47,7 +47,12 @@ async function rpc(method,params={}){
 }
 async function load(request){
   if(busy)return
-  if(request&&request.op!=="preview"&&!confirm("Apply "+request.op+" to "+[request.subject,request.name,...(request.resources||[]),...(request.members||[]),...(request.actions||[])].filter(Boolean).join(" · ")+"? Existing access changes immediately."))return
+  if(request&&request.op!=="preview"){
+    const message=request.op==="createForMe"
+      ?"Create “"+request.name+"” for "+data.actor.slice(7)+" with the "+request.role+" role?"
+      :"Apply "+request.op+" to "+[request.subject,request.name,request.redirect,...(request.resources||[]),...(request.members||[]),...(request.actions||[])].filter(Boolean).join(" · ")+"? Existing access changes immediately."
+    if(!confirm(message))return
+  }
   busy=true
   statusLine.textContent="Checking access…"
   try{
@@ -94,6 +99,20 @@ function render(){
     for(const r of data.routes)main.append(el("p",r.path+" · "+(r.action||r.restriction)))
   }
   if(view===manage){
+    if(data.creatorRoles?.length){
+      const name=field("New name"),role=field("My role","",["Choose a role",...data.creatorRoles])
+      const details=el("p")
+      const create=button("Create for me",()=>load({op:"createForMe",name:name.n.value.trim(),role:role.n.value}),true)
+      function update(){
+        const selected=roles.find(r=>r.name===role.n.value&&data.creatorRoles.includes(r.name))
+        create.disabled=!name.n.value.trim()||!selected
+        details.textContent=selected?actions.filter(a=>JSON.parse(selected.actions).includes(a.id)).map(a=>a.label).join(" · "):""
+      }
+      name.n.oninput=role.n.onchange=update
+      update()
+      section("Create for myself",el("p","Only "+data.actor.slice(7)+" will be a member. You can add other people later. Your role sets the most access you can give yourself here."),
+        name.wrap,role.wrap,details,create)
+    }
     const id=field("Name"),people=field("Members, separated by commas")
     section("Create or update",id.wrap,people.wrap,button("Save members",()=>load({op:"resource",name:id.n.value,members:people.n.value.split(",").map(x=>x.trim()).filter(Boolean)}),true))
     for(const r of resources)section(r.label,el("p",(r.members||[]).join(", ")),button("Edit",()=>{id.n.value=r.id;people.n.value=r.members.join(", ");id.n.focus()}))
@@ -116,10 +135,20 @@ function render(){
   }
   if(view==="People"){
     const person=field("Login or agent:name"),role=field("Role","",roles.map(r=>r.name)),target=field("Resource","",ids)
+    for(const r of resources.filter(r=>r.myRoles?.length)){
+      const me=data.actor.slice(7)
+      const current=assignments.filter(x=>x.subject===data.actor&&x.resource===r.id).map(x=>x.role)
+      const box=section("My access · "+r.label,el("p",me+" · "+(current.join(", ")||"No role")),
+        button("Preview my access",()=>load({op:"preview",name:me,resources:[r.id]})))
+      for(const name of r.myRoles){
+        const has=current.includes(name)
+        box.append(button((has?"Remove ":"Add ")+name,()=>load({op:has?"remove":"assign",name,subject:me,resources:[r.id]})))
+      }
+    }
     section("Access by resource",person.wrap,role.wrap,target.wrap,
       button("Assign",()=>load({op:"assign",subject:person.n.value,name:role.n.value,resources:[target.n.value]}),true),
       button("Preview",()=>load({op:"preview",name:person.n.value,resources:[target.n.value]})))
-    for(const x of assignments)section(x.subject,el("p",x.role+" · "+x.resource),button("Remove",()=>load({op:"remove",name:x.role,subject:x.subject,resources:[x.resource]})))
+    for(const x of assignments.filter(x=>x.subject!==data.actor||!resources.some(r=>r.id===x.resource&&r.myRoles?.includes(x.role))))section(x.subject,el("p",x.role+" · "+x.resource),button("Remove",()=>load({op:"remove",name:x.role,subject:x.subject,resources:[x.resource]})))
   }
   if(view==="Connected apps"){
     const id=field("Client ID"),redirect=field("Exact callback")

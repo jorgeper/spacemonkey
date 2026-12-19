@@ -26,6 +26,17 @@ Remove takes the same fields as assign. Retire takes a role name, revoke takes t
 as name. Resource takes name and members for apps with a management adapter. An agent login
 starts with agent:. Client limits restrict delegated access independently of role assignments.
 
+## Creating a resource for yourself
+
+By default administrators cannot add themselves to a resource or assign themselves a role.
+An app may enable **Create for me** through `permissions.manage.creator`. Declare a list
+of built-in roles. The `create` callback must reject existing names, create membership for
+the authenticated login, remember the selected role as a ceiling and return the new ID.
+`rolesFor` must return only roles within that ceiling for that creator. Clear the record
+when the membership ends. These callbacks run against the same database as administration.
+Creating the resource and assigning the role are one transaction. People shows how to
+preview, remove or restore these roles. Connected apps still require separate consent.
+
 ## Contract
 
 Declare actions, resources, membership facts and a trusted person lookup under permissions.

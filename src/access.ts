@@ -21,7 +21,17 @@ export type Permissions = {
   person?(db:Database, id:string): Person | null;
   event?(core:Core, caller:Caller, event:object): boolean;
   routes?: {path:string; action?:string; restriction?:string}[];
-  manage?: {label:string; run(db:Database, id:string, members:string[]):void};
+  manage?: {
+    label:string;
+    run(db:Database, id:string, members:string[]):void;
+    // Optional. Create a fresh resource for the signed-in administrator and remember
+    // its ceiling. Return no roles for resources they did not create this way.
+    creator?: {
+      roles:string[];
+      create(db:Database, name:string, login:string, role:string):string;
+      rolesFor(db:Database, id:string, login:string):string[];
+    };
+  };
 };
 
 export function deny(): never { throw new RpcError("forbidden","You may not do that."); }
