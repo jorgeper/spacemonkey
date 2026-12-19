@@ -1,0 +1,135 @@
+const main=document.querySelector("main")
+let view="Overview",data,busy=false
+function el(tag,text="",cls=""){
+  const n=document.createElement(tag)
+  n.textContent=text
+  n.className=cls
+  return n
+}
+function button(label,fn,active=false){
+  const b=el("button",label,"t-btn small"+(active?" primary":""))
+  b.type="button"
+  b.onclick=fn
+  return b
+}
+function section(title,...nodes){
+  const box=el("section","","t-stack")
+  box.append(el("h2",title),...nodes)
+  main.append(box)
+  return box
+}
+function field(label,value="",options){
+  const n=el(options?"select":"input","","t-input")
+  n.setAttribute("aria-label",label)
+  n.placeholder=label
+  for(const x of options||[])n.append(el("option",x))
+  if(value)n.value=value
+  const wrap=el("label",label)
+  wrap.append(n)
+  return {wrap,n}
+}
+function checks(options,selected=[]){
+  const wrap=el("div","","t-stack")
+  for(const [id,label] of options){
+    const row=el("label"),input=el("input")
+    input.type="checkbox";input.value=id;input.checked=selected.includes(id)
+    row.append(input," "+label);wrap.append(row)
+  }
+  return {wrap,values:()=>Array.from(wrap.querySelectorAll(":checked"),x=>x.value)}
+}
+const statusLine=el("p")
+statusLine.role="status"
+async function rpc(method,params={}){
+  const res=await fetch("./rpc",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({method,params})})
+  const result=await res.json()
+  if(!result.ok)throw Error(result.error.message)
+  return result.result
+}
+async function load(request){
+  if(busy)return
+  if(request&&request.op!=="preview"&&!confirm("Apply "+request.op+" to "+[request.subject,request.name,...(request.resources||[]),...(request.members||[]),...(request.actions||[])].filter(Boolean).join(" · ")+"? Existing access changes immediately."))return
+  busy=true
+  statusLine.textContent="Checking access…"
+  try{
+    if(request){
+      const result=await rpc("admin.change",{request:JSON.stringify(request)})
+      if(request.op==="preview"){
+        statusLine.textContent=result.map(r=>r.id+" · "+r.action+" — "+r.reason).join("\n")
+        return
+      }
+    }
+    data=await rpc("admin.inspect")
+    render()
+    statusLine.textContent=request?"Saved.":""
+  }catch(e){
+    statusLine.replaceChildren(e.message+" ",button("Read again",()=>load()))
+  }finally{busy=false}
+}
+function render(){
+  const {roles,resources,actions,methods,assignments,manage}=data
+  const ids=resources.map(r=>r.id)
+  const nav=el("nav","","t-cluster")
+  for(const tab of ["Overview","Interfaces",...(manage?[manage]:[]),"Roles","People","Connected apps","Audit"]){
+    nav.append(button(tab,()=>{view=tab;statusLine.textContent="";render()},view===tab))
+  }
+  const back=el("a","← "+data.service)
+  back.href="./"
+  main.replaceChildren(back,el("h1","Administration"),nav,statusLine)
+  const options=actions.map(x=>[x.id,x.label+" · "+x.id])
+  if(view==="Overview"){
+    section(data.service+" "+(data.version||""),el("p","Administrator · "+data.actor),el("p","Identity provider · "+data.provider),
+      el("p","CLI · RPC · Web · Local MCP"+(data.origin?" · OAuth MCP at "+data.origin+"/mcp":"")),
+      el("p",roles.length+" roles · "+assignments.length+" assignments · "+data.clients.length+" apps"),button("Read again",()=>load()))
+  }
+  if(view==="Interfaces"){
+    for(const m of methods){
+      const d=el("details")
+      d.id="method-"+m.name
+      d.append(el("summary",m.name+" · "+(m.changes?"Write":"Read")),el("p",m.about),
+        el("p","CLI "+m.cli+" · RPC "+m.name+" · "+m.who.join(", ")+(m.tool?" · MCP "+m.tool+(m.remote?" (remote)":" (local)"):"")))
+      for(const x of m.actions)d.append(el("p",x+" · "+(roles.filter(r=>JSON.parse(r.actions).includes(x)).map(r=>r.name).join(", ")||"No roles")))
+      d.append(el("pre",JSON.stringify({input:m.input,output:m.output},null,2)))
+      main.append(d)
+    }
+    for(const r of data.routes)main.append(el("p",r.path+" · "+(r.action||r.restriction)))
+  }
+  if(view===manage){
+    const id=field("Name"),people=field("Members, separated by commas")
+    section("Create or update",id.wrap,people.wrap,button("Save members",()=>load({op:"resource",name:id.n.value,members:people.n.value.split(",").map(x=>x.trim()).filter(Boolean)}),true))
+    for(const r of resources)section(r.label,el("p",(r.members||[]).join(", ")),button("Edit",()=>{id.n.value=r.id;people.n.value=r.members.join(", ");id.n.focus()}))
+  }
+  if(view==="Roles"){
+    const edit=(r,copy=false)=>{
+      const name=field("Role name",copy?"":r?.name),choices=checks(options,r?JSON.parse(r.actions):[])
+      box.replaceChildren(el("h2",r&&!copy?"Edit role":"New role"),name.wrap,choices.wrap,button("Save role",()=>load({op:"role",name:name.n.value,actions:choices.values()}),true))
+      if(r)name.n.focus()
+    }
+    const box=section("New role")
+    edit()
+    for(const r of roles){
+      const row=section(r.name,el("p",JSON.parse(r.actions).join(", ")),button("Copy",()=>edit(r,true)))
+      if(!r.builtin)row.append(button("Edit",()=>edit(r)),button("Retire",()=>load({op:"retire",name:r.name})))
+      for(const a of actions.filter(a=>JSON.parse(r.actions).includes(a.id))){
+        for(const m of a.methods)row.append(button(m,()=>{view="Interfaces";render();const d=document.getElementById("method-"+m);d.open=true;d.scrollIntoView()}))
+      }
+    }
+  }
+  if(view==="People"){
+    const person=field("Login or agent:name"),role=field("Role","",roles.map(r=>r.name)),target=field("Resource","",ids)
+    section("Access by resource",person.wrap,role.wrap,target.wrap,
+      button("Assign",()=>load({op:"assign",subject:person.n.value,name:role.n.value,resources:[target.n.value]}),true),
+      button("Preview",()=>load({op:"preview",name:person.n.value,resources:[target.n.value]})))
+    for(const x of assignments)section(x.subject,el("p",x.role+" · "+x.resource),button("Remove",()=>load({op:"remove",name:x.role,subject:x.subject,resources:[x.resource]})))
+  }
+  if(view==="Connected apps"){
+    const id=field("Client ID"),redirect=field("Exact callback")
+    const perms=checks(options.filter(([x])=>methods.some(m=>m.remote&&m.actions.includes(x)))),targets=checks(resources.map(r=>[r.id,r.label]))
+    section("Register a client",id.wrap,redirect.wrap,perms.wrap,targets.wrap,button("Register",()=>load({op:"client",name:id.n.value,redirect:redirect.n.value,actions:perms.values(),resources:targets.values()}),true))
+    for(const c of data.clients)section(c.id,el("p",c.redirect),el("p",c.limits))
+    for(const g of data.grants)section(g.client+" · "+g.subject,el("p",g.limits),el("p",g.used?"Last use "+new Date(g.used).toLocaleString():"Unused"),g.revoked?el("p","Revoked"):button("Revoke",()=>load({op:"revoke",name:g.id})))
+    main.append(button("Refresh",()=>load()))
+  }
+  if(view==="Audit")for(const row of data.audit)main.append(el("p",[new Date(row.time).toLocaleString(),row.actor,data.grants.find(g=>g.id===row.app)?.client,row.operation,row.target,row.reason].filter(Boolean).join(" · ")))
+}
+main.replaceChildren(statusLine)
+load()

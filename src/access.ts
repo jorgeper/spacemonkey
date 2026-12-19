@@ -14,6 +14,7 @@ export type Permissions = {
   admin: string;
   provider: string;
   origin?: string;
+  accessSeconds?: number;
   resources(db:Database): Resource[];
   // Called only for real resources. A missing fact always refuses the call.
   facts(db:Database, caller:Caller, resource:Resource, action:string): {member:boolean; legacy?:boolean} | null;
@@ -48,7 +49,13 @@ export class Access {
     this.db = core.db;
     this.decide = engine(spec.actions.map(a=>a.id));
     if (!spec.admin) throw Error("Configure a trusted administrator");
+    if(spec.origin) {
+      const url=new URL(spec.origin);
+      if(url.origin+url.pathname.replace(/\/$/,"")!==spec.origin ||
+        !(url.protocol==="https:"||url.protocol==="http:"&&url.hostname==="127.0.0.1")) throw Error("Invalid issuer");
+    }
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS sm_credentials(hash TEXT PRIMARY KEY, kind TEXT, expires INTEGER, grant_id TEXT, payload TEXT);
       CREATE TABLE IF NOT EXISTS sm_roles(name TEXT PRIMARY KEY, actions TEXT NOT NULL, version INTEGER NOT NULL, builtin INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS sm_assign(subject TEXT, role TEXT, resource TEXT, PRIMARY KEY(subject, role, resource));
       CREATE TABLE IF NOT EXISTS sm_clients(id TEXT PRIMARY KEY, redirect TEXT UNIQUE, limits TEXT);
@@ -62,7 +69,7 @@ export class Access {
   }
 
   admin(c:Caller) {
-    return c.kind==="owner" || (c.kind==="person" && !c.grant && c.person.id===this.spec.admin);
+    return c.kind==="owner" || (c.kind==="person" && !c.grant && c.person.role==="member" && c.person.id===this.spec.admin);
   }
   resources() {
     const rows=this.spec.resources(this.db);

@@ -7,8 +7,22 @@ export const def: AppDef = {
   about: "__Name__ keeps short notes. Replace this sentence: people read it in `__name__ help` and agents are told it.",
   port: 4900,
   methods,
+  ...(process.env.NOTES_ADMIN ? {
+    permissions: {
+      admin:process.env.NOTES_ADMIN, origin:process.env.NOTES_ORIGIN, provider:"Trusted proxy",
+      actions:["read","add","remove"].map(id=>({id,label:id+" notes",resource:"book"})),
+      resources:()=>[{id:"notes",label:"Notes",type:"book"}],
+      roles:{Reader:["read"]},
+      person:(_,id)=>({id,role:"member"}),
+      facts:(_,c)=>({member:true,legacy:c.kind==="agent"}),
+      event:(core,c)=>core.allowed(c,"read","notes")
+    },
+    methods:Object.fromEntries(Object.entries(methods).map(([key,m])=>[key,{...m,
+      permissions:[{action:({"note.list":"read","note.add":"add","note.remove":"remove"} as Record<string,string>)[key]!,targets:()=>["notes"]}],
+      remote:key==="note.list"||key==="note.add"}]))
+  } : {}),
   migrations,
-  web: new URL("./web", import.meta.url).pathname,
+  web: import.meta.dir+"/web",
   // Who is looking at the page, as Tailscale Serve says in front of the page port. For another sign-in
   // proxy use `proxyIdentity`, or write your own: a function from the request to a person, or null.
   identify: tailscaleIdentity(),

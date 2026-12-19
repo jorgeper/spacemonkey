@@ -4,9 +4,15 @@ import type { Note } from "../methods.ts";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 // The top bar shows who is signed in, so it is told before tofu draws it.
-const me = await call<{ kind: string; name?: string; id?: string; picture?: string }>("me").catch(() => null);
+const me = await call<{ kind: string; administrator?:boolean; name?: string; id?: string; picture?: string }>("me").catch(() => null);
 const shell = document.querySelector("tofu-shell")!;
 if (me?.kind === "person") {
+  if(me.administrator) {
+    const link=document.createElement("a");
+    link.href="./admin";
+    link.textContent="Settings · Administration";
+    document.querySelector("main")!.prepend(link);
+  }
   shell.setAttribute("user", me.name ?? me.id ?? "");
   if (me.picture) shell.setAttribute("user-pic", me.picture);
 }

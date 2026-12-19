@@ -12,12 +12,13 @@ const SECURE = { "x-content-type-options": "nosniff", "referrer-policy": "same-o
  * does not import (an icon, a manifest) is served from `dir` as it is. With no `index.html` there is no page.
  */
 export async function buildPage(dir: string): Promise<Page> {
+  if(process.platform==="win32") dir=dir.replace(/^\/([a-z]:\/)/i,"$1");
   const entry = join(dir, "index.html");
   const built = new Map<string, Blob>();
   if (existsSync(entry)) {
     const result = await Bun.build({ entrypoints: [entry], minify: true, target: "browser" });
     if (!result.success) throw new AggregateError(result.logs, `The page in ${dir} did not build.`);
-    for (const out of result.outputs) built.set(`/${out.path.replace(/^\.?\/+/, "")}`, out);
+    for (const out of result.outputs) built.set(`/${out.path.replaceAll("\\","/").replace(/^\.?\/+/, "")}`, out);
   }
   const root = normalize(dir + sep);
   return {

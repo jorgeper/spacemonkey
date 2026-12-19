@@ -1,0 +1,54 @@
+# Service access
+
+Generate a project with `bun bin/spacemonkey new notes`. For local development use
+`--kit file:<path-to-kit>` and install there. The sample opts in with NOTES_ADMIN set
+to a fixed member login and NOTES_ORIGIN set to the canonical page URL without a trailing
+slash. Use HTTPS or 127.0.0.1 for a private trial. Only a trusted proxy may supply identity
+headers. Never publish serve --as. Recover by changing the installation identity and restarting.
+There is one installation administrator, outside roles. The owner retains local recovery
+access. Neither a visitor nor an assigned role can replace the administrator.
+
+In Settings open Administration. Use Roles to make a contributor with read and add.
+In People give the role to a different login on Notes and preview it. In Connected apps
+register an ID and exact HTTPS callback (HTTP on 127.0.0.1 for tests), choose those two
+actions and Notes. Sign in as that person to authorize. Inspect and revoke the grant under
+Connected apps. Use Audit for the last 100 decisions. The local equivalents are
+`notes admin inspect` and `notes admin change '<JSON>'`. Examples of requests:
+
+```json
+{"op":"role","name":"Writer","actions":["add","read"]}
+{"op":"assign","subject":"ada","name":"Writer","resources":["notes"]}
+{"op":"preview","name":"ada","resources":["notes"]}
+{"op":"client","name":"example","redirect":"https://example.net/back","actions":["read"],"resources":["notes"]}
+```
+
+Remove takes the same fields as assign. Retire takes a role name, revoke takes the grant ID
+as name. Resource takes name and members for apps with a management adapter. An agent login
+starts with agent:. Client limits restrict delegated access independently of role assignments.
+
+## Contract
+
+Declare actions, resources, membership facts and a trusted person lookup under permissions.
+Bind each method to actions and synchronous targets. The core requires all targets, including
+nested calls. Recheck after asynchronous work. For rows and custom routes call ctx.allowed
+or core.allowed and filter events through permissions.event. Declare route descriptions.
+Keep unbound operations restricted with who. Remote tools require explicit remote and
+permissions. Keep resource IDs stable and invalidate assignments before reusing an ID.
+
+The internal decision follows the subject, action, resource and context model of AuthZEN.
+Cedar validates generated policy against its schema. On Bun 1.4.5 for Windows a single-action
+fixture took 39 ms to import, validate and decide, about 70 MiB added RSS and 275 ms per
+1,000 checks. Missing entities denied, invalid policies failed validation. Recheck performance
+before using large catalogs. Enabling adds sm_roles, sm_assign, sm_clients, sm_grants,
+sm_credentials and sm_audit to SQLite. Back up before enabling. No old tables are rewritten.
+
+MCP 2025-06-18 uses stateless JSON POST to /mcp. Discovery uses
+/.well-known/oauth-protected-resource/mcp and /.well-known/oauth-authorization-server.
+For an issuer under a prefix, insert the prefix after the metadata name. Public clients
+use /authorize with response_type=code, resource equal to the MCP URL, client_id,
+redirect_uri, state, space-separated action scopes and S256 PKCE. Verify state and iss
+on return. POST form data to /token with resource, client_id, grant_type and code,
+redirect_uri and code_verifier, or refresh_token. Access expires after ten minutes by
+default. Refresh rotates and lasts 30 days. The reply includes subject, resources, iss and
+resource. POST client_id and token to /revoke. Credentials are hashed at rest. Exclude
+callback query strings from logs. Keep proxy forwarding headers under trusted control.

@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, s
 import { join } from "node:path";
 
 const NAME = /^[a-z][a-z0-9-]{0,31}$/;
-const here = new URL("../", import.meta.url).pathname;
+const here = join(import.meta.dir,"..");
 
 /** The shared look a new app's page is given, pinned like everything an app depends on. */
 const LOOK = "github:jorgeper/tofu#v0.3.0";

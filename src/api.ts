@@ -178,7 +178,7 @@ export function checkApi(def: AppDef, file: string, accept: string | undefined =
     return [];
   }
   const text = readFileSync(file, "utf8");
-  if (text === written(now)) return [];
+  if (text.replaceAll("\r\n","\n") === written(now)) return [];
   const broken = breaks(JSON.parse(text) as Api, now);
   if (accept === "break" || (accept === "write" && broken.length === 0)) {
     writeFileSync(file, written(now));

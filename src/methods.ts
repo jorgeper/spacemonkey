@@ -36,6 +36,7 @@ export type Match = (caller: Caller) => boolean;
 /** What a method is given besides its input. */
 export type Ctx = {
   caller: Caller;
+  access?: import("./access.ts").Access;
   allowed(action:string, resource:string):boolean;
   /** The app's store, with its migrations run. */
   db: Database;

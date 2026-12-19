@@ -6,6 +6,8 @@
 
 - Apps can require permissions on individual resources and check the same live roles in methods, lists, routes and events.
 
+- Administrators can set up roles and connected apps from the browser or command line. People can approve limited MCP access and grants can be withdrawn live.
+
 ## 0.5.0 (2026-12-07)
 
 For an app whose page streams to it: a route can take a WebSocket on the page port.

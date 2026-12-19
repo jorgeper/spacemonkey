@@ -1,3 +1,4 @@
+import { adminPage } from "./admin-page.ts";
 // The core's two HTTP fronts, both on 127.0.0.1. The core port is for programs on this machine that hold a
 // token: the owner's command line, and agents. The page port is for people, through whatever is published
 // in front of it; it never takes a token for the owner, so nothing the owner alone may do can be done from it.
@@ -315,7 +316,12 @@ export function pageRoute(
     const isEvents = path === "/events" && req.method === "GET" && upgrade;
     // A socket, the kit's or the app's, is opened by the page itself or by no browser at all.
     if ((!reads || upgrade) && !ownPage(req, opts.origins ?? [])) return refuse(403, SAID.forbidden);
-    if (path === "/rpc" && req.method === "POST") {
+    const prefix=core.access?.spec.origin?new URL(core.access.spec.origin).pathname.replace(/\/$/,""):"";
+    if(core.access && (path.startsWith("/.well-known/")||["/admin","/admin.css","/admin.js","/authorize","/token","/mcp","/revoke"].includes(path.slice(prefix.length)))) {
+      const response=await adminPage(core.access,req,await callerOf(req));
+      if(response) return response;
+    }
+    if ((path === "/rpc" || path===prefix+"/rpc") && req.method === "POST") {
       const body = await readBody(req);
       const caller = await callerOf(req);
       if (caller === null) return json({ ok: false, error: { code: "signed_out", message: "You are not signed in." } }, 401);

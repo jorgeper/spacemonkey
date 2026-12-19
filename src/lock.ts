@@ -44,6 +44,9 @@ function psField(pid: number, field: string): string | null {
 
 /** The real `ProcOf`: `/bin/ps -o lstart=` and `-o command=`. */
 export const psProc: ProcOf = (pid) => {
+  if (process.platform==="win32" && pid===process.pid) {
+    return {start:String(Math.round((Date.now()-process.uptime()*1000)/1000)), command:process.argv.join(" ")};
+  }
   const start = psField(pid, "lstart");
   const command = start === null ? null : psField(pid, "command");
   return start === null || command === null ? null : { start: start.replace(/\s+/g, " "), command };

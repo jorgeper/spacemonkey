@@ -1,3 +1,4 @@
+import { administration } from "./admin.ts";
 import { Access, deny, type Permissions, validateBindings } from "./access.ts";
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
@@ -124,6 +125,7 @@ const RESERVED = ["me", "token.create", "token.list", "token.revoke"];
 /** Throws when an app's description cannot be run. */
 export function checkDef(def: AppDef): void {
   if (!APP_NAME.test(def.name)) throw new Error(`The app name "${def.name}" must be lower-case letters, digits and -, starting with a letter.`);
+  if(def.permissions && Object.keys(def.methods).some(x=>x.startsWith("admin."))) throw Error("Reserved admin method");
   checkTable(def.methods);
   validateBindings(def.permissions?.actions??[],def.methods);
   for (const name of RESERVED) if (Object.hasOwn(def.methods, name)) throw new Error(`The method name "${name}" is the kit's own.`);
@@ -142,7 +144,7 @@ function builtins(core: Core, tokens: Tokens): Table {
       run: ({ caller }) => {
         if (caller.kind !== "person") return caller;
         const { data: _, ...person } = caller.person;
-        return { kind: "person", ...person };
+        return { kind: "person", ...person, ...(core.access?.admin(caller)?{administrator:true}:{}) };
       },
       show: (r) => (r.kind === "person" ? `${r.name ?? r.id} (${r.role})` : r.kind === "agent" ? `the agent ${r.name}` : "the owner"),
     }),
@@ -175,7 +177,7 @@ function builtins(core: Core, tokens: Tokens): Table {
 }
 
 /** An app's whole table, the kit's methods with its own, to read (names, inputs, who): nothing in it can be run. */
-export const describe = (def: AppDef): Table => ({ ...builtins(null as never, null as never), ...def.methods });
+export const describe = (def: AppDef): Table => ({ ...builtins(null as never, null as never), ...(def.permissions?administration():{}), ...def.methods });
 
 /**
  * The app itself, with no network: its store, its methods and its listeners. The fronts (fronts.ts) and the
@@ -206,7 +208,7 @@ export class Core {
     this.config = loadConfig(home).values;
     this.db = openStore(def.store ?? paths(home, def.name).db, def.migrations);
     this.tokens = new Tokens(this.db, clock);
-    this.table = { ...builtins(this, this.tokens), ...def.methods };
+    this.table = { ...builtins(this, this.tokens), ...(def.permissions?administration():{}), ...def.methods };
     if(def.permissions) this.access=new Access(this,def.permissions);
     this.started = clock.now();
   }
@@ -280,6 +282,7 @@ export class Core {
 
   /** Checks and runs one method, its events and ends kept in `pending`; a method it calls shares them. */
   private run(caller: Caller, name: string, params: unknown, pending: Pending[]): unknown {
+    if(this.access && name.startsWith("admin.") && !this.access.admin(caller)) deny();
     const candidate=Object.hasOwn(this.table,name)?this.table[name]:undefined;
     if (candidate && this.access && !this.access.visible(caller,candidate)) {
       this.access.audit(caller,name,"-","no eligible resource or grant");
@@ -288,6 +291,7 @@ export class Core {
     const { method: m, input } = resolve(this.table, caller, name, params, this.def.refused);
     const ctx: Ctx = {
       caller,
+      access:this.access,
       allowed:(action,id)=>this.allowed(caller,action,id),
       db: this.db,
       config: this.config,
