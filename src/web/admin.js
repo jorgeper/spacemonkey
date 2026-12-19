@@ -1,5 +1,5 @@
 const main=document.querySelector("main")
-let view="Overview",data,busy=false
+let view=location.hash==="#connected-apps"?"Connected apps":"Overview",data,busy=false
 function el(tag,text="",cls=""){
   const n=document.createElement(tag)
   n.textContent=text
@@ -65,7 +65,7 @@ async function load(request){
     }
     data=await rpc("admin.inspect")
     render()
-    statusLine.textContent=request?"Saved.":""
+    statusLine.textContent=request?.op==="client"?"Registered "+request.name+". Return to the app and start the connection.":request?"Saved.":""
   }catch(e){
     statusLine.replaceChildren(e.message+" ",button("Read again",()=>load()))
   }finally{busy=false}

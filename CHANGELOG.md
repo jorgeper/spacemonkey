@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- When a browser connection fails, people see the reason and how to retry. Administrators can open Connected apps directly to check registration.
+
 ### Added
 
 - Apps can let administrators choose a built-in role when they create a resource for themselves. Existing resources stay private.

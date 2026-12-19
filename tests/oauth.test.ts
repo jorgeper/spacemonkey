@@ -6,6 +6,63 @@ import { tmpdir } from "node:os";
 import { open, type Caller } from "../src/index.ts";
 import { notes } from "./access.test.ts";
 
+test("browser authorization failures explain the next step without echoing request values",async()=>{
+  const home=mkdtempSync(join(tmpdir(),"notes-feedback-"));
+  const origin="https://notes.example.net/notes";
+  let login="root";
+  const app=await open({...notes,identify:()=>({id:login,role:"member"}),permissions:{...notes.permissions!,origin}},home);
+  try {
+    const callback="https://client.example.net/";
+    const query=new URLSearchParams({response_type:"code",client_id:"example",redirect_uri:callback,
+      scope:"write",resource:origin+"/mcp",state:"private-value",code_challenge:"x".repeat(43),code_challenge_method:"S256"});
+    const browser=(q:URLSearchParams)=>app.fetch(new Request(origin+"/authorize?"+q,{headers:{accept:"text/html,application/xhtml+xml"}}));
+    const check=async(res:Response,heading:string)=>{
+      expect(res.status).toBe(400);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(res.headers.has("location")).toBe(false);
+      const page=await res.text();
+      expect(page).toContain(heading);
+      expect(page).not.toContain("private-value");
+      expect(page).not.toContain("client.example.net");
+      return page;
+    };
+    const missing=await check(await browser(query),"isn't registered");
+    expect(missing).toContain('href="./admin#connected-apps"');
+    login="a";
+    expect(await check(await browser(query),"Ask your administrator")).not.toContain("./admin#");
+    login="root";
+    const caller:Caller={kind:"person",person:{id:"root",role:"member"}};
+    const change=(request:object)=>app.core.callNow(caller,"admin.change",{request:JSON.stringify(request)});
+    change({op:"client",name:"example",redirect:callback,actions:["write"],resources:["one"]});
+    const params=new URLSearchParams(query);
+    params.set("redirect_uri",callback+"private-value");
+    await check(await browser(params),"Callback address mismatch");
+    const api=await app.fetch(new Request(origin+"/authorize?"+params,{headers:{accept:"application/json"}}));
+    expect(await api.json()).toEqual({error:"invalid_request"});
+    params.set("redirect_uri",callback);
+    params.set("scope","read");
+    await check(await browser(params),"outside its registration");
+    params.set("resource",callback);
+    await check(await browser(params),"Service address mismatch");
+    params.append("state","private-value");
+    await check(await browser(params),"Invalid connection request");
+    const post=(body:URLSearchParams,path="/authorize")=>app.fetch(new Request(origin+path,{
+      method:"POST",headers:{accept:"text/html",host:new URL(origin).host,origin:new URL(origin).origin},body}));
+    await check(await post(new URLSearchParams({nonce:"private-value"})),"no longer valid");
+    const token=await post(new URLSearchParams(),"/token");
+    expect(await token.json()).toEqual({error:"invalid_request"});
+    change({op:"assign",name:"Contributor",subject:"a",resources:["one"]});
+    login="a";
+    const page=await browser(query);
+    expect(page.status).toBe(200);
+    const nonce=/name="nonce" value="([^"]+)"/.exec(await page.text())![1]!;
+    await check(await post(new URLSearchParams({nonce})),"Choose permissions for one resource");
+    expect(app.core.db.query("SELECT id FROM sm_grants").all()).toHaveLength(0);
+  } finally {app.stop();rmSync(home,{recursive:true,force:true});}
+});
+
 test("Exact consent, code exchange, refresh rotation and live revocation",async()=>{
   const home=mkdtempSync(join(tmpdir(),"notes-auth-"));
   const origin="https://notes.example.net/notes";

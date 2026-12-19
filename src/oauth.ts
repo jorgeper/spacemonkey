@@ -42,15 +42,38 @@ function client(a:Access,id:string) {
 function available(a:Access,c:Caller,t:Limit,id:string) {
   return t.actions.filter(x=>a.check(c,x,id,false).allowed);
 }
-function consent(a:Access,c:Caller,params:URLSearchParams) {
+// Keep protocol errors for clients. A browser stays here on failure. Never send
+// it to an unverified callback or put request values in the error page.
+function authorizationError(a:Access,req:Request,c:Caller|null,title:string,help:string,registration=false) {
+  if(!req.headers.get("accept")?.includes("text/html") && req.headers.get("sec-fetch-dest")!=="document") return invalid();
+  const admin=registration && c && a.admin(c);
+  const next=admin ? '<a class="t-btn primary" href="./admin#connected-apps">Open Connected apps</a>' : "";
+  return html(`<h1>${esc(title)}</h1><section class="t-stack"><p>${esc(help)}</p>
+    <p>No new access was granted. Return to the app that started this connection and try again.</p>
+    <div class="t-cluster">${next}<a class="t-btn" href="./">Open ${esc(a.core.def.name)}</a></div></section>`,400);
+}
+
+function consent(a:Access,c:Caller,req:Request,params:URLSearchParams) {
   const p=Object.fromEntries(params);
-  const app=client(a,p.client_id??"");
-  if(c.kind!=="person"||c.person.role!=="member"||!app||!unique(params)||app.redirect!==p.redirect_uri||
-    p.response_type!=="code"||p.code_challenge_method!=="S256"||!p.state||p.state.length>512||
-    !/^[\w-]{43}$/.test(p.code_challenge??"")||p.resource!==a.spec.origin+"/mcp") return invalid();
+  if(c.kind!=="person"||c.person.role!=="member")
+    return authorizationError(a,req,c,"Sign in first","Sign in to this service with your member account in this browser.");
+  if(!unique(params)||!p.client_id||!p.redirect_uri||!p.scope||p.response_type!=="code"||
+    p.code_challenge_method!=="S256"||!p.state||p.state.length>512||!/^[-\w]{43}$/.test(p.code_challenge??""))
+    return authorizationError(a,req,c,"Invalid connection request","Start a fresh connection from the app. A copied or incomplete link may not work.");
+  if(p.resource!==a.spec.origin+"/mcp")
+    return authorizationError(a,req,c,"Service address mismatch","Check the service address in the app that started this connection.");
+  const app=client(a,p.client_id);
+  if(!app) return authorizationError(a,req,c,"This app isn't registered",
+    a.admin(c)?"In Connected apps, register the client ID and exact callback shown by the app. Choose only the permissions and resources you want it to request."
+      :"Ask your administrator to register the app under Connected apps.",true);
+  if(app.redirect!==p.redirect_uri) return authorizationError(a,req,c,"Callback address mismatch",
+    a.admin(c)?"Compare the app's callback with the one in Connected apps. They must match exactly, including the final slash."
+      :"Ask your administrator to check the app's registered callback address.",true);
   const limit:Limit=JSON.parse(app.limits);
   const actions=(p.scope??"").split(" ");
-  if(!actions.length||actions.some(x=>!limit.actions.includes(x))) return invalid();
+  if(actions.some(x=>!limit.actions.includes(x))) return authorizationError(a,req,c,"The app requested permissions outside its registration",
+    a.admin(c)?"Review the permissions in Connected apps. Check that the app requests only what you intend to share."
+      :"Ask your administrator to check which permissions this app can request.",true);
   const t:Ticket={...limit,id:crypto.randomUUID(),actions,subject:c.person.id,issuer:a.spec.origin!,client:app.id,
     redirect:app.redirect,challenge:p.code_challenge!,state:p.state};
   const nonce=random();
@@ -68,16 +91,17 @@ function consent(a:Access,c:Caller,params:URLSearchParams) {
     <button class="t-btn" name="decline" value="1">Decline</button></div></form>`);
 }
 
-export function html(content:string) {
+export function html(content:string,status=200) {
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <link rel="stylesheet" href="./admin.css"><title>Service access</title><body><main class="t-page t-stack">${content}</main></body></html>`,
-    {headers:{...headers,"referrer-policy":"origin","content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; font-src 'self' data:"}});
+    {status,headers:{...headers,"referrer-policy":status===200?"origin":"no-referrer","content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; font-src 'self' data:"}});
 }
 
-function approve(a:Access,c:Caller,p:URLSearchParams) {
+function approve(a:Access,c:Caller,req:Request,p:URLSearchParams) {
   const nonce=p.get("nonce")??"",store=vault(a);
   const t=store.find("consent",nonce)?.t;
-  if(!t||c.kind!=="person"||t.subject!==c.person.id||c.person.role!=="member"||!store.consume(nonce)) return invalid();
+  if(!t||c.kind!=="person"||t.subject!==c.person.id||c.person.role!=="member"||!store.consume(nonce))
+    return authorizationError(a,req,c,"This approval is no longer valid","The request expired, was already used, or belongs to a different sign-in.");
   const back=new URL(t.redirect);
   back.searchParams.set("state",t.state);
   back.searchParams.set("iss",t.issuer);
@@ -85,7 +109,10 @@ function approve(a:Access,c:Caller,p:URLSearchParams) {
   else {
     const pairs=p.getAll("action").map(v=>JSON.parse(v));
     const resource=pairs[0]?.[0];
-    if(!t.resources.includes(resource)||!pairs.every(([id,x])=>id===resource&&available(a,c,t,id).includes(x))) return invalid();
+    if(!pairs.length||!pairs.every(pair=>Array.isArray(pair)&&pair.length===2&&pair[0]===resource))
+      return authorizationError(a,req,c,"Choose permissions for one resource","Select at least one permission and keep all your selections on the same resource.");
+    if(!t.resources.includes(resource)||!pairs.every(([id,x])=>available(a,c,t,id).includes(x)))
+      return authorizationError(a,req,c,"Access is no longer available","Check your membership and role before requesting these permissions again.");
     t.resources=[resource]; t.actions=[...new Set<string>(pairs.map(v=>v[1]))];
     const code=random();
     store.issue("code",code,Date.now()+60000,t);
@@ -168,13 +195,16 @@ export async function oauth(a:Access,req:Request,c:Caller|null) {
     scopes_supported,response_types_supported:["code"],grant_types_supported:["authorization_code","refresh_token"],
     authorization_response_iss_parameter_supported:true,code_challenge_methods_supported:["S256"],token_endpoint_auth_methods_supported:["none"]});
   const path=base.origin+url.pathname;
+  const authorizing=path===issuer+"/authorize";
   try {
     if(path===resource) return await remote(a,req,metadata);
-    if(path===issuer+"/authorize"&&req.method==="GET"&&c) return consent(a,c,url.searchParams);
+    if(authorizing && !c) return authorizationError(a,req,c,"Sign in first","Sign in to this service in the same browser.");
+    if(authorizing&&req.method==="GET"&&c) return consent(a,c,req,url.searchParams);
     if(![issuer+"/authorize",issuer+"/token",issuer+"/revoke"].includes(path)) return undefined;
-    if(req.method!=="POST"||!req.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded")) return invalid();
+    if(req.method!=="POST"||!req.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded"))
+      return authorizing ? authorizationError(a,req,c,"Invalid connection request","Start a fresh connection from the app.") : invalid();
     const p=new URLSearchParams(await req.text());
-    if(path===issuer+"/authorize"&&c&&req.headers.get("origin")===base.origin) return approve(a,c,p);
+    if(authorizing&&c&&req.headers.get("origin")===base.origin) return approve(a,c,req,p);
     if(path===issuer+"/token") return await exchange(a,p);
     if(path===issuer+"/revoke") {
       const token=p.get("token")??"",store=vault(a);
@@ -182,6 +212,8 @@ export async function oauth(a:Access,req:Request,c:Caller|null) {
       if(t&&t.client===p.get("client_id")) a.db.run("UPDATE sm_grants SET revoked=1 WHERE id=?",[t.id]);
       return json({});
     }
-  } catch { return json({error:"invalid_grant"},400); }
-  return invalid();
+  } catch {
+    if(!authorizing) return json({error:"invalid_grant"},400);
+  }
+  return authorizationError(a,req,c,"Could not verify the request","Start a fresh connection from the app in this browser.");
 }
