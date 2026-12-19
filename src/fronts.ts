@@ -254,7 +254,7 @@ export function mcpServer(core: Core, caller: Caller): McpServer {
     name: core.def.name,
     version: core.def.version,
     instructions: core.def.instructions ?? core.def.about,
-    tools: toolsOf(core.table),
+    tools: toolsOf(core.table).filter(t=>core.access?.visible(caller,core.table[t.method]!)??true),
     call: async (method, params) => {
       try {
         return { ok: true, result: await core.call(caller, method, params) };

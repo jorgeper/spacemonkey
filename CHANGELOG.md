@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Apps can require permissions on individual resources and check the same live roles in methods, lists, routes and events.
+
 ## 0.5.0 (2026-12-07)
 
 For an app whose page streams to it: a route can take a WebSocket on the page port.

@@ -1,0 +1,121 @@
+import type { Database } from "bun:sqlite";
+import type { Core } from "./core.ts";
+import { actor, engine } from "./cedar.ts";
+import { inputSchema, outputSchema, toolName, type Caller, type Method, type Person } from "./methods.ts";
+import { RpcError } from "./errors.ts";
+
+export type Action = { id: string; label: string; resource: string };
+export type Resource = { type: string; id: string; label: string; members?: string[] };
+export type Limit = { actions:string[]; resources:string[] };
+export type Grant = Limit & { id:string; client:string; subject:string; issuer:string; audience:string };
+export type Permissions = {
+  actions: Action[];
+  roles?: Record<string,string[]>;
+  admin: string;
+  provider: string;
+  origin?: string;
+  resources(db:Database): Resource[];
+  // Called only for real resources. A missing fact always refuses the call.
+  facts(db:Database, caller:Caller, resource:Resource, action:string): {member:boolean; legacy?:boolean} | null;
+  person?(db:Database, id:string): Person | null;
+  event?(core:Core, caller:Caller, event:object): boolean;
+  routes?: {path:string; action?:string; restriction?:string}[];
+  manage?: {label:string; run(db:Database, id:string, members:string[]):void};
+};
+
+export function deny(): never { throw new RpcError("forbidden","You may not do that."); }
+export function validateBindings(actions:Action[], table:Core["table"]) {
+  const ids = new Set<string>(), tools = new Set<string>();
+  for (const a of actions) {
+    if (!/^[a-zA-Z][.a-zA-Z0-9_-]*$/.test(a.id) || !a.resource || ids.has(a.id)) throw Error("Invalid or duplicate action");
+    ids.add(a.id);
+  }
+  for (const [key,m] of Object.entries(table)) {
+    if (m.permissions && !m.permissions.length) throw Error("Empty binding");
+    for (const binding of m.permissions ?? []) if (!ids.has(binding.action)) throw Error("Unknown action: "+binding.action);
+    if (m.remote) {
+      const tool=toolName(key,m);
+      if (!m.permissions?.length || !m.who?.length || tools.has(tool) || !/^[\w-]{1,64}$/.test(tool)) throw Error("Invalid remote tool");
+      tools.add(tool);
+    }
+  }
+}
+
+export class Access {
+  readonly db:Database;
+  private decide;
+  constructor(readonly core:Core, readonly spec:Permissions) {
+    this.db = core.db;
+    this.decide = engine(spec.actions.map(a=>a.id));
+    if (!spec.admin) throw Error("Configure a trusted administrator");
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS sm_roles(name TEXT PRIMARY KEY, actions TEXT NOT NULL, version INTEGER NOT NULL, builtin INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS sm_assign(subject TEXT, role TEXT, resource TEXT, PRIMARY KEY(subject, role, resource));
+      CREATE TABLE IF NOT EXISTS sm_clients(id TEXT PRIMARY KEY, redirect TEXT UNIQUE, limits TEXT);
+      CREATE TABLE IF NOT EXISTS sm_grants(id TEXT PRIMARY KEY, client TEXT, subject TEXT, issuer TEXT, audience TEXT, limits TEXT, used INTEGER, revoked INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS sm_audit(time INTEGER, actor TEXT, app TEXT, operation TEXT, target TEXT, reason TEXT);
+    `);
+    for (const [name,actions] of Object.entries(spec.roles??{})) {
+      if (!actions.every(id=>spec.actions.some(a=>a.id===id))) throw Error("Unknown role action");
+      this.db.run("INSERT OR IGNORE INTO sm_roles VALUES (?,?,1,1)",[name,JSON.stringify(actions)]);
+    }
+  }
+
+  admin(c:Caller) {
+    return c.kind==="owner" || (c.kind==="person" && !c.grant && c.person.id===this.spec.admin);
+  }
+  resources() {
+    const rows=this.spec.resources(this.db);
+    if(new Set(rows.map(r=>r.id)).size!==rows.length || rows.some(r=>!r.id)) throw Error("Ambiguous resources");
+    return rows;
+  }
+  catalog() {
+    const methods=Object.entries(this.core.table).map(([name,m])=>({
+      name, cli:name.replaceAll("."," "), about:m.about, changes:!!m.changes,
+      who:m.who??["owner"], input:inputSchema(m), output:outputSchema(m),
+      actions:m.permissions?.map(b=>b.action)??[],
+      tool:m.remote || m.who?.some(w=>["agent","*"].includes(w)) ? toolName(name,m) : undefined,
+      remote:!!m.remote
+    }));
+    const routes=this.spec.routes??[];
+    return {methods,routes,actions:this.spec.actions.map(a=>({...a,
+      methods:methods.filter(m=>m.actions.includes(a.id)).map(m=>m.name),
+      routes:routes.filter(r=>r.action===a.id).map(r=>r.path)}))};
+  }
+
+  audit(c:Caller,op:string,target:string,reason:string) {
+    this.db.run("INSERT INTO sm_audit VALUES (?,?,?,?,?,?)",[Date.now(),actor(c),c.kind==="person"?c.grant??null:null,op,target,reason]);
+  }
+  grant(c:Caller):Grant|null {
+    if (c.kind!=="person"||!c.grant) return null;
+    const row=this.db.query<Grant & {limits:string; ceiling:string},[string,string]>(
+      "SELECT g.*, c.limits AS ceiling FROM sm_grants g JOIN sm_clients c ON c.id=g.client WHERE g.id=? AND g.subject=? AND g.revoked=0"
+    ).get(c.grant,c.person.id);
+    if (!row || row.issuer!==this.spec.origin || row.audience!==row.issuer+"/mcp") return null;
+    const limit:Limit=JSON.parse(row.limits), ceiling:Limit=JSON.parse(row.ceiling);
+    return {...row, actions:limit.actions.filter(x=>ceiling.actions.includes(x)),resources:limit.resources.filter(x=>ceiling.resources.includes(x))};
+  }
+  check(c:Caller,action:string,id:string,record=true) {
+    const def=this.spec.actions.find(a=>a.id===action);
+    const r=def && this.resources().find(x=>x.type===def.resource && x.id===id);
+    const facts=r && this.spec.facts(this.db,c,r,action);
+    const delegated=c.kind==="person" && !!c.grant;
+    const grant=delegated && this.grant(c);
+    const withinGrant=!!grant && grant.actions.includes(action) && grant.resources.includes(id);
+    const rights = this.db.query<{actions:string},[string,string]>(
+      "SELECT actions FROM sm_roles JOIN sm_assign ON role=name WHERE subject=? AND resource=?"
+    ).all(actor(c),id).flatMap(row=>JSON.parse(row.actions) as string[]);
+    if(facts?.legacy && !delegated) rights.push(action);
+    if(c.kind==="owner") rights.push(action);
+    const allowed=!!r && !!facts && this.decide({subject:c,action,resource:{type:r.type,id},
+      context:{member:facts.member || c.kind==="owner",rights,delegated,withinGrant}});
+    const reason=allowed?"allowed":!r?"unknown resource":!facts?.member?"not a member":
+      delegated&&!withinGrant?"outside grant":!rights.includes(action)?"missing role":"policy denied";
+    if(record) this.audit(c,def?.id??"unknown",r?.id??"unknown",reason);
+    return {allowed,reason};
+  }
+  visible(c:Caller,m:Method) {
+    if(c.kind==="person" && c.grant && !m.remote) return false;
+    return !m.permissions || m.permissions.every(b=>this.resources().some(r=>this.check(c,b.action,r.id,false).allowed));
+  }
+}

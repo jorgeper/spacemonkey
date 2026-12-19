@@ -1,3 +1,4 @@
+import { Access, deny, type Permissions, validateBindings } from "./access.ts";
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { type Clock, realClock } from "./clock.ts";
@@ -62,6 +63,7 @@ export type AppDef = {
   port: number;
   pagePort?: number;
   methods: Table;
+  permissions?: Permissions;
   /** The store's file. Left out, it is `state/<name>.db` in the app's home. */
   store?: string;
   /** The store's tables, as SQL (or a function given the store) run once each, in order. */
@@ -123,6 +125,7 @@ const RESERVED = ["me", "token.create", "token.list", "token.revoke"];
 export function checkDef(def: AppDef): void {
   if (!APP_NAME.test(def.name)) throw new Error(`The app name "${def.name}" must be lower-case letters, digits and -, starting with a letter.`);
   checkTable(def.methods);
+  validateBindings(def.permissions?.actions??[],def.methods);
   for (const name of RESERVED) if (Object.hasOwn(def.methods, name)) throw new Error(`The method name "${name}" is the kit's own.`);
 }
 
@@ -180,6 +183,10 @@ export const describe = (def: AppDef): Table => ({ ...builtins(null as never, nu
  */
 export class Core {
   readonly table: Table;
+  readonly access?: Access;
+  allowed(caller:Caller,action:string,id:string) {
+    return this.access?.check(caller,action,id).allowed??false;
+  }
   readonly db: Database;
   readonly started: number;
   readonly config: Record<string, unknown>;
@@ -200,6 +207,7 @@ export class Core {
     this.db = openStore(def.store ?? paths(home, def.name).db, def.migrations);
     this.tokens = new Tokens(this.db, clock);
     this.table = { ...builtins(this, this.tokens), ...def.methods };
+    if(def.permissions) this.access=new Access(this,def.permissions);
     this.started = clock.now();
   }
 
@@ -272,9 +280,15 @@ export class Core {
 
   /** Checks and runs one method, its events and ends kept in `pending`; a method it calls shares them. */
   private run(caller: Caller, name: string, params: unknown, pending: Pending[]): unknown {
+    const candidate=Object.hasOwn(this.table,name)?this.table[name]:undefined;
+    if (candidate && this.access && !this.access.visible(caller,candidate)) {
+      this.access.audit(caller,name,"-","no eligible resource or grant");
+      deny();
+    }
     const { method: m, input } = resolve(this.table, caller, name, params, this.def.refused);
     const ctx: Ctx = {
       caller,
+      allowed:(action,id)=>this.allowed(caller,action,id),
       db: this.db,
       config: this.config,
       emit: (event, to) => void pending.push({ event, to }),
@@ -284,6 +298,10 @@ export class Core {
       clock: this.clock,
       home: this.home,
     };
+    for(const b of m.permissions??[]) {
+      const ids=b.targets(ctx,input as never);
+      if(!ids.length || !ids.every(id=>ctx.allowed(b.action,id))) deny();
+    }
     const result: unknown = m.run(ctx, input as never);
     if (m.output === undefined) return result;
     const isPromise = typeof (result as { then?: unknown } | null)?.then === "function";
@@ -309,7 +327,7 @@ export class Core {
       if (!(e instanceof RpcError)) this.log("hello failed", { error: e });
       throw new RpcError("forbidden", "You may not listen.");
     }
-    const unsubscribe = this.hub.subscribe(caller, send, ended);
+    const unsubscribe = this.hub.subscribe(caller, (event)=>{ if(this.def.permissions?.event?.(this,caller,event)??true) send(event); }, ended);
     if (first !== null && first !== undefined) this.hub.sendTo(unsubscribe, first);
     return unsubscribe;
   }

@@ -22,7 +22,7 @@ export type Person = {
  * The `owner` holds the owner's token, on the core's port. An `agent` holds an access token, known by its
  * name. A `person` came in through the page port.
  */
-export type Caller = { kind: "owner" } | { kind: "agent"; name: string } | { kind: "person"; person: Person };
+export type Caller = { kind: "owner" } | { kind: "agent"; name: string } | { kind: "person"; person: Person; grant?: string };
 
 /** The word a method's `who` is checked against: "owner", "agent", or the person's own role. */
 export const roleOf = (caller: Caller): string => (caller.kind === "person" ? caller.person.role : caller.kind);
@@ -36,6 +36,7 @@ export type Match = (caller: Caller) => boolean;
 /** What a method is given besides its input. */
 export type Ctx = {
   caller: Caller;
+  allowed(action:string, resource:string):boolean;
   /** The app's store, with its migrations run. */
   db: Database;
   /** The app's own sections of config.toml, as written. */
@@ -71,6 +72,9 @@ export type Method<S extends z.ZodObject = z.ZodObject, O extends z.ZodType = z.
   who?: readonly string[];
   /** The MCP tool's name, when agents may call it and it is not the method's with `_` for `.`. */
   tool?: string;
+  remote?: boolean;
+  /** Each binding must resolve at least one trusted target, and every target must pass. */
+  permissions?: { action:string; targets(ctx:Ctx,input:z.infer<S>):string[] }[];
   /** Whether it changes anything. Tools are marked read-only without it. */
   changes?: boolean;
   /** What it takes. Left out, it takes nothing. */

@@ -12,3 +12,5 @@ export { type Caller, type Ctx, type Match, type Method, method, type Person, ro
 export { type Opened, open, type Running, start } from "./serve.ts";
 export { type Socket, type SocketHandlers } from "./sockets.ts";
 export { type Migration, openStore } from "./store.ts";
+export type { Action, Permissions, Resource, Limit, Grant } from "./access.ts";
+export type { DecisionRequest } from "./cedar.ts";
