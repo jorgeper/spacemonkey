@@ -6,7 +6,7 @@
 
 - Apps can require permissions on individual resources and check the same live roles in methods, lists, routes and events.
 
-- Administrators can set up roles and connected apps from the browser or command line. People can approve limited MCP access in their browser and grants can be withdrawn live.
+- Administrators can set up roles and connected apps from the browser or command line. People can approve limited MCP access in their browser and grants can be withdrawn live. Clients can recognize token prefixes for redaction.
 
 ## 0.5.0 (2026-12-07)
 

@@ -38,6 +38,8 @@ test("Exact consent, code exchange, refresh rotation and live revocation",async(
     expect(reply.status).toBe(200);
     expect((await post("/token",body)).status).toBe(400);
     const tokens=await reply.json() as {access_token:string;refresh_token:string};
+    expect(tokens.access_token.startsWith("smat_")).toBe(true);
+    expect(tokens.refresh_token.startsWith("smrt_")).toBe(true);
     const call=(book:string)=>app.fetch(new Request(origin+"/mcp",{method:"POST",headers:{authorization:"Bearer "+tokens.access_token},
       body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"write",arguments:{book}}})}));
     expect(await (await call("one")).json()).toMatchObject({result:{isError:false}});

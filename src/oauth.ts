@@ -108,6 +108,8 @@ async function exchange(a:Access,p:URLSearchParams) {
   const app={id:t.client,grants:["authorization_code","refresh_token"],redirectUris:[t.redirect]};
   const common={client:app,user:{id:t.subject},scope:t.actions};
   const model={
+    generateAccessToken:()=>"smat_"+random(),
+    generateRefreshToken:()=>"smrt_"+random(),
     getClient:()=>app,
     getAuthorizationCode:()=>({...common,authorizationCode:key,codeChallenge:t.challenge,codeChallengeMethod:"S256",expiresAt:expires,redirectUri:t.redirect}),
     revokeAuthorizationCode:()=>store.consume(key),
