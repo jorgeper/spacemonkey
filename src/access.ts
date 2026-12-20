@@ -8,6 +8,8 @@ export type Action = { id: string; label: string; resource: string };
 export type Resource = { type: string; id: string; label: string; localOnly?: boolean; members?: string[] };
 export type Limit = { actions:string[]; resources:string[] };
 export type Grant = Limit & { id:string; client:string; subject:string; issuer:string; audience:string };
+/** Apps can check for this export before opting into delegated RPC. */
+export const RPC_RESOURCE = "/rpc";
 export type Permissions = {
   actions: Action[];
   roles?: Record<string,string[]>;
@@ -15,7 +17,7 @@ export type Permissions = {
   provider: string;
   origin?: string;
   /** The single audience for delegated calls. Defaults to remote MCP. */
-  resourcePath?: "/mcp" | "/rpc";
+  resourcePath?: "/mcp" | typeof RPC_RESOURCE;
   accessSeconds?: number;
   resources(db:Database): Resource[];
   // Called only for real resources. A missing fact always refuses the call.
@@ -25,6 +27,7 @@ export type Permissions = {
   routes?: {path:string; action?:string; restriction?:string}[];
   manage?: {
     label:string;
+    singleOwner?: boolean;
     run(db:Database, id:string, members:string[]):void;
     // Optional. Create a fresh resource for the signed-in administrator and remember
     // its ceiling. Return no roles for resources they did not create this way.

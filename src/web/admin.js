@@ -110,12 +110,12 @@ function render(){
       }
       name.n.oninput=role.n.onchange=update
       update()
-      section("Create for myself",el("p","Only "+data.actor.slice(7)+" will be a member. You can add other people later. Your role sets the most access you can give yourself here."),
+      section("Create for myself",el("p","Only "+data.actor.slice(7)+" will be a member. Your role sets the most access you can give yourself here."),
         name.wrap,role.wrap,details,create)
     }
-    const id=field("Name"),people=field("Members, separated by commas")
-    section("Create or update",id.wrap,people.wrap,button("Save members",()=>load({op:"resource",name:id.n.value,members:people.n.value.split(",").map(x=>x.trim()).filter(Boolean)}),true))
-    for(const r of resources)section(r.label,el("p",(r.members||[]).join(", ")),button("Edit",()=>{id.n.value=r.id;people.n.value=r.members.join(", ");id.n.focus()}))
+    const id=field("Name"),people=field(data.singleOwner?"Owner login":"Members, separated by commas")
+    section(data.singleOwner?"Create for one owner":"Create or update",id.wrap,people.wrap,button(data.singleOwner?"Create":"Save members",()=>load({op:"resource",name:id.n.value,members:people.n.value.split(",").map(x=>x.trim()).filter(Boolean)}),true))
+    for(const r of resources)section(r.label,el("p",(r.members||[]).join(", ")),...(data.singleOwner?[]:[button("Edit",()=>{id.n.value=r.id;people.n.value=r.members.join(", ");id.n.focus()})]))
   }
   if(view==="Roles"){
     const edit=(r,copy=false)=>{
