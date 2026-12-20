@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-19
+
 ### Added
 
 - A local RPC service can also serve Administration and OAuth on one private HTTPS address. Each address accepts only its own codes and tokens.
