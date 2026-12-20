@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-19
+
 ### Added
 
 - Services can select `permissions.resourcePath: "/rpc"` for delegated calls to remote methods.
