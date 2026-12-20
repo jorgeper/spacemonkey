@@ -142,7 +142,30 @@ for (const resourcePath of ["/mcp","/rpc"] as const) test(resourcePath+" consent
     expect((await post("/token",refresh)).status).toBe(200);
     expect((await post("/token",refresh)).status).toBe(400);
     const grant=app.core.db.query<{id:string},[]>("SELECT id FROM sm_grants").get()!;
-    change({op:"revoke",name:grant.id});
+    if(resourcePath==="/rpc") change({op:"revoke",name:grant.id});
+    else {
+      const next="https://new.example.net/";
+      const edit={op:"editClient",name:"demo",redirect:next,actions:["write"],resources:["two"]};
+      change({op:"client",name:"other",redirect:next+"other",actions:["write"],resources:["one"]});
+      expect(()=>change({...edit,op:"client"})).toThrow();
+      expect(()=>change({...edit,name:"missing"})).toThrow();
+      expect(()=>change({...edit,redirect:next+"other"})).toThrow();
+      expect(()=>change({...edit,redirect:"http://new.example.net/"})).toThrow();
+      expect((await call("one")).status).toBe(200);
+      params.set("redirect_uri",redirect);
+      const pending=/name="nonce" value="([^"]+)"/.exec(await (await authorize()).text())![1]!;
+      params.set("redirect_uri",next);
+      expect((await authorize()).status).toBe(400);
+      change(edit);
+      expect((await post("/authorize",{nonce:pending,action:JSON.stringify(["one","write"])})).status).toBe(400);
+      expect(app.core.db.query("SELECT revoked FROM sm_grants WHERE id=?").get(grant.id)).toEqual({revoked:1});
+      change({op:"assign",subject:"a",name:"Contributor",resources:["two"]});
+      const updated=await authorize();
+      expect(updated.status).toBe(200);
+      expect(await updated.text()).toContain("<h2>two</h2>");
+      params.set("redirect_uri",redirect);
+      expect((await authorize()).status).toBe(400);
+    }
     expect((await call("one")).status).toBe(401);
     if(resourcePath==="/mcp") expect((await mcp("resources/read",{uri:"ui://notes/write"})).status).toBe(401);
   }finally{app.stop();rmSync(home,{recursive:true,force:true});}

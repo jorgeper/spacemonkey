@@ -50,6 +50,8 @@ async function load(request){
   if(request&&request.op!=="preview"){
     const message=request.op==="createForMe"
       ?"Create “"+request.name+"” for "+data.actor.slice(7)+" with the "+request.role+" role?"
+      :request.op==="editClient"
+      ?"Update "+request.name+"?\nCallback: "+request.redirect+"\nResources: "+request.resources.join(", ")+"\nPermissions: "+request.actions.join(", ")+"\nChanging this registration ends all connections and pending approvals for this app. Everyone must connect again."
       :"Apply "+request.op+" to "+[request.subject,request.name,request.redirect,...(request.resources||[]),...(request.members||[]),...(request.actions||[])].filter(Boolean).join(" · ")+"? Existing access changes immediately."
     if(!confirm(message))return
   }
@@ -65,7 +67,8 @@ async function load(request){
     }
     data=await rpc("admin.inspect")
     render()
-    statusLine.textContent=request?.op==="client"?"Registered "+request.name+". Return to the app and start the connection.":request?"Saved.":""
+    statusLine.textContent=request?.op==="editClient"?"Saved "+request.name+". Return to the app and connect again."
+      :request?.op==="client"?"Registered "+request.name+". Return to the app and start the connection.":request?"Saved.":""
   }catch(e){
     statusLine.replaceChildren(e.message+" ",button("Read again",()=>load()))
   }finally{busy=false}
@@ -151,10 +154,23 @@ function render(){
     for(const x of assignments.filter(x=>x.subject!==data.actor||!resources.some(r=>r.id===x.resource&&r.myRoles?.includes(x.role))))section(x.subject,el("p",x.role+" · "+x.resource),button("Remove",()=>load({op:"remove",name:x.role,subject:x.subject,resources:[x.resource]})))
   }
   if(view==="Connected apps"){
-    const id=field("Client ID"),redirect=field("Exact callback")
-    const perms=checks(options.filter(([x])=>methods.some(m=>m.remote&&m.actions.includes(x)))),targets=checks(resources.map(r=>[r.id,r.label]))
-    section("Register a client",id.wrap,redirect.wrap,perms.wrap,targets.wrap,button("Register",()=>load({op:"client",name:id.n.value,redirect:redirect.n.value,actions:perms.values(),resources:targets.values()}),true))
-    for(const c of data.clients)section(c.id,el("p",c.redirect),el("p",c.limits))
+    const box=section("Register a client")
+    function edit(c){
+      const limits=c?JSON.parse(c.limits):{}
+      const id=field("Client ID",c?.id),redirect=field("Exact callback",c?.redirect)
+      id.n.readOnly=!!c
+      const perms=checks(options.filter(([x])=>methods.some(m=>m.remote&&m.actions.includes(x))),limits.actions)
+      const targets=checks(resources.map(r=>[r.id,r.label]),limits.resources)
+      const save=button(c?"Save changes":"Register",()=>load({op:c?"editClient":"client",name:c?c.id:id.n.value,
+        redirect:redirect.n.value.trim(),actions:perms.values(),resources:targets.values()}),true)
+      box.replaceChildren(el("h2",c?"Edit "+c.id:"Register a client"),id.wrap,redirect.wrap,perms.wrap,targets.wrap,save)
+      if(c){
+        box.append(button("Cancel",()=>edit()))
+        redirect.n.focus()
+      }
+    }
+    edit()
+    for(const c of data.clients)section(c.id,el("p",c.redirect),el("p",c.limits),button("Edit",()=>edit(c)))
     for(const g of data.grants)section(g.client+" · "+g.subject,el("p",g.limits),el("p",g.used?"Last use "+new Date(g.used).toLocaleString():"Unused"),g.revoked?el("p","Revoked"):button("Revoke",()=>load({op:"revoke",name:g.id})))
     main.append(button("Refresh",()=>load()))
   }

@@ -6,7 +6,7 @@ import { RpcError } from "./errors.ts";
 
 const text=z.string().trim().min(1).max(160).regex(/^[^\p{C}]+$/u);
 const change=z.object({
-  op:z.enum(["createForMe","resource","role","retire","assign","remove","client","revoke","preview"]),
+  op:z.enum(["createForMe","resource","role","retire","assign","remove","client","editClient","revoke","preview"]),
   name:text, role:text.optional(), actions:z.array(text).default([]), resources:z.array(text).default([]),
   members:z.array(text).default([]), subject:text.optional(), redirect:z.string().url().optional()
 });
@@ -99,14 +99,28 @@ function apply(a:Access,c:Caller,input:string) {
       for(const id of resources) db.run(op==="assign"?"INSERT OR IGNORE INTO sm_assign VALUES (?,?,?)":
         "DELETE FROM sm_assign WHERE subject=? AND role=? AND resource=?",[who,name,id]);
       break;
-    case "client": {
+    case "client":
+    case "editClient": {
       if(!redirect||!resources.length||!actions.length||!/^[\w.-]+$/.test(name)) invalid();
       const url=new URL(redirect);
       if(url.href!==redirect||url.hash||url.search||url.username||url.password||
         !(url.protocol==="https:"||url.protocol==="http:"&&url.hostname==="127.0.0.1")) invalid();
       if(actions.some(x=>!Object.values(a.core.table).some(m=>m.remote&&m.permissions?.some(b=>b.action===x)))) invalid();
-      if(db.query("SELECT 1 FROM sm_clients WHERE id=? OR redirect=?").get(name,redirect)) invalid();
-      db.run("INSERT INTO sm_clients VALUES (?,?,?)",[name,redirect,JSON.stringify({actions,resources})]);
+      const saved=db.query<{redirect:string;limits:string},[string]>("SELECT redirect,limits FROM sm_clients WHERE id=?").get(name);
+      if(db.query("SELECT 1 FROM sm_clients WHERE redirect=? AND id<>?").get(redirect,name))
+        throw new RpcError("invalid","Another client already uses this callback.");
+      const limits=JSON.stringify({actions,resources});
+      if(op==="client") {
+        if(saved) throw new RpcError("invalid","This client is already registered. Choose Edit to change it.");
+        db.run("INSERT INTO sm_clients VALUES (?,?,?)",[name,redirect,limits]);
+      } else {
+        if(!saved) invalid();
+        if(saved.redirect===redirect && saved.limits===limits) return {ok:true};
+        // A pending consent or code must not survive a change to its registration.
+        db.run("DELETE FROM sm_credentials WHERE json_extract(payload,'$.client')=?",[name]);
+        db.run("UPDATE sm_grants SET revoked=1 WHERE client=?",[name]);
+        db.run("UPDATE sm_clients SET redirect=?,limits=? WHERE id=?",[redirect,limits,name]);
+      }
       break;
     }
     case "revoke": db.run("UPDATE sm_grants SET revoked=1 WHERE id=?",[name]);break;
