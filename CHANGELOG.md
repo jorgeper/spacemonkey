@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Services can select `permissions.resourcePath: "/rpc"` for delegated calls to remote methods.
+  The existing MCP audience remains the default. Credentials are bound to the selected endpoint.
+
 ## 0.6.0 - 2026-12-19
 
 ### Fixed

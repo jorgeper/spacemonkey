@@ -14,6 +14,8 @@ export type Permissions = {
   admin: string;
   provider: string;
   origin?: string;
+  /** The single audience for delegated calls. Defaults to remote MCP. */
+  resourcePath?: "/mcp" | "/rpc";
   accessSeconds?: number;
   resources(db:Database): Resource[];
   // Called only for real resources. A missing fact always refuses the call.
@@ -91,7 +93,7 @@ export class Access {
       name, cli:name.replaceAll("."," "), about:m.about, changes:!!m.changes,
       who:m.who??["owner"], input:inputSchema(m), output:outputSchema(m),
       actions:m.permissions?.map(b=>b.action)??[],
-      tool:m.remote || m.who?.some(w=>["agent","*"].includes(w)) ? toolName(name,m) : undefined,
+      tool:(m.remote && this.spec.resourcePath!=="/rpc") || m.who?.some(w=>["agent","*"].includes(w)) ? toolName(name,m) : undefined,
       remote:!!m.remote
     }));
     const routes=this.spec.routes??[];
@@ -103,12 +105,13 @@ export class Access {
   audit(c:Caller,op:string,target:string,reason:string) {
     this.db.run("INSERT INTO sm_audit VALUES (?,?,?,?,?,?)",[Date.now(),actor(c),c.kind==="person"?c.grant??null:null,op,target,reason]);
   }
+  audience() { return this.spec.origin! + (this.spec.resourcePath ?? "/mcp"); }
   grant(c:Caller):Grant|null {
     if (c.kind!=="person"||!c.grant) return null;
     const row=this.db.query<Grant & {limits:string; ceiling:string},[string,string]>(
       "SELECT g.*, c.limits AS ceiling FROM sm_grants g JOIN sm_clients c ON c.id=g.client WHERE g.id=? AND g.subject=? AND g.revoked=0"
     ).get(c.grant,c.person.id);
-    if (!row || row.issuer!==this.spec.origin || row.audience!==row.issuer+"/mcp") return null;
+    if (!row || row.issuer!==this.spec.origin || row.audience!==this.audience()) return null;
     const limit:Limit=JSON.parse(row.limits), ceiling:Limit=JSON.parse(row.ceiling);
     return {...row, actions:limit.actions.filter(x=>ceiling.actions.includes(x)),resources:limit.resources.filter(x=>ceiling.resources.includes(x))};
   }

@@ -1,3 +1,4 @@
+import { delegated } from "./oauth.ts";
 import { adminPage } from "./admin-page.ts";
 // The core's two HTTP fronts, both on 127.0.0.1. The core port is for programs on this machine that hold a
 // token: the owner's command line, and agents. The page port is for people, through whatever is published
@@ -323,6 +324,18 @@ export function pageRoute(
     }
     if ((path === "/rpc" || path===prefix+"/rpc") && req.method === "POST") {
       const body = await readBody(req);
+      // A delegated credential is never a browser session, including when it expires.
+      if (/^Bearer smat_/i.test(req.headers.get("authorization") ?? "")) {
+        const access = core.access;
+        if (!access?.spec.origin || access.spec.resourcePath !== "/rpc" || path !== prefix + "/rpc")
+          return refuse(401, SAID.forbidden);
+        const base = new URL(access.spec.origin);
+        if ((req.headers.get("x-forwarded-host") ?? new URL(req.url).host) !== base.host)
+          return refuse(403, SAID.forbidden);
+        const caller = delegated(access, req, base.origin + "/.well-known/oauth-protected-resource" + path);
+        if (caller instanceof Response) return caller;
+        return rpcReply(core, caller, body);
+      }
       const caller = await callerOf(req);
       if (caller === null) return json({ ok: false, error: { code: "signed_out", message: "You are not signed in." } }, 401);
       return rpcReply(core, caller, body);

@@ -83,7 +83,7 @@ function render(){
   const options=actions.map(x=>[x.id,x.label+" · "+x.id])
   if(view==="Overview"){
     section(data.service+" "+(data.version||""),el("p","Administrator · "+data.actor),el("p","Identity provider · "+data.provider),
-      el("p","CLI · RPC · Web · Local MCP"+(data.origin?" · OAuth MCP at "+data.origin+"/mcp":"")),
+      el("p","CLI · RPC · Web · Local MCP"+(data.origin?" · OAuth at "+data.origin+(data.resourcePath||"/mcp"):"")),
       el("p",roles.length+" roles · "+assignments.length+" assignments · "+data.clients.length+" apps"),button("Read again",()=>load()))
   }
   if(view==="Interfaces"){

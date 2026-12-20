@@ -11,7 +11,7 @@ const json=(value:unknown,status=200)=>Response.json(value,{status,headers});
 const invalid=()=>json({error:"invalid_request"},400);
 const esc=(s:string)=>s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
 const unique=(params:URLSearchParams)=>new Set(params.keys()).size===Array.from(params).length;
-type Ticket=Limit & {id:string; client:string; subject:string; issuer:string; challenge:string; redirect:string; state:string};
+type Ticket=Limit & {audience?:string; id:string; client:string; subject:string; issuer:string; challenge:string; redirect:string; state:string};
 type Entry={payload:string; expires:number};
 
 function vault(a:Access) {
@@ -26,7 +26,7 @@ function vault(a:Access) {
       const row=db.query<Entry,[string,string,number]>("SELECT * FROM sm_credentials WHERE hash=? AND kind=? AND expires>?").get(hash(value),kind,Date.now());
       if(!row) return null;
       const t:Ticket=JSON.parse(row.payload);
-      return t.issuer===a.spec.origin?{t,expires:new Date(row.expires)}:null;
+      return t.issuer===a.spec.origin && (t.audience??t.issuer+"/mcp")===a.audience()?{t,expires:new Date(row.expires)}:null;
     },
     consume(value:string) {return db.run("DELETE FROM sm_credentials WHERE hash=?",[hash(value)]).changes===1;}
   };
@@ -60,7 +60,7 @@ function consent(a:Access,c:Caller,req:Request,params:URLSearchParams) {
   if(!unique(params)||!p.client_id||!p.redirect_uri||!p.scope||p.response_type!=="code"||
     p.code_challenge_method!=="S256"||!p.state||p.state.length>512||!/^[-\w]{43}$/.test(p.code_challenge??""))
     return authorizationError(a,req,c,"Invalid connection request","Start a fresh connection from the app. A copied or incomplete link may not work.");
-  if(p.resource!==a.spec.origin+"/mcp")
+  if(p.resource!==a.audience())
     return authorizationError(a,req,c,"Service address mismatch","Check the service address in the app that started this connection.");
   const app=client(a,p.client_id);
   if(!app) return authorizationError(a,req,c,"This app isn't registered",
@@ -74,7 +74,7 @@ function consent(a:Access,c:Caller,req:Request,params:URLSearchParams) {
   if(actions.some(x=>!limit.actions.includes(x))) return authorizationError(a,req,c,"The app requested permissions outside its registration",
     a.admin(c)?"Review the permissions in Connected apps. Check that the app requests only what you intend to share."
       :"Ask your administrator to check which permissions this app can request.",true);
-  const t:Ticket={...limit,id:crypto.randomUUID(),actions,subject:c.person.id,issuer:a.spec.origin!,client:app.id,
+  const t:Ticket={...limit,audience:a.audience(),id:crypto.randomUUID(),actions,subject:c.person.id,issuer:a.spec.origin!,client:app.id,
     redirect:app.redirect,challenge:p.code_challenge!,state:p.state};
   const nonce=random();
   vault(a).issue("consent",nonce,Date.now()+300000,t);
@@ -127,7 +127,7 @@ async function exchange(a:Access,p:URLSearchParams) {
   const kind=body.grant_type==="authorization_code"?"code":"refresh";
   const key=(kind==="code"?body.code:body.refresh_token)??"";
   const ticket=store.find(kind,key);
-  if(!ticket||!unique(p)||body.resource!==issuer+"/mcp"||body.scope||body.client_secret||
+  if(!ticket||!unique(p)||body.resource!==a.audience()||body.scope||body.client_secret||
     !["authorization_code","refresh_token"].includes(body.grant_type??"")) return invalid();
   const {t,expires}=ticket;
   const person=asPerson(a,t.subject);
@@ -144,7 +144,7 @@ async function exchange(a:Access,p:URLSearchParams) {
     revokeToken:()=>store.consume(key),
     saveToken:(token:OAuth.Token)=>a.db.transaction(()=>{
       if(kind==="code") a.db.run("INSERT INTO sm_grants(id,client,subject,issuer,audience,limits) VALUES(?,?,?,?,?,?)",
-        [t.id,t.client,t.subject,issuer,issuer+"/mcp",JSON.stringify({actions:t.actions,resources:t.resources})]);
+        [t.id,t.client,t.subject,issuer,a.audience(),JSON.stringify({actions:t.actions,resources:t.resources})]);
       const c:Caller={kind:"person",person:person.person,grant:t.id};
       if(!a.grant(c)||!available(a,c,t,t.resources[0]!).length) throw Error("Revoked");
       store.issue("access",token.accessToken,token.accessTokenExpiresAt!.getTime(),t);
@@ -162,19 +162,25 @@ async function exchange(a:Access,p:URLSearchParams) {
     scope:t.actions.join(" "),resources:t.resources,subject:t.subject,resource:body.resource,iss:issuer});
 }
 
-async function remote(a:Access,req:Request,meta:string) {
+export function delegated(a:Access,req:Request,meta:string) {
   const t=vault(a).find("access",/^Bearer ([\w.-]+)$/.exec(req.headers.get("authorization")??"")?.[1]??"")?.t;
   const who=t&&asPerson(a,t.subject);
   const c:Caller|null=who?.kind==="person"?{...who,grant:t!.id}:null;
   if(!c||!a.grant(c)) return new Response(null,{status:401,headers:{...headers,"www-authenticate":`Bearer resource_metadata="${meta}"`}});
+  a.db.run("UPDATE sm_grants SET used=? WHERE id=?",[Date.now(),c.grant!]);
+  return c;
+}
+
+async function remote(a:Access,req:Request,meta:string) {
+  const c=delegated(a,req,meta);
+  if(c instanceof Response) return c;
   if(req.method!=="POST") return new Response(null,{status:405});
   const body=await req.text();
   if(body.length>1048576||!a.grant(c)) return invalid();
   const core=a.core;
   const tools=Object.entries(core.table).filter(([,m])=>m.remote&&mayCall(c,m.who)&&a.visible(c,m))
     .map(([method,m])=>({name:toolName(method,m),method,inputSchema:inputSchema(m),description:m.about,changes:!!m.changes}));
-  a.db.run("UPDATE sm_grants SET used=? WHERE id=?",[Date.now(),t!.id]);
-  if(!tools.length) a.audit(c,"discovery",t!.resources[0]!,"missing role or membership");
+  if(!tools.length) a.audit(c,"discovery",a.grant(c)!.resources[0]!,"missing role or membership");
   const result=await reply(body,{name:core.def.name,version:core.def.version,tools,
     async call(name,input) {
       try { return {ok:true,result:await core.call(c,name,input)}; }
@@ -186,7 +192,7 @@ async function remote(a:Access,req:Request,meta:string) {
 export async function oauth(a:Access,req:Request,c:Caller|null) {
   const issuer=a.spec.origin!;
   const base=new URL(issuer),url=new URL(req.url);
-  const resource=issuer+"/mcp";
+  const resource=a.audience();
   const metadata=base.origin+"/.well-known/oauth-protected-resource"+new URL(resource).pathname;
   const scopes_supported=[...new Set(Object.values(a.core.table).flatMap(m=>m.remote?m.permissions!.map(b=>b.action):[]))];
   if(url.pathname===new URL(metadata).pathname) return json({resource,authorization_servers:[issuer],scopes_supported});
@@ -197,7 +203,7 @@ export async function oauth(a:Access,req:Request,c:Caller|null) {
   const path=base.origin+url.pathname;
   const authorizing=path===issuer+"/authorize";
   try {
-    if(path===resource) return await remote(a,req,metadata);
+    if(path===resource && a.spec.resourcePath!=="/rpc") return await remote(a,req,metadata);
     if(authorizing && !c) return authorizationError(a,req,c,"Sign in first","Sign in to this service in the same browser.");
     if(authorizing&&req.method==="GET"&&c) return consent(a,c,req,url.searchParams);
     if(![issuer+"/authorize",issuer+"/token",issuer+"/revoke"].includes(path)) return undefined;
