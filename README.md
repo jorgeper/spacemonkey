@@ -250,3 +250,9 @@ In an app's tests, `open(def, home)` is the app with no ports: `core.call(...)` 
 bun test
 bun run typecheck
 ```
+
+### A private HTTPS address alongside local RPC
+
+For a service with `permissions.origin` set to a loopback HTTP origin on 127.0.0.1 and `resourcePath: "/rpc"`, set `permissions.rpcProxyOrigin` to one exact HTTPS origin such as `https://notes.example.net`. Both origins use the same client registry and roles. Clients discover the issuer at the address they use. Each code, token and grant is valid only there.
+
+Use a host-preserving reverse proxy that overwrites forwarding headers. The app must provide a `gate` that validates the proxy, session and browser origin before routing, and an `identify` function that authenticates people. The proxy must supply the configured host in both Host and X-Forwarded-Host and `https` in X-Forwarded-Proto. An address alone never grants administrative rights.

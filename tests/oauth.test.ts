@@ -118,3 +118,52 @@ for (const resourcePath of ["/mcp","/rpc"] as const) test(resourcePath+" consent
     expect((await call("one")).status).toBe(401);
   }finally{app.stop();rmSync(home,{recursive:true,force:true});}
 });
+
+test("proxy and local RPC never exchange codes, credentials or issuer state", async () => {
+  const home = mkdtempSync(join(tmpdir(), "notes-proxy-"));
+  const origin = "http://127.0.0.1:39718", host = "notes.example.net", proxy = "https://" + host;
+  const app = await open({ ...notes, gate: () => undefined, permissions: {
+    ...notes.permissions!, origin, rpcProxyOrigin: proxy, resourcePath: "/rpc", person: (_, id) => ({ id, role: "member" }),
+  } }, home);
+  const change = (request: object) => app.core.callNow({kind:"owner"}, "admin.change", {request:JSON.stringify(request)});
+  const redirect = "https://client.example.net/";
+  const verifier = "a".repeat(45);
+  const call = (site: string, path: string, body?: BodyInit, extra = {}) => {
+    const headers = new Headers({host:new URL(site).host, ...extra});
+    if (site === proxy) {
+      headers.set("x-forwarded-host", host);
+      headers.set("x-forwarded-proto", "https");
+    }
+    return app.fetch(new Request(site.replace("https:", "http:") + path, {method:body?"POST":"GET", headers, body}));
+  };
+  try {
+    change({op:"assign",subject:"a",name:"Contributor",resources:["one"]});
+    change({op:"client",name:"demo",redirect,actions:["write"],resources:["one"]});
+    expect((await call("https://other.example.net","/admin")).status).toBe(403);
+    expect((await call(origin,"/admin",undefined,{"x-forwarded-host":host})).status).toBe(403);
+    await Promise.all([origin, proxy].map(async site => {
+      const other = site === proxy ? origin : proxy;
+      const data = await call(site, "/.well-known/oauth-authorization-server");
+      expect(await data.json()).toMatchObject({issuer:site});
+      const params = new URLSearchParams({client_id:"demo",redirect_uri:redirect,response_type:"code",scope:"write",resource:site+"/rpc",
+        code_challenge:createHash("sha256").update(verifier).digest("base64url"),code_challenge_method:"S256",state:"xyz"});
+      const page = await call(site, "/authorize?"+params);
+      const nonce = /name="nonce" value="([^"]+)"/.exec(await page.text())![1]!;
+      const approve = (at: string) => call(at, "/authorize", new URLSearchParams({nonce,action:JSON.stringify(["one","write"])}), {origin:at});
+      expect((await approve(other)).status).toBe(400);
+      const back = new URL((await approve(site)).headers.get("location")!);
+      expect(back.searchParams.get("iss")).toBe(site);
+      const exchange = (at: string) => call(at,"/token",new URLSearchParams({code:back.searchParams.get("code")!,grant_type:"authorization_code",
+        client_id:"demo",redirect_uri:redirect,code_verifier:verifier,resource:at+"/rpc"}));
+      expect((await exchange(other)).status).toBe(400);
+      const tokens = await (await exchange(site)).json() as {access_token:string;refresh_token:string};
+      const write = (at: string) => call(at, "/rpc", JSON.stringify({method:"write",params:{book:"one"}}), {authorization:"Bearer "+tokens.access_token});
+      expect((await write(other)).status).toBe(401);
+      expect(await (await write(site)).json()).toMatchObject({ok:true});
+      const renew = (at: string) => call(at,"/token",new URLSearchParams({client_id:"demo",grant_type:"refresh_token",
+        refresh_token:tokens.refresh_token,resource:at+"/rpc"}));
+      expect((await renew(other)).status).toBe(400);
+      expect((await renew(site)).status).toBe(200);
+    }));
+  } finally { app.stop(); rmSync(home,{recursive:true,force:true}); }
+});

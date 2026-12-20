@@ -310,6 +310,11 @@ export function pageRoute(
   return async (req, srv) => {
     const gated = await core.def.gate?.(req, { ip: srv?.requestIP?.(req)?.address ?? "unknown" });
     if (gated !== undefined) return gated;
+    const serve = () => respond(req, srv);
+    return core.access ? core.access.onPage(req, serve) : serve();
+  };
+
+  async function respond(req: Request, srv?: Srv & { upgrade?: Bun.Server<SocketData>["upgrade"] }) {
     const path = new URL(req.url).pathname;
     const reads = req.method === "GET" || req.method === "HEAD";
     const upgrade = req.headers.get("upgrade")?.toLowerCase() === "websocket";
@@ -317,7 +322,7 @@ export function pageRoute(
     const isEvents = path === "/events" && req.method === "GET" && upgrade;
     // A socket, the kit's or the app's, is opened by the page itself or by no browser at all.
     if ((!reads || upgrade) && !ownPage(req, opts.origins ?? [])) return refuse(403, SAID.forbidden);
-    const prefix=core.access?.spec.origin?new URL(core.access.spec.origin).pathname.replace(/\/$/,""):"";
+    const prefix=core.access?.origin?new URL(core.access.origin).pathname.replace(/\/$/,""):"";
     if(core.access && (path.startsWith("/.well-known/")||["/admin","/admin.css","/admin.js","/authorize","/token","/mcp","/revoke"].includes(path.slice(prefix.length)))) {
       const response=await adminPage(core.access,req,await callerOf(req));
       if(response) return response;
@@ -327,9 +332,9 @@ export function pageRoute(
       // A delegated credential is never a browser session, including when it expires.
       if (/^Bearer smat_/i.test(req.headers.get("authorization") ?? "")) {
         const access = core.access;
-        if (!access?.spec.origin || access.spec.resourcePath !== "/rpc" || path !== prefix + "/rpc")
+        if (!access?.origin || access.spec.resourcePath !== "/rpc" || path !== prefix + "/rpc")
           return refuse(401, SAID.forbidden);
-        const base = new URL(access.spec.origin);
+        const base = new URL(access.origin);
         if ((req.headers.get("x-forwarded-host") ?? new URL(req.url).host) !== base.host)
           return refuse(403, SAID.forbidden);
         const caller = delegated(access, req, base.origin + "/.well-known/oauth-protected-resource" + path);
@@ -368,7 +373,7 @@ export function pageRoute(
       if (own !== undefined) return UPGRADED.has(own) ? undefined : own;
     }
     return (reads ? page.get(path) : null) ?? refuse(404, SAID.nothing);
-  };
+  }
 }
 
 /** The answers `ctx.socket` gave for a request that became a WebSocket: the page port answers nothing more to it. */

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Database } from "bun:sqlite";
 import type { Core } from "./core.ts";
 import { actor, engine } from "./cedar.ts";
@@ -16,6 +17,8 @@ export type Permissions = {
   admin: string;
   provider: string;
   origin?: string;
+  /** Optional second HTTPS issuer behind an app-validated, host-preserving proxy. */
+  rpcProxyOrigin?: string;
   /** The single audience for delegated calls. Defaults to remote MCP. */
   resourcePath?: "/mcp" | typeof RPC_RESOURCE;
   accessSeconds?: number;
@@ -69,6 +72,13 @@ export class Access {
       if(url.origin+url.pathname.replace(/\/$/,"")!==spec.origin ||
         !(url.protocol==="https:"||url.protocol==="http:"&&url.hostname==="127.0.0.1")) throw Error("Invalid issuer");
     }
+    if (spec.rpcProxyOrigin !== undefined) {
+      const proxy = new URL(spec.rpcProxyOrigin);
+      const local = spec.origin && new URL(spec.origin);
+      if (!local || spec.resourcePath !== RPC_RESOURCE || local.hostname !== "127.0.0.1" ||
+          local.protocol !== "http:" || local.origin !== spec.origin || proxy.protocol !== "https:" ||
+          proxy.origin !== spec.rpcProxyOrigin || !core.def.gate) throw Error("Invalid RPC proxy configuration");
+    }
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS sm_credentials(hash TEXT PRIMARY KEY, kind TEXT, expires INTEGER, grant_id TEXT, payload TEXT);
       CREATE TABLE IF NOT EXISTS sm_roles(name TEXT PRIMARY KEY, actions TEXT NOT NULL, version INTEGER NOT NULL, builtin INTEGER NOT NULL);
@@ -108,13 +118,31 @@ export class Access {
   audit(c:Caller,op:string,target:string,reason:string) {
     this.db.run("INSERT INTO sm_audit VALUES (?,?,?,?,?,?)",[Date.now(),actor(c),c.kind==="person"?c.grant??null:null,op,target,reason]);
   }
-  audience() { return this.spec.origin! + (this.spec.resourcePath ?? "/mcp"); }
+  // All checks, including those made later by the core, must see the same
+  // issuer. Never change the shared spec while another request is in flight.
+  private readonly issuer = new AsyncLocalStorage<string>();
+  get origin() { return this.issuer.getStore() ?? this.spec.origin; }
+  async onPage(req: Request, serve: () => Promise<Response | undefined>) {
+    const proxy = this.spec.rpcProxyOrigin;
+    if (!proxy) return serve();
+    const url = new URL(req.url), headers = req.headers;
+    const forwarded = headers.get("x-forwarded-host");
+    const sameHost = !headers.has("host") || headers.get("host") === url.host;
+    if (sameHost && !headers.has("forwarded") && !headers.has("tailscale-funnel-request")) {
+      if (forwarded === null && !headers.has("x-forwarded-proto") && url.origin === this.spec.origin)
+        return this.issuer.run(this.spec.origin!, serve);
+      if (forwarded === url.host && headers.get("x-forwarded-proto") === "https" && "https://" + url.host === proxy)
+        return this.issuer.run(proxy, serve);
+    }
+    return new Response(null, { status: 403 });
+  }
+  audience() { return this.origin! + (this.spec.resourcePath ?? "/mcp"); }
   grant(c:Caller):Grant|null {
     if (c.kind!=="person"||!c.grant) return null;
     const row=this.db.query<Grant & {limits:string; ceiling:string},[string,string]>(
       "SELECT g.*, c.limits AS ceiling FROM sm_grants g JOIN sm_clients c ON c.id=g.client WHERE g.id=? AND g.subject=? AND g.revoked=0"
     ).get(c.grant,c.person.id);
-    if (!row || row.issuer!==this.spec.origin || row.audience!==this.audience()) return null;
+    if (!row || row.issuer!==this.origin || row.audience!==this.audience()) return null;
     const limit:Limit=JSON.parse(row.limits), ceiling:Limit=JSON.parse(row.ceiling);
     return {...row, actions:limit.actions.filter(x=>ceiling.actions.includes(x)),resources:limit.resources.filter(x=>ceiling.resources.includes(x))};
   }

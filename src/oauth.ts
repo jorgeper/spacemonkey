@@ -26,7 +26,7 @@ function vault(a:Access) {
       const row=db.query<Entry,[string,string,number]>("SELECT * FROM sm_credentials WHERE hash=? AND kind=? AND expires>?").get(hash(value),kind,Date.now());
       if(!row) return null;
       const t:Ticket=JSON.parse(row.payload);
-      return t.issuer===a.spec.origin && (t.audience??t.issuer+"/mcp")===a.audience()?{t,expires:new Date(row.expires)}:null;
+      return t.issuer===a.origin && (t.audience??t.issuer+"/mcp")===a.audience()?{t,expires:new Date(row.expires)}:null;
     },
     consume(value:string) {return db.run("DELETE FROM sm_credentials WHERE hash=?",[hash(value)]).changes===1;}
   };
@@ -74,7 +74,7 @@ function consent(a:Access,c:Caller,req:Request,params:URLSearchParams) {
   if(actions.some(x=>!limit.actions.includes(x))) return authorizationError(a,req,c,"The app requested permissions outside its registration",
     a.admin(c)?"Review the permissions in Connected apps. Check that the app requests only what you intend to share."
       :"Ask your administrator to check which permissions this app can request.",true);
-  const t:Ticket={...limit,audience:a.audience(),id:crypto.randomUUID(),actions,subject:c.person.id,issuer:a.spec.origin!,client:app.id,
+  const t:Ticket={...limit,audience:a.audience(),id:crypto.randomUUID(),actions,subject:c.person.id,issuer:a.origin!,client:app.id,
     redirect:app.redirect,challenge:p.code_challenge!,state:p.state};
   const nonce=random();
   vault(a).issue("consent",nonce,Date.now()+300000,t);
@@ -122,7 +122,7 @@ function approve(a:Access,c:Caller,req:Request,p:URLSearchParams) {
 }
 
 async function exchange(a:Access,p:URLSearchParams) {
-  const body=Object.fromEntries(p),issuer=a.spec.origin!;
+  const body=Object.fromEntries(p),issuer=a.origin!;
   const store=vault(a);
   const kind=body.grant_type==="authorization_code"?"code":"refresh";
   const key=(kind==="code"?body.code:body.refresh_token)??"";
@@ -190,7 +190,7 @@ async function remote(a:Access,req:Request,meta:string) {
 }
 
 export async function oauth(a:Access,req:Request,c:Caller|null) {
-  const issuer=a.spec.origin!;
+  const issuer=a.origin!;
   const base=new URL(issuer),url=new URL(req.url);
   const resource=a.audience();
   const metadata=base.origin+"/.well-known/oauth-protected-resource"+new URL(resource).pathname;
