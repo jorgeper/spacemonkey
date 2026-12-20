@@ -1,8 +1,8 @@
 import { randomBytes, createHash } from "node:crypto";
 import OAuth from "@node-oauth/oauth2-server";
 import type { Access, Limit } from "./access.ts";
-import { mayCall, inputSchema, toolName, type Caller } from "./methods.ts";
-import { reply } from "./mcp.ts";
+import { mayCall, type Caller } from "./methods.ts";
+import { reply, toolOf } from "./mcp.ts";
 
 const random=()=>randomBytes(32).toString("base64url");
 const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
@@ -178,8 +178,7 @@ async function remote(a:Access,req:Request,meta:string) {
   const body=await req.text();
   if(body.length>1048576||!a.grant(c)) return invalid();
   const core=a.core;
-  const tools=Object.entries(core.table).filter(([,m])=>m.remote&&mayCall(c,m.who)&&a.visible(c,m))
-    .map(([method,m])=>({name:toolName(method,m),method,inputSchema:inputSchema(m),description:m.about,changes:!!m.changes}));
+  const tools=Object.entries(core.table).filter(([,m])=>m.remote&&mayCall(c,m.who)&&a.visible(c,m)).map(toolOf);
   if(!tools.length) a.audit(c,"discovery",a.grant(c)!.resources[0]!,"missing role or membership");
   const result=await reply(body,{name:core.def.name,version:core.def.version,tools,
     async call(name,input) {

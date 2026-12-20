@@ -66,7 +66,14 @@ test("browser authorization failures explain the next step without echoing reque
 for (const resourcePath of ["/mcp","/rpc"] as const) test(resourcePath+" consent, code exchange, refresh rotation and live revocation",async()=>{
   const home=mkdtempSync(join(tmpdir(),"notes-auth-"));
   const origin="https://notes.example.net/notes";
-  const app=await open({...notes,permissions:{...notes.permissions!,origin,resourcePath,person:(_,id)=>({id,role:"member"})}},home);
+  const methods={
+    ...notes.methods,
+    write:{...notes.methods.write!,who:["member"],ui:{resourceUri:"ui://notes/write",html:()=>"<p>Saved</p>"}},
+    plain:{...notes.methods.write!,tool:"text_save"},
+    list:{...notes.methods.list!,remote:true,ui:{resourceUri:"ui://notes/list",html:()=>"<p>Books</p>"}},
+    move:{...notes.methods.move!,ui:{resourceUri:"ui://notes/move",html:()=>"<p>Move</p>"}},
+  };
+  const app=await open({...notes,methods,permissions:{...notes.permissions!,origin,resourcePath,person:(_,id)=>({id,role:"member"})}},home);
   try {
     const admin:Caller={kind:"person",person:{id:"root",role:"member"}};
     const change=(data:object)=>app.core.callNow(admin,"admin.change",{request:JSON.stringify(data)});
@@ -99,15 +106,36 @@ for (const resourcePath of ["/mcp","/rpc"] as const) test(resourcePath+" consent
     expect(tokens.refresh_token.startsWith("smrt_")).toBe(true);
     const rpc=(book:string,method="write")=>app.fetch(new Request(origin+"/rpc",{method:"POST",
       headers:{authorization:"Bearer "+tokens.access_token},body:JSON.stringify({method,params:{book}})}));
-    const call=(book:string)=>resourcePath==="/rpc"?rpc(book):app.fetch(new Request(origin+resourcePath,{method:"POST",headers:{authorization:"Bearer "+tokens.access_token},
-      body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"write",arguments:{book}}})}));
+    const mcp=(method:string,params={})=>app.fetch(new Request(origin+"/mcp",{method:"POST",headers:{authorization:"Bearer "+tokens.access_token},
+      body:JSON.stringify({jsonrpc:"2.0",id:method.startsWith("notifications/")?undefined:1,method,params})}));
+    const call=(book:string)=>resourcePath==="/rpc"?rpc(book):mcp("tools/call",{name:"write",arguments:{book}});
     if(resourcePath==="/rpc") {
       expect(await (await call("one")).json()).toMatchObject({ok:true});
       expect(await (await call("two")).json()).toMatchObject({ok:false});
       expect(await (await rpc("one","admin.show")).json()).toMatchObject({ok:false});
     } else {
       expect((await rpc("one")).status).toBe(401);
-      expect(await (await call("one")).json()).toMatchObject({result:{isError:false}});
+      const uri="ui://notes/write";
+      const extensions={"io.modelcontextprotocol/ui":{mimeTypes:["text/html;profile=mcp-app"]}};
+      const init=await mcp("initialize",{protocolVersion:"2025-06-18",capabilities:{extensions}});
+      expect(init.headers.has("mcp-session-id")).toBe(false);
+      expect(await init.json()).toMatchObject({result:{capabilities:{tools:{},resources:{},extensions}}});
+      expect((await mcp("notifications/initialized")).status).toBe(202);
+      const {result:{tools}}=await (await mcp("tools/list")).json() as {result:{tools:{name:string;_meta?:unknown}[]}};
+      expect(tools).toMatchObject([{name:"write",_meta:{ui:{resourceUri:uri}}},{name:"text_save"}]);
+      expect(tools[1]!._meta).toBeUndefined();
+      expect(await (await mcp("tools/call",{name:"text_save",arguments:{book:"one"}})).json()).toEqual({
+        jsonrpc:"2.0",id:1,result:{content:[{type:"text",text:"ok"}],isError:false},
+      });
+      expect(await (await mcp("resources/list")).json()).toMatchObject({result:{resources:[{uri}]}});
+      const noToken=await app.fetch(new Request(origin+"/mcp",{method:"POST",body:JSON.stringify({
+        jsonrpc:"2.0",id:2,method:"resources/read",params:{uri},
+      })}));
+      expect(noToken.status).toBe(401);
+      expect(await (await mcp("resources/read",{uri})).json()).toMatchObject({result:{contents:[{uri,text:"<p>Saved</p>"}]}});
+      for(const hidden of ["ui://notes/list","ui://notes/move"])
+        expect(await (await mcp("resources/read",{uri:hidden})).json()).toMatchObject({error:{code:-32002}});
+      expect(await (await call("one")).json()).toMatchObject({result:{isError:false,structuredContent:{value:"ok"},content:[{type:"text",text:"ok"}]}});
       expect(await (await call("two")).json()).toMatchObject({result:{isError:true}});
     }
     const refresh={grant_type:"refresh_token",client_id:"demo",resource:origin+resourcePath,refresh_token:tokens.refresh_token};
@@ -116,6 +144,7 @@ for (const resourcePath of ["/mcp","/rpc"] as const) test(resourcePath+" consent
     const grant=app.core.db.query<{id:string},[]>("SELECT id FROM sm_grants").get()!;
     change({op:"revoke",name:grant.id});
     expect((await call("one")).status).toBe(401);
+    if(resourcePath==="/mcp") expect((await mcp("resources/read",{uri:"ui://notes/write"})).status).toBe(401);
   }finally{app.stop();rmSync(home,{recursive:true,force:true});}
 });
 

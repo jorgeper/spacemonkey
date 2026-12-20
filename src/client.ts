@@ -39,19 +39,14 @@ export function where(app: App, target: Target = {}): { port: number; token: str
   return { port: target.port ?? ports(app.name, loadConfig(home).values, app).core, token };
 }
 
-/**
- * Calls `method` on the app's core over `POST /rpc` on this machine. A refusal from the core is a `CliError`
- * with its sentence and code; a core that is not there is "not_running". The token is never put in an error.
- */
-export async function call<T>(app: App, method: string, params: object = {}, target: Target = {}): Promise<T> {
-  if (target.page !== undefined) return pageCall<T>(app, target.page, method, params);
+async function postCore(app: App, path: "/rpc" | "/mcp", body: string, target: Target): Promise<unknown> {
   const { port, token } = where(app, target);
   let res: Response;
   try {
-    res = await fetch(`http://127.0.0.1:${port}/rpc`, {
+    res = await fetch(`http://127.0.0.1:${port}${path}`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ method, params }),
+      body,
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
   } catch (e) {
@@ -59,12 +54,25 @@ export async function call<T>(app: App, method: string, params: object = {}, tar
     throw new CliError(`${app.name} is not running. Start it with \`${app.name} serve\`.`, "not_running");
   }
   if (res.status === 401) throw new CliError(`Whatever answers on port ${port} did not accept the token. Is it another app's core?`, "token");
-  let reply: Reply;
+  if (path === "/mcp" && res.status === 202) return null;
   try {
-    reply = (await res.json()) as Reply;
+    return await res.json();
   } catch {
     throw new CliError(`Whatever answers on port ${port} is not ${app.name}'s core (HTTP ${res.status}).`, "not_core");
   }
+}
+
+/** Forward a stdio message to the core so that discovery and resource reads check the token too. */
+export const mcpMessage = (app: App, body: string, target: Target) =>
+  postCore(app, "/mcp", body, target) as Promise<object | null>;
+
+/**
+ * Calls `method` on the app's core over `POST /rpc` on this machine. A refusal from the core is a `CliError`
+ * with its sentence and code; a core that is not there is "not_running". The token is never put in an error.
+ */
+export async function call<T>(app: App, method: string, params: object = {}, target: Target = {}): Promise<T> {
+  if (target.page !== undefined) return pageCall<T>(app, target.page, method, params);
+  const reply = await postCore(app, "/rpc", JSON.stringify({ method, params }), target) as Reply;
   if (!reply.ok) throw new CliError(reply.error.message, reply.error.code);
   return reply.result as T;
 }

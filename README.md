@@ -218,7 +218,69 @@ photos token create helper     # printed once
 - **Over stdio**, for an agent on the same machine: run `photos mcp` with the token in `PHOTOS_MCP_TOKEN`.
 - **Over HTTP**: `POST http://127.0.0.1:4900/mcp` with `Authorization: Bearer <token>`.
 
-The tools are the methods with `"agent"` in `who`, and no others, whoever holds the token.
+Local tools are methods open to `"agent"` (including `"*"`), subject to the caller's permissions.
+On the OAuth `/mcp` endpoint, only `remote: true` methods available to the signed-in member and the
+current grant are offered.
+
+### An interactive answer with MCP Apps
+
+Give just the methods that have a view a `ui`. For example, Photos can show an album count in chat
+without serving its whole page or giving the view the caller's token:
+
+```ts
+let page: Promise<string> | undefined;
+const count = method({
+  about: "How many albums there are.",
+  who: ["agent"],
+  ui: {
+    resourceUri: "ui://photos/count-v1",
+    html: () => page ??= Bun.file(new URL("./dist/count.html", import.meta.url)).text(),
+    visibility: ["model", "app"],
+  },
+  run: ({ db }) => db.query("SELECT count(*) AS albums FROM album").get(),
+});
+// In the app's methods: { "album.count": count }
+```
+
+Bundle one HTML document with its styles and scripts in the app. For instance, put a `<button id="count">`
+in the document and bundle this script with the [MCP Apps SDK](https://apps.extensions.modelcontextprotocol.io):
+
+```ts
+import { App } from "@modelcontextprotocol/ext-apps";
+
+const app = new App({ name: "Albums", version: "1.0.0" }, {});
+const button = document.querySelector<HTMLButtonElement>("#count")!;
+function show(count: unknown) {
+  button.textContent = typeof count === "number" ? `${count} albums · Refresh` : "Try again";
+}
+app.ontoolresult = (result) => show(result.structuredContent?.albums);
+await app.connect();
+button.onclick = async () => {
+  try {
+    const result = await app.callServerTool({ name: "album_count", arguments: {} });
+    show(result.structuredContent?.albums);
+  } catch {
+    show(undefined);
+  }
+};
+```
+
+`html()` takes no arguments and returns a string or a promise of one. Hosts can fetch and cache it
+before a call. Keep credentials and user data out of it. Reuse the same loader for a shared URI and
+change the URI when a cached view would no longer fit the result. `visibility` defaults to both:
+the host offers `"model"` tools to the model and `"app"` tools to views on this connection.
+This is not authorization: use `who` and permissions as usual. A host may decline a refresh.
+
+On `initialize`, offer `text/html;profile=mcp-app` in
+`capabilities.extensions["io.modelcontextprotocol/ui"].mimeTypes`. With a visible view the server
+answers with that extension and `resources`. `tools/list` links the view in `_meta.ui.resourceUri`;
+`resources/list` and `resources/read` use only this caller's tools. HTTP requests stand alone:
+send the bearer token on every request; there is no session ID or saved host capability. With views, the stdio command also
+asks the running core for discovery and reads, so permission changes take effect on the next request.
+
+The host sends the sandboxed view the tool result. For a successful tool with a view, `structuredContent`
+is the method's object, or `{ value: result }` for arrays, scalars and null. The usual text or formatted
+JSON still works in hosts without views. Errors and tools without `ui` keep their text-only answers.
 
 ## Where things are kept
 

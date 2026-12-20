@@ -1,4 +1,4 @@
-import { call, CliError, events, mcpTokenName, type Target, usageError, where } from "./client.ts";
+import { call, CliError, events, mcpMessage, mcpTokenName, type Target, usageError, where } from "./client.ts";
 import { type AppDef, checkDef, describe } from "./core.ts";
 import { ensureHome, ensureToken, homeDir, paths } from "./home.ts";
 import { inert, safeJson } from "./inert.ts";
@@ -192,11 +192,17 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
       if (!token) throw new CliError(`Give the access token in ${mcpTokenName(def.name)}. Make one with \`${def.name} token create <name>\`.`, "token");
       const at = { ...target, home, token };
       where(def, at);
-      await serveStdio(process.stdin, (message) => process.stdout.write(`${JSON.stringify(message)}\n`), {
+      const tools = toolsOf(table);
+      const write = (message: object) => process.stdout.write(`${JSON.stringify(message)}\n`);
+      if (tools.some((t) => t.ui)) {
+        await serveStdio(process.stdin, write, { forward: (line) => mcpMessage(def, line, at) });
+        return 0;
+      }
+      await serveStdio(process.stdin, write, {
         name: def.name,
         version: def.version,
         instructions: def.instructions ?? def.about,
-        tools: toolsOf(table),
+        tools,
         call: (method, params) =>
           call(def, method, params, at).then(
             (result) => ({ ok: true as const, result }),

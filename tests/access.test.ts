@@ -2,10 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { z } from "zod";
 import { type AppDef, type Caller, ensureHome, ensureToken, method, run, start } from "../src/index.ts";
 import { mcpServer } from "../src/fronts.ts";
-import { answer } from "../src/mcp.ts";
+import { mcpMessage } from "../src/client.ts";
+import { answer, serveStdio } from "../src/mcp.ts";
 
 const books=["one","two","three"];
 const who=["member","agent"];
@@ -29,6 +31,41 @@ export const notes:AppDef={
     nested:method({who,about:"Nested",input,run:({call},i)=>call("write",i)})
   }
 };
+
+test("stdio discovery and reads follow the agent's current roles on the running core", async () => {
+  const home = mkdtempSync(join(tmpdir(), "notes-views-"));
+  ensureHome(home);
+  ensureToken(home, "notes");
+  const uri = "ui://notes/write";
+  const methods = { ...notes.methods, write: { ...notes.methods.write!, ui: { resourceUri: uri, html: () => "<p>Saved</p>" } } };
+  const app = await start({ ...notes, methods }, home);
+  try {
+    const { token } = app.core.callNow({ kind: "owner" }, "token.create", { name: "a" }) as { token: string };
+    const lines = [
+      { id: 1, method: "resources/list" },
+      { id: 2, method: "resources/read", params: { uri } },
+      { id: 3, method: "tools/call", params: { name: "write", arguments: { book: "one" } } },
+    ].map((m) => JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
+    async function read() {
+      const messages: object[] = [];
+      await serveStdio(Readable.from(lines), (m) => messages.push(m), {
+        forward: (body) => mcpMessage(notes, body, { home, port: app.port, token }),
+      });
+      return messages;
+    }
+    app.core.db.run("INSERT INTO sm_assign VALUES ('agent:a','Contributor','one')");
+    expect(await read()).toMatchObject([
+      { result: { resources: [{ uri }] } },
+      { result: { contents: [{ uri, text: "<p>Saved</p>" }] } },
+      { result: { structuredContent: { value: "ok" } } },
+    ]);
+    app.core.db.run("DELETE FROM sm_assign WHERE subject='agent:a'");
+    expect(await read()).toMatchObject([
+      { result: { resources: [] } }, { error: { code: -32002 } }, { error: { code: -32602 } },
+    ]);
+  } finally { app.stop(); rmSync(home, { recursive: true, force: true }); }
+});
+
 test("Notes checks every transport and target, including nested calls and live subscriptions",async()=>{
   const home=mkdtempSync(join(tmpdir(),"notes-"));
   ensureHome(home);ensureToken(home,"notes");

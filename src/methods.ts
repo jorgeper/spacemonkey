@@ -59,6 +59,12 @@ export type Ctx = {
   home: string;
 };
 
+type View = {
+  resourceUri: string;
+  html: () => string | Promise<string>;
+  visibility?: ("model" | "app")[];
+};
+
 /**
  * One thing the app can do. Declared once, it is a call on `/rpc`, a command on the command line and, when
  * agents may call it, an MCP tool.
@@ -73,6 +79,8 @@ export type Method<S extends z.ZodObject = z.ZodObject, O extends z.ZodType = z.
   who?: readonly string[];
   /** The MCP tool's name, when agents may call it and it is not the method's with `_` for `.`. */
   tool?: string;
+  /** An MCP Apps view. Hosts can fetch the same HTML before any call; the data comes in the tool result. */
+  ui?: View;
   remote?: boolean;
   /** Each binding must resolve at least one trusted target, and every target must pass. */
   permissions?: { action:string; targets(ctx:Ctx,input:z.infer<S>):string[] }[];
@@ -135,11 +143,22 @@ export function checked(name: string, m: Method, result: unknown): unknown {
   throw new Error(`${name} gave an answer its output does not describe${at}: ${issue?.code ?? "invalid"}`);
 }
 
-/** Throws when a table cannot be served: a name that is not lower-case words joined by dots. */
+/** Throws when a table cannot be served: invalid names or ambiguous tools or views. */
 export function checkTable(table: Table): void {
   const tools = new Set<string>();
+  const views = new Map<string, View["html"]>();
   for (const [name, m] of Object.entries(table)) {
     if (!NAME.test(name)) throw new Error(`The method name "${name}" must be lower-case words joined by dots, like "album.create".`);
+    if (m.ui !== undefined) {
+      const { resourceUri, html, visibility } = m.ui;
+      const uri = URL.parse(resourceUri);
+      if (!/^ui:\/\/\S+$/.test(resourceUri) || !uri?.host || uri.username || uri.password || typeof html !== "function")
+        throw new Error(`The view for "${name}" needs a ui:// resource URI and an HTML function.`);
+      if (visibility !== undefined && (!Array.isArray(visibility) || visibility.some((v) => v !== "model" && v !== "app")))
+        throw new Error(`The view for "${name}" has invalid visibility.`);
+      if (views.has(resourceUri) && views.get(resourceUri) !== html) throw new Error(`Two views use the same resource URI at "${name}".`);
+      views.set(resourceUri, html);
+    }
     if (!m.who?.includes("agent") && !m.who?.includes("*")) continue;
     const tool = toolName(name, m);
     if (!TOOL.test(tool)) throw new Error(`The tool name "${tool}" must be letters, digits, _ and -, up to 64.`);
