@@ -4,9 +4,16 @@ import { z } from "zod";
 import { repository } from "../../package.json";
 import { RpcError } from "../../src/index.ts";
 
+export const AppName = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+export const Version = z.string().regex(/^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/);
+
+export function localFolder(folder: string): boolean {
+  return isAbsolute(folder) && (process.platform !== "win32" || /^[a-z]:[\\/]/i.test(folder));
+}
+
 const Manifest = z.object({
-  name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
-  version: z.string().regex(/^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/),
+  name: AppName,
+  version: Version,
   dependencies: z.object({ spacemonkey: z.string().trim().min(1) }),
   patchedDependencies: z.record(z.string(), z.string()).optional(),
 });
@@ -19,7 +26,7 @@ export const SourceReport = z.object({
 });
 
 export async function inspectSource(folder: string): Promise<z.infer<typeof SourceReport>> {
-  if (!isAbsolute(folder) || (process.platform === "win32" && !/^[a-z]:[\\/]/i.test(folder))) {
+  if (!localFolder(folder)) {
     throw new RpcError("invalid", "Give the full path to the checkout on this computer.");
   }
   const file = join(folder, "package.json");

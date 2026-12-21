@@ -4,6 +4,7 @@
 
 ### Added
 
+- Space Monkey Base can show this computer's recorded installations and flag missing information, conflicting assignments and differences between installed and last running builds.
 - Space Monkey Base can inspect an app checkout for its declared version, framework tag and patches without running the app.
 
 - Windows apps can keep browser sign-ins across restarts with `BrowserSessions`. Add `browserCommands` to let the owner list and sign out individual browsers.
