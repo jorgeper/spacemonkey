@@ -167,6 +167,18 @@ port and write them itself.
 
 ## The page
 
+For a personal installation, `new BrowserSessions(home, name, pagePort)` keeps browser
+sign-ins under the app's private home, outside the data restored on rollback. After
+validating a one-time link, send `sessions.issue(req, origin, owner, admin)` as
+`Set-Cookie`. In the gate, check the origin and trusted proxy first, then call
+`sessions.read(req, origin, owner)`. Use the verified proxy login for `owner` and
+an empty string only for loopback. A missing or expired sign-in returns `null`.
+
+The page renews the cookie on successful private responses. Sign-ins expire after
+90 days of inactivity. Add `...browserCommands(home, name, pagePort)` to `commands`
+for `web sessions` and `web revoke <id>` or `web revoke --all`. Close the store with
+`sessions.close()` when the service stops.
+
 `web` is a folder with an `index.html`. Its scripts and stylesheets are bundled once at start, TypeScript and
 packages included. The page talks to the core with the kit's client:
 

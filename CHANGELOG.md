@@ -4,6 +4,8 @@
 
 ### Added
 
+- Windows apps can keep browser sign-ins across restarts with `BrowserSessions`. Add `browserCommands` to let the owner list and sign out individual browsers.
+
 - In Connected apps, edit a registered callback, permissions or resources. Changing a registration ends that app's existing connections and pending approvals so people can consent again.
 - Give selected methods an MCP Apps view with `ui`. Hosts can show an interactive answer over stdio,
   local HTTP or OAuth, and clients without views still get text.

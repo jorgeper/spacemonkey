@@ -31,6 +31,7 @@ export const SOCKET_IDLE_SECONDS = 120;
 /** What the page port keeps with a socket of the app's own. */
 export type RouteSocketData = {
   kind: "route";
+  active?: () => boolean;
   caller: Caller;
   path: string;
   handlers: SocketHandlers;
@@ -88,6 +89,7 @@ export const routeSocket = {
     data.socket = {
       caller: data.caller,
       send(message) {
+        if (data.active && !data.active()) return false;
         rested(ws);
         return ws.send(message) !== 0;
       },

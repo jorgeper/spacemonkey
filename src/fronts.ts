@@ -1,5 +1,6 @@
 import { delegated } from "./oauth.ts";
 import { adminPage } from "./admin-page.ts";
+import { browserRequests } from "./browser-sessions.ts";
 // The core's two HTTP fronts, both on 127.0.0.1. The core port is for programs on this machine that hold a
 // token: the owner's command line, and agents. The page port is for people, through whatever is published
 // in front of it; it never takes a token for the owner, so nothing the owner alone may do can be done from it.
@@ -79,9 +80,11 @@ async function rpcReply(core: Core, caller: Caller, body: string | null): Promis
   }
 }
 
-type EventsData = { kind: "events"; caller: Caller; unsubscribe: (() => void) | null };
+type EventsData = { kind: "events"; caller: Caller; unsubscribe: (() => void) | null; active?: () => boolean };
 /** A socket on either port: the core's events, or one of the app's own routes. */
-type SocketData = EventsData | RouteSocketData;
+type SocketData = (EventsData | RouteSocketData) & {
+  check?: ReturnType<typeof setInterval>;
+};
 
 /** Subscribes an open events socket to the core's events, one JSON text frame each. */
 function listen(core: Core, ws: Bun.ServerWebSocket<EventsData>): void {
@@ -89,6 +92,7 @@ function listen(core: Core, ws: Bun.ServerWebSocket<EventsData>): void {
     ws.data.unsubscribe = core.subscribe(
       ws.data.caller,
       (event) => {
+        if (ws.data.active && !ws.data.active()) return ws.close(1008, "signed out");
         // 0: the connection is gone. Throwing drops this subscription only.
         if (ws.send(JSON.stringify(event)) === 0) throw new Error("send failed");
       },
@@ -107,14 +111,24 @@ const isEvents = (ws: Bun.ServerWebSocket<SocketData>): ws is Bun.ServerWebSocke
 const websocket = (core: Core, maxPayloadLength?: number): Bun.WebSocketHandler<SocketData> => ({
   maxPayloadLength,
   open(ws) {
+    const active = ws.data.active;
+    if (active) {
+      if (!active()) return ws.close(1008, "signed out");
+      ws.data.check = setInterval(() => {
+        if (!active()) ws.close(1008, "signed out");
+      }, 5000);
+      ws.data.check.unref();
+    }
     if (isEvents(ws)) listen(core, ws);
     else routeSocket.open(core, ws as Bun.ServerWebSocket<RouteSocketData>);
   },
   message(ws, message) {
+    if (ws.data.active && !ws.data.active()) return ws.close(1008, "signed out");
     // An events client only listens.
     if (!isEvents(ws)) routeSocket.message(core, ws as Bun.ServerWebSocket<RouteSocketData>, message);
   },
   close(ws, code, reason) {
+    clearInterval(ws.data.check);
     if (!isEvents(ws)) return routeSocket.close(core, ws as Bun.ServerWebSocket<RouteSocketData>, code, reason);
     ws.data.unsubscribe?.();
     ws.data.unsubscribe = null;
@@ -132,7 +146,7 @@ const BEAT_MS = 20_000;
  * `caller`'s events as server-sent events: `event: <type>` when the event has one made of plain letters, and
  * `data: <the event as JSON>`. It ends when the reader goes away or the core stops.
  */
-function eventStream(core: Core, caller: Caller): Response {
+function eventStream(core: Core, caller: Caller, active?: () => boolean): Response {
   const encoder = new TextEncoder();
   let end = () => {};
   const stream = new ReadableStream<Uint8Array>({
@@ -157,6 +171,7 @@ function eventStream(core: Core, caller: Caller): Response {
         unsubscribe = core.subscribe(
           caller,
           (event) => {
+            if (active && !active()) return end();
             const type = (event as { type?: unknown }).type;
             const named = typeof type === "string" && /^[A-Za-z0-9_.-]+$/.test(type) ? `event: ${type}\n` : "";
             c.enqueue(encoder.encode(`${named}data: ${JSON.stringify(event)}\n\n`));
@@ -169,6 +184,7 @@ function eventStream(core: Core, caller: Caller): Response {
       }
       beat = setInterval(() => {
         try {
+          if (active && !active()) return end();
           c.enqueue(encoder.encode(": beat\n\n"));
         } catch {
           end();
@@ -311,7 +327,17 @@ export function pageRoute(
     const gated = await core.def.gate?.(req, { ip: srv?.requestIP?.(req)?.address ?? "unknown" });
     if (gated !== undefined) return gated;
     const serve = () => respond(req, srv);
-    return core.access ? core.access.onPage(req, serve) : serve();
+    const response = await (core.access ? core.access.onPage(req, serve) : serve());
+    const session = browserRequests.get(req);
+    if (session && response?.ok && !response.headers.has("set-cookie") &&
+        !/\bpublic\b/i.test(response.headers.get("cache-control") ?? "")) {
+      // A route may reuse its Response. Keep this browser's cookie on this reply only.
+      const headers = new Headers(response.headers);
+      headers.set("set-cookie", session.cookie);
+      headers.set("cache-control", "private, no-store");
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    }
+    return response;
   };
 
   async function respond(req: Request, srv?: Srv & { upgrade?: Bun.Server<SocketData>["upgrade"] }) {
@@ -348,7 +374,7 @@ export function pageRoute(
     if (isEvents) {
       const caller = await callerOf(req);
       if (caller === null) return refuse(401, SAID.forbidden);
-      return srv?.upgrade?.(req, { data: { kind: "events", caller, unsubscribe: null }, headers: { ...UPGRADE_HEADERS, ...core.def.headers } })
+      return srv?.upgrade?.(req, { data: { kind: "events", caller, unsubscribe: null, active: browserRequests.get(req)?.active }, headers: { ...UPGRADE_HEADERS, ...core.def.headers } })
         ? undefined
         : refuse(400, SAID.notUpgraded);
     }
@@ -358,12 +384,12 @@ export function pageRoute(
         if (caller === null) return refuse(401, SAID.forbidden);
         // A stream is quiet for as long as nothing happens: it is not to be ended for that.
         srv?.timeout(req, 0);
-        return eventStream(core, caller);
+        return eventStream(core, caller, browserRequests.get(req)?.active);
       };
       const socket = (asked: Request, handlers: SocketHandlers): Response => {
         if (caller === null) return refuse(401, SAID.forbidden);
         if (asked.headers.get("upgrade")?.toLowerCase() !== "websocket") return refuse(400, SAID.notUpgraded);
-        const data: RouteSocketData = { kind: "route", caller, path, handlers, socket: null, opened: 0, idle: undefined, release: () => {} };
+        const data: RouteSocketData = { kind: "route", caller, path, handlers, active: browserRequests.get(req)?.active, socket: null, opened: 0, idle: undefined, release: () => {} };
         if (!srv?.upgrade?.(asked, { data, headers: { ...UPGRADE_HEADERS, ...core.def.headers } })) return refuse(400, SAID.notUpgraded);
         const upgraded = new Response(null, { status: 204 });
         UPGRADED.add(upgraded);
