@@ -5,7 +5,7 @@
 ### Added
 
 - Try Space Monkey Base on Windows with a disposable app. Change Base's appearance, copy the app address and manage versioned temporary backups from the browser.
-- Space Monkey Base can install a local commit as a new, stopped trial without a push or release.
+- Space Monkey Base can install and manage Windows trials that keep running after Base stops. Generated apps declare their state folder for persistent backups and same-build restores.
 - Space Monkey Base can show this computer's recorded installations and flag missing information, conflicting assignments and differences between installed and last running builds.
 - Space Monkey Base can inspect an app checkout for its declared version, framework tag and patches without running the app.
 

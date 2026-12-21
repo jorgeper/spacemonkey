@@ -137,3 +137,30 @@ Base uses the frozen lockfile offline, without running install scripts.
 Base creates separate `snapshot` and `home` folders under `state/app-<id>` in
 its private home. Keep that directory when removing Base's code. The trial can
 outlive its checkout. An existing installation or folder is never replaced.
+
+## Manage a Windows trial
+
+For new trials installed by this version of Base, use the owner CLI:
+
+| Command | What it does |
+| --- | --- |
+| `app start <id>` | Start the installed build on its assigned ports, unless it is already running. |
+| `app health <id>` | Check the local process and page, updating the recorded observation. |
+| `app restart <id>` | Stop and start the installed build. |
+| `app stop <id>` | Ask this particular launch to shut down. Keep the home and backups. |
+| `app backup <id>` | Save a copy under `state/app-<id>/backups` in Base's private home. |
+| `app restore <id> <backup> --confirm` | Replace app state with a saved copy from the same commit and version, keeping a recovery copy. |
+
+The installed app runs independently. Quitting Base does **not** stop it.
+Restart Base and use `app health` to reconnect. Only the trial's own host
+responds to a stop request. An inventory entry alone never grants control.
+There is no automatic start at sign-in or test identity on a trial.
+
+The snapshot must export `def` from `src/app.ts`, have a web page and use
+the default SQLite store. The app name and version must match its package.
+Newly generated apps declare `backup: "state"`: all data to restore lives
+under `state`, with no external stores or links. Remove the declaration if
+that stops being true. Base checks this opt-in after the first successful
+start. Backups survive Base restarts but are on the same disk, not off-site.
+Use `app status <id>` for backup IDs. Restore checks a staged database before
+stopping the app and leaves a previously stopped app stopped.

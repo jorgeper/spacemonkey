@@ -67,6 +67,8 @@ export type AppDef = {
   permissions?: Permissions;
   /** The store's file. Left out, it is `state/<name>.db` in the app's home. */
   store?: string;
+  /** Set only when the default store and everything else to restore live in the home's state folder. */
+  backup?: "state";
   /** The store's tables, as SQL (or a function given the store) run once each, in order. */
   migrations?: readonly Migration[];
   /**

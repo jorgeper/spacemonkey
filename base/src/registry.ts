@@ -17,6 +17,7 @@ export const Backup = z.strictObject({
   createdAt: z.iso.datetime(),
   folder: Folder.optional(),
   appVersion: Version.optional(),
+  commit: Commit.optional(),
   formatVersion: z.int().positive().optional(),
   reason: z.enum(["manual", "before-restore"]).optional(),
 });

@@ -80,7 +80,7 @@ export function diagnostics(rows: Installation[]): Finding[] {
   return findings;
 }
 
-function summary(row: z.infer<typeof Summary>): string {
+export function summary(row: z.infer<typeof Summary>): string {
   const { snapshot, runtime } = row;
   const installed = snapshot ? `${snapshot.kind ?? "unknown kind"} ${snapshot.version ?? "unknown version"}` : "unknown";
   const last = runtime ? `${runtime.state} at ${runtime.observedAt}` : "unknown";

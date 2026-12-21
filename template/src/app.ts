@@ -1,6 +1,9 @@
 import { type AppDef, tailscaleIdentity } from "spacemonkey";
 import { methods, migrations } from "./methods.ts";
 
+// Keep this backup declaration only while everything to restore lives under state.
+const storage = { migrations, backup: "state" } as const;
+
 export const def: AppDef = {
   name: "__name__",
   version: "0.1.0",
@@ -21,7 +24,7 @@ export const def: AppDef = {
       permissions:[{action:({"note.list":"read","note.add":"add","note.remove":"remove"} as Record<string,string>)[key]!,targets:()=>["notes"]}],
       remote:key==="note.list"||key==="note.add"}]))
   } : {}),
-  migrations,
+  ...storage,
   web: import.meta.dir+"/web",
   // Who is looking at the page, as Tailscale Serve says in front of the page port. For another sign-in
   // proxy use `proxyIdentity`, or write your own: a function from the request to a person, or null.

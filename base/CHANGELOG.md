@@ -6,6 +6,7 @@
 
 - Try Base in a Windows browser with a disposable Notes app. Open it in another tab, copy its address, manage it with in-place progress indicators and adjust Base's appearance.
 - See where temporary backups go, copy their paths and scroll after five rows. Restore checks the app and backup versions and saves the data it replaces.
-- Install a local commit as a stopped trial with its own private home and ports, without publishing or changing an existing installation.
+- Install a local commit as a stopped trial with a private home and ports. Start, stop, restart and check health on Windows, even after restarting Base.
+- Back up opted-in trials and restore their state on the same build. Base checks the database before stopping the app and keeps the data it replaces.
 - List this computer's recorded installations, compare installed and last running builds, and spot missing details or conflicting folders, ports and HTTPS routes.
 - Inspect an app checkout's declared version and Space Monkey release tag, and see whether a framework patch needs review before an upgrade.

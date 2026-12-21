@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { def } from "../base/src/app.ts";
 import { Installation, readRegistry } from "../base/src/registry.ts";
-import { apiOf, Core, loadConfig, run, start } from "../src/index.ts";
+import { apiOf, call, Core, loadConfig, run, start } from "../src/index.ts";
 import { ownerToken } from "../src/home.ts";
 import { acquireLock, releaseLock } from "../src/lock.ts";
 import { ada, AGENT, OWNER, tmpEmptyDir } from "./helpers.ts";
@@ -31,7 +31,7 @@ function git(...args: string[]) {
 
 // A tiny vendored dependency keeps this fixture independent of the network and Bun's cache.
 function checkout() {
-  mkdirSync(join(folder, "src"), { recursive: true });
+  mkdirSync(join(folder, "src", "web"), { recursive: true });
   mkdirSync(join(folder, "vendor", "spacemonkey"), { recursive: true });
   const manifest = {
     name: "notes", version: "1.0.0", dependencies: { spacemonkey: "file:./vendor/spacemonkey" },
@@ -40,6 +40,8 @@ function checkout() {
   const files: Record<string, string> = {
     "package.json": JSON.stringify(manifest),
     "src/main.ts": `await Bun.write("ran", "unexpected");`,
+    "src/app.ts": `export const def = { name: "notes", version: "1.0.0", backup: "state", port: 4900, methods: {}, web: import.meta.dir + "/web" };`,
+    "src/web/index.html": "<!doctype html><title>Notes</title>",
     "vendor/spacemonkey/package.json": JSON.stringify({ name: "spacemonkey", version: "0.1.0" }),
     "bun.lock": JSON.stringify({
       lockfileVersion: 2, configVersion: 1,
@@ -59,6 +61,90 @@ function checkout() {
   writeFileSync(join(folder, ".env"), "NOTES_SETTING=private-value");
   return git("rev-parse", "HEAD");
 }
+
+test("a managed trial outlives Base and restores only its own state after reconnecting", async () => {
+  const commit = checkout();
+  const core = new Core(def, home);
+  const input = { id, folder, ...ports() };
+  const action = async (name: string, extra = {}) => Installation.parse(await core.call(OWNER, `app.${name}`, { id, ...extra }));
+  const installed = Installation.parse(await core.call(OWNER, method, input));
+  const app = { name: installed.name, port: input.corePort };
+  const target = { home: installed.home!, port: input.corePort };
+  const framework = join(installed.snapshot!.folder, "node_modules", "spacemonkey");
+  // Use this checkout's actual runtime in place of the offline install fixture's empty package.
+  rmSync(framework, { recursive: true });
+  symlinkSync(resolve(import.meta.dir, ".."), framework, "junction");
+  rmSync(folder, { recursive: true });
+  try {
+    for (const name of ["start", "stop", "restart", "health", "backup", "restore"]) {
+      for (const caller of [ada, AGENT]) {
+        await expect(core.call(caller, `app.${name}`, { id })).rejects.toMatchObject({ code: "forbidden" });
+      }
+    }
+    await expect(action("backup")).rejects.toMatchObject({ code: "unsupported" });
+    const lock = join(installed.home!, "state", "core.lock");
+    acquireLock(lock);
+    try {
+      await expect(action("stop")).rejects.toMatchObject({ code: "busy" });
+      expect(existsSync(lock)).toBe(true);
+    } finally {
+      releaseLock(lock);
+    }
+    const busy = Bun.listen({ hostname: "127.0.0.1", port: input.pagePort, socket: { data() {} } });
+    try {
+      await expect(action("start")).rejects.toMatchObject({ code: "start_failed" });
+      expect((await action("health")).runtime?.state).toBe("stopped");
+    } finally {
+      busy.stop(true);
+    }
+    const launch = Bun.spawnSync([process.execPath, "-e", `
+      import { Core } from "./src/index.ts";
+      import { def } from "./base/src/app.ts";
+      const base = new Core(def, process.env.TEST_HOME);
+      await base.call({ kind: "owner" }, "app.start", { id: "notes-work" });
+      base.stop();
+    `], { cwd: resolve(import.meta.dir, ".."), env: { ...process.env, TEST_HOME: home }, timeout: 20_000 });
+    expect(launch.success).toBe(true);
+    expect((await action("health")).runtime).toMatchObject({ state: "running", version: "1.0.0", commit, health: "healthy" });
+    const status = () => call(app, "status", {}, target);
+    const original = await status();
+    await action("start");
+    expect(await status()).toEqual(original);
+    const state = join(installed.home!, "state", "content.txt");
+    const settings = join(installed.home!, "settings.txt");
+    writeFileSync(state, "before");
+    const saved = (await action("backup")).backups![0]!;
+    expect(saved.commit).toBe(commit);
+    writeFileSync(state, "after");
+    writeFileSync(settings, "unchanged");
+    await action("restart");
+    await expect(action("restore", { backup: saved.id })).rejects.toMatchObject({ code: "invalid" });
+    const beforeRestore = await status();
+    const manifest = join(saved.folder!, "backup.json");
+    const metadata = readFileSync(manifest, "utf8");
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(metadata), commit: "a".repeat(40) }));
+    await expect(action("restore", { backup: saved.id, confirm: true })).rejects.toMatchObject({ code: "incompatible_backup" });
+    writeFileSync(manifest, metadata);
+    const database = join(saved.folder!, "state", "notes.db");
+    const contents = readFileSync(database);
+    writeFileSync(database, "damaged");
+    await expect(action("restore", { backup: saved.id, confirm: true })).rejects.toMatchObject({ code: "incompatible_backup" });
+    expect(await status()).toEqual(beforeRestore);
+    expect(readFileSync(state, "utf8")).toBe("after");
+    writeFileSync(database, contents);
+    const restored = await action("restore", { backup: saved.id, confirm: true });
+    expect(restored.runtime?.health).toBe("healthy");
+    expect(readFileSync(state, "utf8")).toBe("before");
+    expect(readFileSync(settings, "utf8")).toBe("unchanged");
+    expect(await status()).toMatchObject({ name: "notes" });
+    await action("stop");
+    expect((await action("stop")).runtime?.state).toBe("stopped");
+    expect((await action("restore", { backup: restored.backups![0]!.id, confirm: true })).runtime?.state).toBe("stopped");
+    expect(readFileSync(state, "utf8")).toBe("after");
+  } finally {
+    try { await action("stop"); } finally { core.stop(); }
+  }
+}, 45_000);
 
 function ports() {
   const options = { hostname: "127.0.0.1", port: 0, socket: { data() {} } };

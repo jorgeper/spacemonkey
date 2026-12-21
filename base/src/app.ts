@@ -4,6 +4,7 @@ import { name, version } from "../package.json";
 import { inspectSource, SourceReport } from "./inspect.ts";
 import { inventory } from "./inventory.ts";
 import { install } from "./install.ts";
+import { trials } from "./trial.ts";
 
 export const def: AppDef = {
   name,
@@ -12,6 +13,7 @@ export const def: AppDef = {
   port: 4890,
   methods: {
     ...inventory,
+    ...trials,
     "app.install.trial": install,
     "source.inspect": method({
       about: "Read what a checkout declares, not what is installed or running.",

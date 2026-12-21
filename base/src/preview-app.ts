@@ -1,14 +1,13 @@
 import { mkdir, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { ensureHome, ensureToken, method, RpcError } from "../../src/index.ts";
+import { ensureHome, ensureToken, RpcError } from "../../src/index.ts";
 import { scaffold } from "../../src/new.ts";
-import { stateBackups } from "./backups.ts";
 import { inspectSource, Version } from "./inspect.ts";
-import { Installation, InstallationId, Port, withRegistry } from "./registry.ts";
+import { lifecycle, operate } from "./lifecycle.ts";
+import { Installation, Port, withRegistry } from "./registry.ts";
 
 const Ready = z.object({ corePort: Port, pagePort: Port, version: Version });
-const target = z.object({ id: InstallationId });
 const kit = resolve(import.meta.dir, "..", "..");
 
 async function launch(folder: string, home: string, row: Installation) {
@@ -46,7 +45,6 @@ export async function previewApp(base: string) {
   ensureToken(home, id);
   const source = await inspectSource(folder);
   const backupFolder = join(base, "backups", id);
-  const backups = stateBackups(backupFolder, home, id, source);
   await withRegistry(base, async (rows, save) => {
     rows.push(Installation.parse({
       id, name: source.name, home, network: "local", startup: "manual", backupFolder, backups: [],
@@ -66,76 +64,30 @@ export async function previewApp(base: string) {
     running = undefined;
   }
 
-  async function observe(row: Installation) {
-    const observedAt = new Date().toISOString();
-    if (!running || running.child.exitCode !== null) {
-      row.runtime = { observedAt, state: "stopped", version: null, commit: null, health: null };
-      return;
-    }
-    const { corePort, pagePort, version } = running;
-    row.corePort = corePort;
-    row.pagePort = pagePort;
-    let healthy = false;
-    try {
-      const response = await fetch(`http://127.0.0.1:${pagePort}/`, { redirect: "error", signal: AbortSignal.timeout(2000) });
-      healthy = response.ok;
-      await response.body?.cancel();
-    } catch (error) {
-      if (!(error instanceof Error && ("code" in error || error.name === "TimeoutError"))) throw error;
-    }
-    row.runtime = { observedAt, state: "running", version, commit: null, health: healthy ? "healthy" : "unhealthy" };
-  }
-
-  type Action = "start" | "stop" | "restart" | "health" | "backup" | "restore";
   let closed = false;
   let active: Promise<Installation> | undefined;
-  async function manage(action: Action, requested: string, backupId?: string) {
+  const methods = lifecycle(async (_, action, requested, backupId) => {
     if (requested !== id) throw new RpcError("not_found", "No such preview.");
     if (closed || active) throw new RpcError("busy", "Another operation is in progress.");
     active = withRegistry(base, async (rows, save) => {
       const row = rows.find((entry) => entry.id === id);
-      if (!row || row.snapshot?.kind !== "preview" || !row.backups) throw new RpcError("invalid_registry", "Missing preview record.");
-      const selected = row.backups.find((item) => item.id === backupId);
-      if (action === "restore" && !selected) throw new RpcError("not_found", "No such backup.");
-      const wasRunning = running?.child.exitCode === null;
-      try {
-        if (action === "stop" || action === "restart" || action === "backup") await stop();
-        if (action === "backup") row.backups.unshift(await backups.backup());
-        if (action === "restore" && selected) row.backups.unshift(await backups.restore(selected, stop));
-        if (action === "start" || action === "restart" || (wasRunning && (action === "backup" || action === "restore"))) {
-          if (running?.child.exitCode !== null) running = await launch(folder, home, row);
-        }
-      } finally {
-        // A failed restart must not hide the stopped state or a just-created recovery copy.
-        await observe(row);
-        await save();
+      if (!row || row.snapshot?.kind !== "preview" || row.home !== home || row.backupFolder !== backupFolder) {
+        throw new RpcError("invalid_registry", "Missing preview record.");
       }
-      return row;
+      return operate(row, save, {
+        current: async () => running?.child.exitCode === null ? running : null,
+        start: async () => { running = await launch(folder, home, row); },
+        stop, canBackup: true,
+      }, action, backupId);
     });
     try {
       return await active;
     } finally {
       active = undefined;
     }
-  }
-
-  const operation = (action: Exclude<Action, "restore">, about: string) => method({
-    about, who: ["operator"], changes: true, input: target, output: Installation,
-    run: (_, input) => manage(action, input.id),
-  });
+  }, ["operator"]);
   return {
-    methods: {
-      "app.start": operation("start", "Start the preview."),
-      "app.stop": operation("stop", "Stop the preview without losing data."),
-      "app.restart": operation("restart", "Restart the preview."),
-      "app.health": operation("health", "Check the preview's current health."),
-      "app.backup": operation("backup", "Pause the preview and back up its data."),
-      "app.restore": method({
-        about: "Restore a selected backup, keeping the data it replaces.", who: ["operator"], changes: true,
-        input: target.extend({ backup: z.uuid(), confirm: z.literal(true) }), output: Installation,
-        run: (_, input) => manage("restore", input.id, input.backup),
-      }),
-    },
+    methods,
     async close() {
       closed = true;
       try { await active; } finally { await stop(); }

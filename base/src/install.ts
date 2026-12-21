@@ -1,4 +1,4 @@
-import { mkdir, realpath, rm } from "node:fs/promises";
+import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { type Clock, method, RpcError } from "../../src/index.ts";
@@ -32,7 +32,7 @@ async function installTrial(base: string, clock: Clock, input: z.infer<typeof Tr
     const parsed = Installation.safeParse({
       id, name: source.name, source: { folder, declaredVersion: source.declaredVersion },
       snapshot: { folder: target, kind: "trial" }, home: persistent, corePort, pagePort,
-      startup: "manual", network: "local", backups: [],
+      startup: "manual", network: "local", backupFolder: join(root, "backups"), backups: [],
     });
     if (!parsed.success) throw new RpcError("invalid", "Choose local folders suitable for the installation registry.");
     const record = parsed.data;
@@ -54,6 +54,9 @@ async function installTrial(base: string, clock: Clock, input: z.infer<typeof Tr
       if (app.name !== source.name) throw new RpcError("invalid", "The checkout and its commit name different apps.");
       await installDependencies(target);
       await prepareHome(persistent, app.name, corePort, pagePort);
+      await writeFile(join(root, "trial.json"), JSON.stringify({
+        id, name: app.name, version: app.declaredVersion, commit, corePort, pagePort,
+      }), { flag: "wx", mode: 0o600 });
       record.snapshot = { folder: target, kind: "trial", version: app.declaredVersion, commit };
       record.runtime = { state: "stopped", observedAt: new Date(clock.now()).toISOString(), version: null, commit: null, health: null };
       await save();
