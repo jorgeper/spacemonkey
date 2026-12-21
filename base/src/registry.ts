@@ -22,7 +22,7 @@ export const Installation = z.strictObject({
   }).nullable().default(null),
   snapshot: z.strictObject({
     folder: Folder,
-    kind: z.enum(["release", "trial"]).nullable().default(null),
+    kind: z.enum(["release", "trial", "preview"]).nullable().default(null),
     version: Version.nullable().default(null),
     commit: Commit.nullable().default(null),
   }).nullable().default(null),

@@ -4,6 +4,32 @@ Base is a separate app built against the framework in this checkout. It inspects
 source folders, reads this computer's installation inventory and installs local
 trials on request.
 
+## Try Base on Windows
+
+With the repository's dependencies installed, double-click `Preview.cmd` in
+this folder. It opens Base in your browser. Alternatively, from the repository
+root, run `bun base/src/main.ts preview` and open the one-time link within
+five minutes. No setup or permanent installation is needed.
+
+1. Choose **Open app** and add a note in the generated Notes app.
+2. In Base, choose **Back up now**. Add a second note in Notes.
+3. Restart the app and refresh Notes. Both notes should still be there.
+4. Restore the first backup and refresh Notes. The second note is gone.
+   Restore the newest backup to bring it back.
+
+Leave the terminal open while trying the preview. **Ctrl+C** stops both
+processes and removes their temporary homes, including the backups. Closing
+a browser tab alone does not stop the preview. Use only disposable data:
+the Notes page uses a test identity for anyone on this computer.
+
+The preview starts its own Base and a separate app process on loopback ports.
+It uses this checkout's generator, framework and Tofu. Only the signed-in
+preview operator can manage the generated app through the page. The dashboard
+cannot see the normal registry, inspect folders or install software. Its
+start, stop, backup and restore controls are for the preview only.
+
+## Use the normal owner CLI
+
 From the repository root with the framework dependencies installed, run
 `bun base/src/main.ts setup` once, then `bun base/src/main.ts serve`.
 Choose a new, dedicated home so setup can make it private. The owner core
@@ -66,7 +92,8 @@ example, put this version 1 registry in a private test home after setup:
 Use absolute local folders for the current OS. Only `id` and `name` are
 required per installation. Omit unknown details: `backups: []` means no
 backups were found, while an omitted inventory means nobody checked.
-Snapshots are `release` or `trial`; startup is `manual`, `scheduled-task`
+Snapshots are `release` or `trial` (`preview` in the disposable workspace);
+startup is `manual`, `scheduled-task`
 or `launch-agent`. Network is `local` (no origin), `tailscale` or `dev-tunnel`.
 A stopped observation needs only `observedAt` and `state: "stopped"`.
 

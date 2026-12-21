@@ -1,0 +1,48 @@
+@import "tofu/tofu.css";
+
+[hidden] { display: none !important; }
+.t-page { padding-top: var(--t-6); }
+.t-page-head { max-width: 58ch; }
+.panel {
+  padding: var(--t-5);
+  border: 1px solid var(--t-hair);
+  border-radius: var(--t-r-lg);
+  box-shadow: var(--t-shadow);
+}
+h2 { margin: 0; font: var(--t-title-weight) var(--t-text-lg) var(--t-font-title); }
+.tile {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--t-r-md);
+  background: var(--t-accent-soft);
+  color: var(--t-link);
+  margin-right: var(--t-1);
+}
+.tile tofu-icon { font-size: var(--t-text-xl); }
+.actions { margin: var(--t-5) 0; }
+#open { text-decoration: none; }
+.heading { margin: var(--t-6) 0 var(--t-2); }
+dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--t-4);
+  border-top: 1px solid var(--t-hair);
+  padding-top: var(--t-4);
+}
+dt, #version { color: var(--t-muted); font-size: var(--t-text-sm); }
+dd { margin: var(--t-1) 0 0; font-variant-numeric: tabular-nums; }
+#backups > div { padding: var(--t-3) 0; border-bottom: 1px solid var(--t-hair); }
+#backups > div > span { flex: 1; }
+#backups, aside, #message { font-size: var(--t-text-md); }
+#message:empty { display: none; }
+#message[role="alert"], #diagnostics { color: var(--t-danger); }
+aside { background: var(--t-surface-2); border-radius: var(--t-r-md); padding: var(--t-4); margin-top: var(--t-5); }
+aside p { color: var(--t-muted); margin: var(--t-1) 0 0; }
+@media (max-width: 600px) {
+  dl { grid-template-columns: repeat(2, 1fr); }
+  .panel { padding: var(--t-4); }
+  .actions .t-spacer { display: none; }
+}

@@ -32,7 +32,7 @@ export function diagnostics(rows: Installation[]): Finding[] {
       }
     }
     for (const [label, value] of Object.entries({
-      "Source checkout": source, "Installed snapshot": snapshot, "Persistent home": row.home,
+      "Installed snapshot": snapshot, "Persistent home": row.home,
       Startup: row.startup, "Core port": row.corePort, "Page port": row.pagePort, Network: row.network,
       "Last runtime observation": runtime, "Backup inventory": row.backups,
     })) {
@@ -41,10 +41,13 @@ export function diagnostics(rows: Installation[]): Finding[] {
     if (source) {
       claim("source", folderKey(source.folder));
       if (!source.declaredVersion) report("missing", "Source version is not recorded.");
+    } else if (snapshot?.kind !== "preview") {
+      report("missing", "Source checkout is not recorded.");
     }
     if (snapshot) {
       claim("snapshot", folderKey(snapshot.folder));
       for (const field of ["kind", "version", "commit"] as const) {
+        if (field === "commit" && snapshot.kind === "preview") continue;
         if (!snapshot[field]) report("missing", `Snapshot ${field} is not recorded.`);
       }
     }
@@ -59,6 +62,7 @@ export function diagnostics(rows: Installation[]): Finding[] {
     }
     if (runtime?.state === "running") {
       for (const field of ["version", "commit", "health"] as const) {
+        if (field === "commit" && snapshot?.kind === "preview") continue;
         if (!runtime[field]) report("missing", `Last running ${field} is not recorded.`);
       }
       if (runtime.health === "unhealthy") report("unhealthy", "The last health check failed.");
