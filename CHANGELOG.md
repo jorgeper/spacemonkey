@@ -4,6 +4,7 @@
 
 ### Added
 
+- Base can start a trial at Windows sign-in when the owner opts in, even if Base is not running.
 - See recent Base operations and their outcomes per app, without showing private app logs.
 - Try Space Monkey Base on Windows with a disposable app. Change Base's appearance, copy the app address and manage versioned temporary backups from the browser.
 - Space Monkey Base can install and manage Windows trials that keep running after Base stops. Generated apps declare their state folder for persistent backups and same-build restores.

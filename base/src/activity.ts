@@ -11,12 +11,12 @@ const Action = z.enum(["start", "stop", "restart", "health", "backup", "restore"
 export type Action = z.infer<typeof Action>;
 const Failure = z.enum(["start_failed", "stop_failed", "incompatible_backup", "invalid_state", "unsupported", "busy", "failed"]);
 export const Activity = z.object({
-  at: z.iso.datetime(), action: Action, result: Failure.or(z.enum(["healthy", "unhealthy", "stopped", "completed"])),
+  at: z.iso.datetime(), action: Action.or(z.literal("startup")), result: Failure.or(z.enum(["healthy", "unhealthy", "stopped", "completed"])),
 });
 export type Activity = z.infer<typeof Activity>;
 
 // Store a bounded history of Base operations, never the app's output, arguments or error text.
-function record(ctx: Ctx, id: string, action: Action, result: Activity["result"]) {
+function record(ctx: Ctx, id: string, action: Activity["action"], result: Activity["result"]) {
   try {
     ctx.db.transaction(() => {
       ctx.db.run("INSERT INTO activity VALUES (?, ?, ?, ?)", [id, new Date(ctx.clock.now()).toISOString(), action, result]);
@@ -30,7 +30,7 @@ function record(ctx: Ctx, id: string, action: Action, result: Activity["result"]
   }
 }
 
-export async function track(ctx: Ctx, id: string, action: Action, perform: () => Promise<Installation>) {
+export async function track(ctx: Ctx, id: string, action: Activity["action"], perform: () => Promise<Installation>) {
   let row: Installation;
   try {
     row = await perform();

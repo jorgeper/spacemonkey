@@ -17,13 +17,13 @@ async function record(file: string) {
   return JSON.parse(await readFile(file, "utf8")) as unknown;
 }
 
-async function trialProcess(base: string, row: Installation) {
+export async function trialProcess(base: string, row: Installation) {
   const { id, name, snapshot, corePort, pagePort } = row;
   const root = join(await realpath(base), "state", `app-${id}`);
   const home = join(root, "home");
   const folder = join(root, "snapshot");
   if (snapshot?.kind !== "trial" || !snapshot.commit || !snapshot.version || !corePort || !pagePort ||
-      row.network !== "local" || row.origin || row.startup !== "manual" || snapshot.folder !== folder ||
+      row.network !== "local" || row.origin || !["manual", "scheduled-task"].includes(row.startup ?? "") || snapshot.folder !== folder ||
       row.home !== home || row.backupFolder !== join(root, "backups")) throw unmanaged();
   for (const dir of [root, home, join(home, "state"), folder]) {
     if (!(await lstat(dir)).isDirectory()) throw unmanaged();
@@ -90,20 +90,27 @@ async function trialProcess(base: string, row: Installation) {
     throw new RpcError("stop_failed", "The app did not release its home. No process was forced to exit.");
   }
 
-  return { current, start, stop, canBackup: (await receipt())?.canBackup === true };
+  return { root, home, folder, version, commit, current, start, stop, canBackup: (await receipt())?.canBackup === true };
 }
 
-export const trials = lifecycle((base, action, id, backup) => withRegistry(base, async (rows, save) => {
-  const row = rows.find((entry) => entry.id === id);
-  if (!row) throw new RpcError("not_found", "No installation is recorded with that ID.");
-  try {
-    const app = await trialProcess(base, row);
-    return await operate(row, save, app, action, backup);
-  } catch (error) {
-    if (error instanceof RpcError) throw error;
-    if (error instanceof SyntaxError || (error instanceof Error && "code" in error)) {
-      throw new RpcError("trial_failed", "Cannot manage this trial. Check its private folders and permissions.");
+export type TrialProcess = Awaited<ReturnType<typeof trialProcess>>;
+
+export function withTrial(base: string, id: string,
+  change: (row: Installation, save: () => Promise<void>, app: TrialProcess, rows: Installation[]) => Promise<Installation>) {
+  return withRegistry(base, async (rows, save) => {
+    const row = rows.find((entry) => entry.id === id);
+    if (!row) throw new RpcError("not_found", "No installation is recorded with that ID.");
+    try {
+      return await change(row, save, await trialProcess(base, row), rows);
+    } catch (error) {
+      if (error instanceof RpcError) throw error;
+      if (error instanceof SyntaxError || (error instanceof Error && "code" in error)) {
+        throw new RpcError("trial_failed", "Cannot manage this trial. Check its private folders and permissions.");
+      }
+      throw error;
     }
-    throw error;
-  }
-}));
+  });
+}
+
+export const trials = lifecycle((base, action, id, backup) =>
+  withTrial(base, id, (row, save, app) => operate(row, save, app, action, backup)));

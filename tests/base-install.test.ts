@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { join, resolve } from "node:path";
 import { def } from "../base/src/app.ts";
 import { Installation, readRegistry } from "../base/src/registry.ts";
+import { startupMethod, windowsTask } from "../base/src/startup.ts";
 import { apiOf, call, Core, loadConfig, run, start } from "../src/index.ts";
 import { ownerToken } from "../src/home.ts";
 import { acquireLock, releaseLock } from "../src/lock.ts";
@@ -62,6 +63,53 @@ function checkout() {
   return git("rev-parse", "HEAD");
 }
 
+function useTestFramework(installed: Installation) {
+  const framework = join(installed.snapshot!.folder, "node_modules", "spacemonkey");
+  // Use this checkout's actual runtime in place of the offline install fixture's empty package.
+  rmSync(framework, { recursive: true });
+  symlinkSync(resolve(import.meta.dir, ".."), framework, "junction");
+}
+
+test("opt-in startup launches the installed trial without Base, and manual mode disarms it", async () => {
+  checkout();
+  const scheduled: string[] = [];
+  const startup = startupMethod(async (root, mode) => {
+    if (process.platform === "win32") await windowsTask(root, "validate");
+    scheduled.push(mode);
+  });
+  const core = new Core({ ...def, methods: { ...def.methods, "app.startup": startup } }, home);
+  const installed = Installation.parse(await core.call(OWNER, method, { id, folder, ...ports() }));
+  useTestFramework(installed);
+  const options = { id, mode: "scheduled-task" };
+  const cwd = installed.snapshot!.folder;
+  const login = [process.execPath, "--no-install", join(cwd, "..", "login.js")];
+  try {
+    await expect(core.call(OWNER, "app.startup", options)).rejects.toMatchObject({ code: "invalid" });
+    await expect(core.call(AGENT, "app.startup", { ...options, confirm: true })).rejects.toMatchObject({ code: "forbidden" });
+    expect(scheduled).toEqual([]);
+    await core.call(OWNER, "app.startup", { ...options, confirm: true });
+    expect((await readRegistry(home))[0]?.startup).toBe("scheduled-task");
+    const child = Bun.spawn(login, { cwd, stderr: "ignore", stdout: "ignore" });
+    try {
+      const ready = join(cwd, "..", "started.json");
+      for (let i = 0; i < 100 && !existsSync(ready) && child.exitCode === null; i++) await Bun.sleep(50);
+      expect(existsSync(ready)).toBe(true);
+      expect(await core.call(OWNER, "app.health", { id })).toMatchObject({ runtime: { health: "healthy" } });
+      await core.call(OWNER, "app.stop", { id });
+      expect(await child.exited).toBe(0);
+    } finally {
+      if (child.exitCode === null) child.kill();
+      await child.exited;
+    }
+    await core.call(OWNER, "app.startup", { id, mode: "manual", confirm: true });
+    expect(Bun.spawnSync(login, { cwd, timeout: 3000 }).success).toBe(true);
+    expect((await readRegistry(home))[0]?.startup).toBe("manual");
+    expect(scheduled).toEqual(["scheduled-task", "manual"]);
+  } finally {
+    core.stop();
+  }
+}, 30_000);
+
 test("a managed trial outlives Base and restores only its own state after reconnecting", async () => {
   const commit = checkout();
   const core = new Core(def, home);
@@ -70,10 +118,7 @@ test("a managed trial outlives Base and restores only its own state after reconn
   const installed = Installation.parse(await core.call(OWNER, method, input));
   const app = { name: installed.name, port: input.corePort };
   const target = { home: installed.home!, port: input.corePort };
-  const framework = join(installed.snapshot!.folder, "node_modules", "spacemonkey");
-  // Use this checkout's actual runtime in place of the offline install fixture's empty package.
-  rmSync(framework, { recursive: true });
-  symlinkSync(resolve(import.meta.dir, ".."), framework, "junction");
+  useTestFramework(installed);
   rmSync(folder, { recursive: true });
   try {
     for (const name of ["start", "stop", "restart", "health", "backup", "restore", "logs"]) {

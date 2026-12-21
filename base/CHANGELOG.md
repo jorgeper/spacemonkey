@@ -4,6 +4,7 @@
 
 ### Added
 
+- Choose whether a local trial starts when you sign in to Windows. Manual startup is still the default.
 - Check the last 50 operations for an app in Activity or the owner CLI, including failed starts and refused backups.
 - Try Base in a Windows browser with a disposable Notes app. Open it in another tab, copy its address, manage it with in-place progress indicators and adjust Base's appearance.
 - See where temporary backups go, copy their paths and scroll after five rows. Restore checks the app and backup versions and saves the data it replaces.

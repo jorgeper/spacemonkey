@@ -146,6 +146,8 @@ For new trials installed by this version of Base, use the owner CLI:
 | Command | What it does |
 | --- | --- |
 | `app start <id>` | Start the installed build on its assigned ports, unless it is already running. |
+| `app startup <id> scheduled-task --confirm` | Start at this Windows user's sign-in, without a running Base or a saved password. |
+| `app startup <id> manual --confirm` | Remove this trial's sign-in task without stopping the running app. |
 | `app health <id>` | Check the local process and page, updating the recorded observation. |
 | `app logs <id>` | Show the last 50 Base operations and outcomes for this trial, not the app's raw log or request data. |
 | `app restart <id>` | Stop and start the installed build. |
@@ -156,7 +158,9 @@ For new trials installed by this version of Base, use the owner CLI:
 The installed app runs independently. Quitting Base does **not** stop it.
 Restart Base and use `app health` to reconnect. Only the trial's own host
 responds to a stop request. An inventory entry alone never grants control.
-There is no automatic start at sign-in or test identity on a trial.
+Startup is manual unless you explicitly enable it. The scheduled task uses
+the current Bun executable and a launcher in the trial folder, not the source
+checkout. A conflicting task is never replaced. Trials have no test identity.
 
 The snapshot must export `def` from `src/app.ts`, have a web page and use
 the default SQLite store. The app name and version must match its package.

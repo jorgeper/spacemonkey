@@ -5,6 +5,7 @@ import { activityStore } from "./activity.ts";
 import { inspectSource, SourceReport } from "./inspect.ts";
 import { inventory } from "./inventory.ts";
 import { install } from "./install.ts";
+import { startupMethod } from "./startup.ts";
 import { trials } from "./trial.ts";
 
 export const def: AppDef = {
@@ -17,6 +18,7 @@ export const def: AppDef = {
     ...inventory,
     ...trials,
     "app.install.trial": install,
+    "app.startup": startupMethod(),
     "source.inspect": method({
       about: "Read what a checkout declares, not what is installed or running.",
       input: z.object({ folder: z.string().min(1).describe("Absolute path to the app's checkout.") }),
