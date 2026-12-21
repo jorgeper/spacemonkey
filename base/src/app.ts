@@ -1,0 +1,24 @@
+import { z } from "zod";
+import { type AppDef, method } from "../../src/index.ts";
+import { name, version } from "../package.json";
+import { inspectSource, SourceReport } from "./inspect.ts";
+
+export const def: AppDef = {
+  name,
+  version,
+  about: "Space Monkey Base manages apps on this computer.",
+  port: 4890,
+  methods: {
+    "source.inspect": method({
+      about: "Read what a checkout declares, not what is installed or running.",
+      input: z.object({ folder: z.string().min(1).describe("Absolute path to the app's checkout.") }),
+      output: SourceReport,
+      run: (_, { folder }) => inspectSource(folder),
+      show: (report: z.infer<typeof SourceReport>) => [
+        `Source: ${report.name} ${report.declaredVersion}`,
+        `Space Monkey: ${report.frameworkTag ?? "no recognized release tag"}`,
+        ...(report.hasFrameworkPatch ? ["Review the Space Monkey patch before upgrading."] : []),
+      ].join("\n"),
+    }),
+  },
+};

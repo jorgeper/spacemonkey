@@ -4,6 +4,8 @@
 
 ### Added
 
+- Space Monkey Base can inspect an app checkout for its declared version, framework tag and patches without running the app.
+
 - Windows apps can keep browser sign-ins across restarts with `BrowserSessions`. Add `browserCommands` to let the owner list and sign out individual browsers.
 
 - In Connected apps, edit a registered callback, permissions or resources. Changing a registration ends that app's existing connections and pending approvals so people can consent again.
