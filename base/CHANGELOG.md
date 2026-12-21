@@ -4,6 +4,7 @@
 
 ### Added
 
+- Open Manage on Windows to control one installed trial, check and confirm a local update, roll back code and see which backups match the current build.
 - Open the read-only dashboard or use `app locations` to compare worktrees, release tags, installed and running builds. The dashboard explains each location, marks missing paths and opens existing ones in Explorer or Finder.
 - Update a trial with a backup and health check, switch back to its previous build, or uninstall without deleting its home and backups.
 - Choose whether a local trial starts when you sign in to Windows. Manual startup is still the default.

@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { join, resolve } from "node:path";
 import { def } from "../base/src/app.ts";
 import { type Locations, releaseTags } from "../base/src/locations.ts";
+import { launchDashboard } from "../base/src/preview.ts";
 import { Installation, readRegistry } from "../base/src/registry.ts";
 import { startupMethod, windowsTask } from "../base/src/startup.ts";
-import { apiOf, call, Core, loadConfig, run, start } from "../src/index.ts";
+import { apiOf, call, Core, ensureToken, loadConfig, run, start } from "../src/index.ts";
 import { ownerToken } from "../src/home.ts";
 import { acquireLock, releaseLock } from "../src/lock.ts";
 import { ada, AGENT, OWNER, tmpEmptyDir } from "./helpers.ts";
@@ -79,6 +80,62 @@ function nextBuild(extra: string) {
   git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.net", "commit", "--no-gpg-sign", "-qm", "Disposable Notes change");
   return git("rev-parse", "HEAD");
 }
+
+test("the management page controls just one trial and applies only the checkout commit confirmed", async () => {
+  const original = checkout();
+  const core = new Core(def, home);
+  ensureToken(home, def.name);
+  try {
+    useTestFramework(Installation.parse(await core.call(OWNER, method, { id, folder, ...ports() })));
+  } finally {
+    core.stop();
+  }
+  const page = await launchDashboard({ ...def, port: 0 }, home, { trial: id });
+  const { origin, hash } = new URL(page.url);
+  let cookie = "";
+  const rpc = (method: string, params = {}) => fetch(`${origin}/rpc`, {
+    method: "POST", headers: { origin, "content-type": "application/json", cookie },
+    body: JSON.stringify({ method, params: { id, ...params } }),
+  }).then(r => r.json() as Promise<{ result?: unknown; error?: { code: string } }>);
+  try {
+    expect((await rpc("app.start")).error?.code).toBe("signed_out");
+    const signIn = await fetch(`${origin}/signin`, {
+      method: "POST", headers: { origin, authorization: `Bearer ${hash.slice(1)}` },
+    });
+    cookie = signIn.headers.get("set-cookie")!.split(";")[0]!;
+    expect((await rpc("base.info")).result).toMatchObject({ trial: id, preview: false });
+    for (const command of ["app.list", "app.install.trial", "app.update", "app.startup", "app.uninstall", "source.inspect"]) {
+      expect((await rpc(command)).error?.code).toBe("forbidden");
+    }
+    for (const command of ["app.start", "app.status", "app.candidate", "app.locations", "app.logs"]) {
+      expect((await rpc(command, { id: "other" })).error?.code).toBe("forbidden");
+    }
+    expect((await rpc("app.health")).result).toMatchObject({ runtime: { state: "stopped" } });
+    expect((await rpc("app.start")).result).toMatchObject({ runtime: { health: "healthy" } });
+    const first = nextBuild(`about: "first candidate"`);
+    const confirmed = { installed: original, folder, commit: first, confirm: true };
+    expect((await rpc("app.candidate")).result).toEqual({ installed: original, folder, commit: first });
+    expect((await rpc("app.apply", { ...confirmed, confirm: false })).error?.code).toBe("invalid");
+    expect((await rpc("app.apply", { ...confirmed, folder: root })).error?.code).toBe("changed");
+    const commit = nextBuild(`about: "second candidate"`);
+    expect((await rpc("app.apply", confirmed)).error?.code).toBe("changed");
+    expect((await rpc("app.status")).result).toMatchObject({ backups: [], runtime: { commit: original, health: "healthy" } });
+    const updated = Installation.parse((await rpc("app.apply", { ...confirmed, commit })).result);
+    expect(updated.runtime).toMatchObject({ commit, health: "healthy" });
+    expect(updated.previous?.commit).toBe(original);
+    const backup = updated.backups![0]!.id;
+    expect((await rpc("app.restore", { backup, confirm: true })).error?.code).toBe("incompatible_backup");
+    expect((await rpc("app.rollback", { commit: original, confirm: true })).result).toMatchObject({
+      runtime: { commit: original, health: "healthy" },
+    });
+    expect((await rpc("app.restore", { backup, confirm: true })).result).toMatchObject({ runtime: { health: "healthy" } });
+    expect((await rpc("app.logs")).result).toContainEqual({ action: "rollback", result: "completed", at: expect.any(String) });
+  } finally {
+    await page.close();
+    const owner = new Core(def, home);
+    try { await owner.call(OWNER, "app.stop", { id }); } finally { owner.stop(); }
+  }
+}, 30_000);
 
 test("trial updates preserve data, recover a failed build and uninstall only the installed code", async () => {
   const original = checkout();

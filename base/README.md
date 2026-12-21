@@ -196,6 +196,26 @@ outlive its checkout. An existing installation or folder is never replaced.
 
 ## Manage a Windows trial
 
+To control **one installed trial** from the browser, close the Base `serve`
+or dashboard terminal first. Double-click `Manage.cmd` and type a listed
+trial ID, or run `bun base/src/main.ts manage <id> --open`. This is not
+the disposable preview. The one-time link grants control of that trial until
+you close Base. Opening the page checks health without starting a stopped
+trial. The normal `Dashboard.cmd` remains read-only.
+
+- Start, restart or stop the trial, check health and inspect Activity.
+- Back up its state. Backups from a different version or commit are marked
+  **Other build**. Restore only after switching to the corresponding build.
+- **Check local update** compares the installed commit with the recorded
+  checkout's HEAD. Review the checkout path and both commits before confirming.
+  Base refuses the change if either commit has moved. No fetch, tag or push.
+- **Roll back** switches to the previous code, not the previous data. Both
+  operations take a backup and run a health check.
+
+The browser cannot choose a new source folder, change startup, install or
+uninstall. If the original worktree is gone, the trial can still run and
+roll back. Use the owner CLI to update from another trusted checkout.
+
 For new trials installed by this version of Base, use the owner CLI:
 
 | Command | What it does |
@@ -210,6 +230,8 @@ For new trials installed by this version of Base, use the owner CLI:
 | `app backup <id>` | Save a copy under `state/app-<id>/backups` in Base's private home. |
 | `app restore <id> <backup> --confirm` | Replace app state with a saved copy from the same commit and version, keeping a recovery copy. |
 | `app update <id> <folder> --confirm` | Stage a trusted checkout's local HEAD, back up state and switch builds. |
+| `app candidate <id>` | Compare the installed commit and the recorded checkout's HEAD. |
+| `app apply <id> <folder> <installed> <commit> --confirm` | Apply only the exact checkout and commit pair reported by `app candidate`. |
 | `app rollback <id> <commit> --confirm` | Switch to the full previous commit shown by `app status`, keeping current data. |
 | `app uninstall <id> --confirm` | Stop a manual trial and remove its builds and registration, keeping its home and backups. |
 

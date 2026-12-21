@@ -47,7 +47,7 @@ test("the signed-in dashboard reads the selected registry without granting trial
         expect(await rpc(command)).toMatchObject({ error: { code: "forbidden" } });
       }
     } finally {
-      page.close();
+      await page.close();
     }
     expect(readFileSync(file, "utf8")).toBe(data);
     expect(existsSync(row.snapshot.folder)).toBe(false);

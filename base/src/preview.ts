@@ -3,11 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { type AppDef, BrowserSessions, ensureHome, ensureToken, method, type Running, start } from "../../src/index.ts";
+import { type AppDef, BrowserSessions, ensureHome, ensureToken, method, RpcError, type Running, start, type Table } from "../../src/index.ts";
 import { inventory } from "./inventory.ts";
 import { reveal } from "./locations.ts";
+import { maintenance } from "./maintenance.ts";
 import { previewApp } from "./preview-app.ts";
-import { Folder } from "./registry.ts";
+import { Folder, InstallationId, readRegistry } from "./registry.ts";
+import { trials, withTrial } from "./trial.ts";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -25,18 +27,54 @@ export async function launchPreview(def: AppDef) {
     ensureHome(home);
     ensureToken(home, def.name);
     demo = await previewApp(home);
-    const page = await launchDashboard(def, home, demo.methods);
-    return { url: page.url, async close() { page.close(); await discard(); } };
+    const page = await launchDashboard(def, home, { demo: demo.methods });
+    return { url: page.url, async close() { await page.close(); await discard(); } };
   } catch (error) {
     await discard();
     throw error;
   }
 }
 
-export async function launchDashboard(def: AppDef, home: string, demo?: AppDef["methods"]) {
+// The local launcher chooses the trial. No browser request can expand this grant.
+function trialControls(id: string) {
+  let closing = false;
+  const pending = new Set<Promise<unknown>>();
+  const allowed: Table = {
+    ...trials, "app.status": inventory["app.status"], "app.locations": inventory["app.locations"], "app.reveal": reveal,
+    "app.candidate": maintenance["app.candidate"], "app.apply": maintenance["app.apply"], "app.rollback": maintenance["app.rollback"],
+  };
+  const controls: Table = {};
+  for (const [name, action] of Object.entries(allowed)) {
+    controls[name] = {
+      ...action, who: ["operator"],
+      async run(ctx, input) {
+        if (closing) throw new RpcError("busy", "The dashboard is closing.");
+        if (ctx.caller.kind !== "owner" && input.id !== id) throw new RpcError("forbidden", "This dashboard manages only the selected trial.");
+        const operation = Promise.resolve(action.run(ctx, input));
+        pending.add(operation);
+        try { return await operation; } finally { pending.delete(operation); }
+      },
+    };
+  }
+  return {
+    controls,
+    async finish() {
+      closing = true;
+      await Promise.allSettled(pending);
+    },
+  };
+}
+
+type Dashboard = { demo: Table; trial?: never } | { demo?: never; trial?: string };
+
+export async function launchDashboard(def: AppDef, home: string, { demo, trial }: Dashboard = {}) {
+  if (trial !== undefined) await withTrial(home, trial, async row => row);
+  const management = trial ? trialControls(trial) : undefined;
   let server: Running | undefined;
   let sessions: BrowserSessions | undefined;
-  function close() {
+  async function close() {
+    // Ctrl+C must not interrupt a browser operation between moving the builds and saving the registry.
+    if (management) await management.finish();
     server?.stop();
     sessions?.close();
   }
@@ -45,15 +83,15 @@ export async function launchDashboard(def: AppDef, home: string, demo?: AppDef["
     let pending = digest(key);
     const expires = Date.now() + 5 * 60_000;
     let origin = "";
-    // Only the disposable preview grants the browser any operations that change an app.
     const reads = Object.fromEntries(Object.entries(inventory).map(([name, m]) => [name, { ...m, who: ["operator"] }]));
+    const pageMethods = management?.controls ?? { ...reads, "app.reveal": reveal };
     const info = method({
       about: "Show this Base home and whether it is disposable.", who: ["operator"],
-      output: z.object({ home: Folder, preview: z.boolean() }),
-      run: () => ({ home, preview: !!demo }),
+      output: z.object({ home: Folder, preview: z.boolean(), trial: InstallationId.optional() }),
+      run: () => ({ home, preview: !!demo, trial }),
     });
     server = await start({
-      ...def, methods: { ...(demo ?? def.methods), ...reads, "base.info": info, "app.reveal": reveal }, web: join(import.meta.dir, "web"),
+      ...def, methods: { ...(demo ?? def.methods), ...pageMethods, "base.info": info }, web: join(import.meta.dir, "web"),
       headers: {
         "referrer-policy": "no-referrer",
         "content-security-policy": "default-src 'self'; font-src 'self' data:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
@@ -84,26 +122,39 @@ export async function launchDashboard(def: AppDef, home: string, demo?: AppDef["
     if (demo) await server.core.call({ kind: "owner" }, "app.start", { id: "notes" });
     return { url: `${origin}/#${key}`, close };
   } catch (error) {
-    close();
+    await close();
     throw error;
   }
 }
 
-export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard"): NonNullable<AppDef["commands"]>[string] {
+export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard" | "manage"): NonNullable<AppDef["commands"]>[string] {
   return {
-    about: mode === "preview" ? "Try Base in a browser with a disposable local app." : "View this computer's app inventory in a browser.",
+    about: mode === "manage" ? "Manage one local trial in the browser: manage <id>." :
+      mode === "preview" ? "Try Base in a browser with a disposable local app." : "View this computer's app inventory in a browser.",
     async run(args, io) {
-      const open = args.length === 1 && args[0] === "--open" && process.platform === "win32";
-      if (args.length && !open) {
-        io.err(`Use ${mode}, or ${mode} --open on Windows.`);
-        return 2;
-      }
+      const open = args.at(-1) === "--open" && process.platform === "win32";
+      const words = open ? args.slice(0, -1) : args;
+      const home = io.target.home!;
       const done = Promise.withResolvers<void>();
       const stop = () => done.resolve();
       process.on("SIGINT", stop);
       process.on("SIGTERM", stop);
       try {
-        const page = mode === "preview" ? await launchPreview(def) : await launchDashboard(def, io.target.home!);
+        let trial = mode === "manage" ? words[0] : undefined;
+        if (mode === "manage" && !words.length && open && process.stdin.isTTY) {
+          const ids = (await readRegistry(home)).filter(row => row.snapshot?.kind === "trial").map(row => row.id);
+          if (!ids.length) {
+            io.err("No trials are installed in this Base home.");
+            return 1;
+          }
+          io.out(`Local trials: ${ids.join(", ")}`);
+          trial = prompt("Trial ID to manage on this computer:")?.trim();
+        }
+        if (mode === "manage" ? words.length > 1 || !InstallationId.safeParse(trial).success : words.length > 0) {
+          io.err(`Use ${mode}${mode === "manage" ? " <id>" : ""}. Add --open on Windows to open the browser.`);
+          return 2;
+        }
+        const page = mode === "preview" ? await launchPreview(def) : await launchDashboard(def, home, { trial });
         try {
           let opened = false;
           if (open) {
@@ -121,6 +172,12 @@ export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard"): No
         } finally {
           await page.close();
         }
+      } catch (error) {
+        if (error instanceof RpcError) io.err(error.message);
+        else if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+          io.err("Cannot find the Base home or trial files. Check setup and the installation paths.");
+        } else throw error;
+        return 1;
       } finally {
         process.off("SIGINT", stop);
         process.off("SIGTERM", stop);

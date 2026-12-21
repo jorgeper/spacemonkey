@@ -3,6 +3,7 @@ import { version } from "../../package.json";
 import { call, CallError } from "../../../src/web/client.ts";
 import type { Activity } from "../activity.ts";
 import type { Locations } from "../locations.ts";
+import type { Candidate } from "../maintenance.ts";
 import type { Installation } from "../registry.ts";
 import { detail, showLocations } from "./locations.ts";
 
@@ -13,7 +14,7 @@ const template = document.querySelector<HTMLTemplateElement>("#backup-row")!;
 const message = el("message");
 const time = (value: string) => new Date(value).toLocaleTimeString();
 let id: string;
-let info: { home: string; preview: boolean };
+let info: { home: string; preview: boolean; trial?: string };
 
 function choice<T extends string>(name: string, options: T[], current: T, change: (value: T) => void) {
   const label = document.createElement("label");
@@ -122,13 +123,59 @@ activityButton.onclick = async () => {
   }
 };
 
+async function checkUpdate(button: HTMLButtonElement) {
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  let candidate: Candidate;
+  try {
+    candidate = await call<Candidate>("app.candidate", { id });
+    message.textContent = "";
+  } catch (error) {
+    errorMessage(error);
+    return;
+  } finally {
+    button.removeAttribute("aria-busy");
+    button.disabled = false;
+  }
+  const { installed, commit, folder } = candidate;
+  if (installed === commit) {
+    toast("This trial already matches its checkout.");
+    return;
+  }
+  if (await ask({
+    title: `Update ${id} on this computer?`,
+    body: `Switch from ${installed.slice(0, 12)} to ${commit.slice(0, 12)} from ${folder}. ` +
+      "Base will back up the data and run the new code to check it, even if stopped. Only proceed if you trust this checkout.",
+    ok: "Update trial",
+  })) await perform("apply", button, { ...candidate, confirm: true });
+}
+
+function trialBuilds({ previous, snapshot }: Installation) {
+  el("builds").hidden = false;
+  const update = document.querySelector<HTMLButtonElement>("#update")!;
+  update.onclick = () => checkUpdate(update);
+  const rollback = el("rollback");
+  rollback.hidden = !previous;
+  el("build-note").textContent = "Updates use the recorded checkout's committed files, not uncommitted edits." +
+    (previous ? ` Previous build: v${previous.version} / ${previous.commit.slice(0, 12)}.` : "");
+  if (previous) rollback.onclick = async () => {
+    if (await ask({
+      title: `Roll back ${id} on this computer?`,
+      body: `Replace ${snapshot?.commit?.slice(0, 12)} with v${previous.version} / ${previous.commit.slice(0, 12)}. ` +
+        "Base will back up the current data and run the previous build to check it. This does not restore older data.",
+      ok: "Roll back",
+    })) await perform("rollback", rollback, { commit: previous.commit, confirm: true });
+  };
+}
+
 function display(app: Installation) {
   const { runtime, snapshot, backups } = app;
   const running = runtime?.state === "running";
   const healthy = running && runtime.health === "healthy";
   el("app").hidden = false;
   el("name").textContent = app.name[0]!.toUpperCase() + app.name.slice(1);
-  el("version").textContent = `v${snapshot?.version} / ${snapshot?.kind}`;
+  el("version").textContent = [`v${snapshot?.version}`, snapshot?.kind, snapshot?.commit?.slice(0, 12)].filter(Boolean).join(" / ");
+  if (info.trial) trialBuilds(app);
   el("state").className = `t-chip ${healthy ? "ok" : running ? "danger" : "muted"}`;
   el("state").textContent = healthy ? "Running / Healthy" : running ? "Running / Unhealthy" : "Stopped";
   el("network").textContent = app.network === "local" ? "Local only" : app.network;
@@ -158,16 +205,22 @@ function display(app: Installation) {
     const metadata = row.querySelector<HTMLElement>(".metadata")!;
     const reason = item.reason === "manual" ? "Manual" : item.reason?.replace("before-", "Before ");
     metadata.textContent = metadata.title = item.appVersion && item.formatVersion && item.reason
-      ? `${reason} / v${item.appVersion} / Format ${item.formatVersion}` : "Version not recorded";
+      ? [reason, `v${item.appVersion}`, item.commit?.slice(0, 12), `Format ${item.formatVersion}`].filter(Boolean).join(" / ")
+      : "Version not recorded";
     const path = row.querySelector<HTMLElement>(".path")!;
     path.textContent = path.title = item.folder ?? item.id;
     const copy = row.querySelector<HTMLElement>(".copy")!;
     if (item.folder) copy.dataset.copy = item.folder;
     else copy.hidden = true;
     const restore = row.querySelector<HTMLButtonElement>(".restore")!;
+    if (info.trial && (item.commit !== snapshot?.commit || item.appVersion !== snapshot?.version)) {
+      restore.disabled = true;
+      restore.textContent = "Other build";
+      restore.title = "Restore requires the same app version and commit as this backup.";
+    }
     restore.onclick = async () => {
       if (await ask({
-        title: `Restore ${app.name} from ${label.textContent}?`,
+        title: `Restore ${id} on this computer from ${label.textContent}?`,
         body: "This replaces the current data. Base will save the replaced data as another backup first.",
         ok: "Restore", danger: true,
       })) await perform("restore", restore, { backup: item.id, confirm: true });
@@ -186,7 +239,7 @@ function errorMessage(error: unknown) {
 }
 
 async function perform(action: string, trigger?: HTMLElement, params = {}) {
-  const buttons = document.querySelectorAll<HTMLButtonElement>("main button");
+  const buttons = document.querySelectorAll<HTMLButtonElement>("main button:enabled");
   buttons.forEach((button) => button.disabled = true);
   trigger?.setAttribute("aria-busy", "true");
   open.inert = page.inert = true;
@@ -197,11 +250,15 @@ async function perform(action: string, trigger?: HTMLElement, params = {}) {
     if (action === "restore") toast("Backup restored. Refresh the app tab.");
     if (action === "backup") toast("Backup saved.");
     if (action === "restart") toast("App restarted.");
-    const findings = await call<{ message: string }[]>("app.diagnostics");
-    el("diagnostics").textContent = findings.map((f) => f.message).join(" ");
+    if (action === "apply") toast("Trial updated. Refresh the app tab.");
+    if (action === "rollback") toast("Code rolled back. Your data is unchanged.");
+    if (info.preview) {
+      const findings = await call<{ message: string }[]>("app.diagnostics");
+      el("diagnostics").textContent = findings.map((f) => f.message).join(" ");
+    }
   } catch (error) {
     errorMessage(error);
-    if (!app && error instanceof CallError && ["start_failed", "internal"].includes(error.code)) {
+    if (!app && error instanceof CallError && (info.trial || ["start_failed", "internal"].includes(error.code))) {
       try {
         app = await call<Installation>("app.status", { id });
       } catch (statusError) {
@@ -227,14 +284,15 @@ try {
     if (!login.ok) throw new CallError("signed_out", "Sign-in failed.");
   }
   info = await call<typeof info>("base.info");
-  el("mode").textContent = info.preview ? "Preview" : "Read only";
+  el("mode").textContent = info.preview ? "Preview" : info.trial ? "Manage trial" : "Read only";
   el("mode").hidden = false;
-  const apps = await call<Summary[]>("app.list");
-  if (info.preview) {
-    el("intro").textContent = "This local preview is temporary. Press Ctrl+C in its terminal to delete the app and backups.";
-    const [app] = apps;
-    if (!app) throw new CallError("empty", "No preview app is registered.");
-    id = app.id;
+  if (info.preview || info.trial) {
+    el("preview-tip").hidden = !info.preview;
+    el("intro").textContent = info.preview ? "This local preview is temporary. Press Ctrl+C in its terminal to delete the app and backups."
+      : `Managing ${info.trial} only. Closing Base leaves the trial and its data on this computer.`;
+    const selected = info.trial ?? (await call<Summary[]>("app.list"))[0]?.id;
+    if (!selected) throw new CallError("empty", "No preview app is registered.");
+    id = selected;
     const button = document.querySelector<HTMLButtonElement>("#locations")!;
     button.onclick = () => locations(id, button);
     for (const action of ["start", "restart", "stop", "backup", "health"]) {
@@ -243,7 +301,7 @@ try {
     await perform("health");
   } else {
     el("intro").textContent = "Recorded installations. Open an app to check its folders and local Git history. Running status is the last observation.";
-    inventory(apps);
+    inventory(await call<Summary[]>("app.list"));
   }
 } catch (error) {
   errorMessage(error);

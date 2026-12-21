@@ -3,4 +3,8 @@ import { app } from "../../src/index.ts";
 import { def } from "./app.ts";
 import { dashboardCommand } from "./preview.ts";
 
-await app({ ...def, commands: { preview: dashboardCommand(def, "preview"), dashboard: dashboardCommand(def, "dashboard") } });
+await app({ ...def, commands: {
+  preview: dashboardCommand(def, "preview"),
+  dashboard: dashboardCommand(def, "dashboard"),
+  manage: dashboardCommand(def, "manage"),
+} });

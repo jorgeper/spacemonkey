@@ -10,10 +10,13 @@ import { inspectSource } from "./inspect.ts";
 import { summary } from "./inventory.ts";
 import { observe } from "./lifecycle.ts";
 import { Folder, Installation, InstallationId } from "./registry.ts";
-import { installDependencies, snapshot } from "./snapshot.ts";
+import { checkoutHead, installDependencies, snapshot } from "./snapshot.ts";
 import { type TrialProcess, trialProcess, withTrial } from "./trial.ts";
 
 const target = z.object({ id: InstallationId, confirm: z.literal(true) });
+const FullCommit = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+const Candidate = z.object({ folder: Folder, installed: FullCommit, commit: FullCommit });
+export type Candidate = z.infer<typeof Candidate>;
 const migration = () => new RpcError("migration_required",
   "The database migrations differ or cannot be compared. This trial must be migrated separately. No data was restored.");
 
@@ -145,7 +148,7 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
   }
 }
 
-function changeBuild(base: string, id: string, request: { folder: string } | { commit: string }) {
+function changeBuild(base: string, id: string, request: { folder: string; expected?: Candidate } | { commit: string }) {
   return withTrial(base, id, async (row, save, app) => {
     const previous = row.previous;
     if ("commit" in request) {
@@ -157,12 +160,16 @@ function changeBuild(base: string, id: string, request: { folder: string } | { c
       if (manifest.name !== row.name || manifest.declaredVersion !== previous.version) throw migration();
       await switchBuild(base, row, save, app, { ...previous, folder }, true);
     } else {
+      if (request.expected && (row.source?.folder !== request.folder || app.commit !== request.expected.installed)) {
+        throw new RpcError("changed", "The installation changed. Check for an update again.");
+      }
       const { name, source } = await checkoutSource(base, request.folder);
+      if (request.expected && source.folder !== request.folder) throw new RpcError("changed", "The source folder has moved.");
       if (name !== row.name) throw new RpcError("invalid", "Choose a checkout of the installed app.");
       const folder = buildFolder(app, crypto.randomUUID());
       await mkdir(folder, { mode: 0o700 });
       try {
-        const staged = await snapshot(source.folder, folder);
+        const staged = await snapshot(source.folder, folder, request.expected?.commit);
         if (staged.app.name !== row.name) throw new RpcError("invalid", "The commit names another app.");
         if (staged.commit === app.commit) return row;
         await installDependencies(folder);
@@ -179,6 +186,28 @@ function changeBuild(base: string, id: string, request: { folder: string } | { c
 }
 
 export const maintenance = {
+  "app.candidate": method({
+    about: "Compare the installed trial with the current commit of its recorded checkout.",
+    input: z.object({ id: InstallationId }), output: Candidate,
+    async run(ctx, { id }) {
+      const { source, snapshot } = Installation.parse(await ctx.call("app.status", { id }));
+      if (snapshot?.kind !== "trial" || !source || !snapshot.commit) throw new RpcError("unsupported", "Select a trial with a recorded checkout.");
+      try {
+        return { folder: source.folder, installed: snapshot.commit, commit: await checkoutHead(source.folder) };
+      } catch (error) {
+        if (!(error instanceof RpcError || (error instanceof Error && "code" in error))) throw error;
+        throw new RpcError("unavailable", "Cannot read the recorded checkout. Use the owner CLI to choose another trusted checkout.");
+      }
+    },
+    show: (row: Candidate) => `Installed: ${row.installed}\nLocal HEAD: ${row.commit}\nCheckout: ${row.folder}`,
+  }),
+  "app.apply": method({
+    about: "Apply the confirmed commit of the trial's recorded checkout.",
+    input: target.extend(Candidate.shape), output: Installation, changes: true,
+    run: (ctx, { id, folder, installed, commit }) => track(ctx, id, "update", () =>
+      changeBuild(ctx.home, id, { folder, expected: { folder, installed, commit } })),
+    show: summary,
+  }),
   "app.update": method({
     about: "Update a trial to a trusted checkout's HEAD, keeping its state and the previous build.",
     input: target.extend({ folder: Folder }), output: Installation, changes: true,
@@ -187,7 +216,7 @@ export const maintenance = {
   }),
   "app.rollback": method({
     about: "Switch back to the previous commit without reverting app data.",
-    input: target.extend({ commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/) }), output: Installation, changes: true,
+    input: target.extend({ commit: FullCommit }), output: Installation, changes: true,
     run: (ctx, { id, commit }) => track(ctx, id, "rollback", () => changeBuild(ctx.home, id, { commit })),
     show: summary,
   }),

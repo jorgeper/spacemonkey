@@ -15,13 +15,19 @@ export async function git(folder: string, args: string[], input?: Buffer) {
   return output;
 }
 
-// Read the commit's blobs directly. No worktree files, checkout filters, hooks or links.
-export async function snapshot(folder: string, target: string) {
-  const head = await git(folder, ["rev-parse", "--show-prefix", "--verify", "HEAD^{commit}"]);
+export async function checkoutHead(folder: string) {
+  const head = await git(folder, ["--git-dir=.git", "rev-parse", "--show-prefix", "--verify", "HEAD^{commit}"]);
   const commit = /^\n([a-f0-9]{40}|[a-f0-9]{64})\n$/.exec(head.toString())?.[1];
   if (!commit) {
     throw new RpcError("invalid", "Choose the root of an app checkout with a local commit.");
   }
+  return commit;
+}
+
+// Read the commit's blobs directly. No worktree files, checkout filters, hooks or links.
+export async function snapshot(folder: string, target: string, expected?: string) {
+  const commit = await checkoutHead(folder);
+  if (expected && expected !== commit) throw new RpcError("changed", "The checkout changed. Check for an update again.");
   const tree = await git(folder, [
     "ls-tree", "-rzl", commit, "--", "package.json", "bun.lock", "tsconfig.json", "src", "patches", "vendor",
   ]);

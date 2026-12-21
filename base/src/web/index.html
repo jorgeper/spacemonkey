@@ -61,6 +61,15 @@
             </dl>
             <div id="diagnostics"></div>
           </div>
+          <section id="builds" aria-labelledby="build-title" hidden>
+            <div class="t-cluster heading">
+              <h2 id="build-title">Trial builds</h2>
+              <div class="t-spacer"></div>
+              <button id="update" class="t-btn">Check local update</button>
+              <button id="rollback" class="t-btn" hidden>Roll back</button>
+            </div>
+            <p class="t-page-sub" id="build-note"></p>
+          </section>
           <div class="t-cluster heading">
             <h2 id="backup-title">Backups</h2>
             <div class="t-spacer"></div>
@@ -86,7 +95,7 @@
               </div>
             </li>
           </template>
-          <aside>
+          <aside id="preview-tip">
             <strong>Try it</strong>
             <p>Add a note in the app, then back it up here. Add another note, restore the backup and refresh the app tab.</p>
           </aside>
