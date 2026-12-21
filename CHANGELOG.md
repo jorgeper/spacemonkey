@@ -4,6 +4,7 @@
 
 ### Added
 
+- Browse apps, source and GitHub issues side by side in Base. Connect an app without installing it, compare commits and manage a selected checkout.
 - Rehearse a Windows installation, update, rollback and restore in Base with a disposable app and a separate temporary home.
 - Manage one local trial from Base's browser page, including backups, confirmed updates from the recorded checkout and code rollback.
 - See where each app's development checkouts, installed code, data and backups live, open locations in Explorer or Finder, and compare installed and last running builds in Base.

@@ -29,7 +29,7 @@ async function place(label: string, path: string, file = false): Promise<z.infer
   }
 }
 
-async function worktrees(folder: string) {
+export async function worktrees(folder: string) {
   // Never let Git discover a different repository above a removed checkout.
   try {
     const list = await git(folder, ["--git-dir=.git", "worktree", "list", "--porcelain", "-z"]);

@@ -97,7 +97,7 @@ test("the signed-in dashboard reads the selected registry without granting trial
         snapshot: row.snapshot, development: [], releases: null,
         files: expect.arrayContaining([{ label: "Installed code", path: row.snapshot.folder, state: "missing" }]),
       } });
-      for (const command of ["app.start", "app.uninstall", "source.inspect", "app.update", "token.create"]) {
+      for (const command of ["app.start", "app.uninstall", "source.inspect", "source.connect", "source.change", "app.update", "token.create"]) {
         expect(await rpc(command)).toMatchObject({ error: { code: "forbidden" } });
       }
     } finally {

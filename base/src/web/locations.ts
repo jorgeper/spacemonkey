@@ -1,8 +1,6 @@
-import { type IconName, settingsGroup, Sheet } from "tofu";
+import { type IconName, settingsGroup } from "tofu";
 import { call, CallError } from "../../../src/web/client.ts";
 import type { Locations } from "../locations.ts";
-
-const sheet = new Sheet({ tall: true });
 
 function iconButton(name: IconName, title: string) {
   const button = document.createElement("button");
@@ -88,7 +86,8 @@ function pathRow({ label, path, state, branch, commit }: Locations["files"][numb
   if (branch || commit) {
     const git = document.createElement("span");
     git.className = "t-row-sub";
-    git.textContent = [branch, commit?.slice(0, 10)].filter(Boolean).join(" / ");
+    git.textContent = [branch === "Detached HEAD" ? "No branch checked out" : branch && `Branch: ${branch}`,
+      commit && `Commit: ${commit.slice(0, 10)}`].filter(Boolean).join(" · ");
     row.querySelector(".value")!.before(git);
   }
   if (state === "present" && fileManager) {
@@ -115,8 +114,8 @@ function pathRow({ label, path, state, branch, commit }: Locations["files"][numb
   return row;
 }
 
-export function showLocations(report: Locations) {
-  const { id, snapshot, runtime, previous, source, releases, development, files } = report;
+export function locationGroups(report: Locations) {
+  const { snapshot, runtime, previous, source, releases, development, files } = report;
   const preview = snapshot?.kind === "preview";
   const builds = [detail("Installed copy", preview ? "Not installed in this preview" :
     snapshot ? build(snapshot.version, snapshot.commit) : "Not recorded", {
@@ -156,16 +155,13 @@ export function showLocations(report: Locations) {
     { help: "The checkout's manifest can differ from the committed version Base installed." }));
   if (source && !development.some(p => p.commit)) code.push(detail("Git", "Checkout information unavailable",
     { help: "Base could not read the local branches and commits for this source." }));
-  sheet.open({
-    title: `${id} / Locations & versions`,
-    draw: () => [
-      settingsGroup("Builds", builds, preview ? "This preview is not an installation or a release." :
-        "A release tag names a commit. Publishing it does not change this computer. A trial stays a trial even if its commit has a tag."),
-      settingsGroup("Development", code, preview ? undefined :
-        "Branches and commits are local Git records. Editing a checkout does not change the installed copy."),
-      settingsGroup("On this computer", files.map(entry => pathRow(entry, report)), preview
-        ? "Closing the preview from its terminal removes all of these paths."
-        : "Updating replaces code, not the app home. The backup folder is created on the first backup."),
-    ],
-  });
+  return [
+    settingsGroup("Builds", builds, preview ? "This preview is not an installation or a release." :
+      "A release tag names a commit. Publishing it does not change this computer. A trial stays a trial even if its commit has a tag."),
+    settingsGroup("Development", code, preview ? undefined :
+      "Branches and commits are local Git records. Editing a checkout does not change the installed copy."),
+    settingsGroup("On this computer", files.map(entry => pathRow(entry, report)), preview
+      ? "Closing the preview from its terminal removes all of these paths."
+      : "Updating replaces code, not the app home. The backup folder is created on the first backup."),
+  ];
 }

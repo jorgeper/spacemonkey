@@ -9,7 +9,10 @@ const privateName = /^(?:\.env.*|\.npmrc|\.git|node_modules|id_.*|credentials.*|
 export async function git(folder: string, args: string[], input?: Buffer) {
   const child = Bun.spawn([
     "git", "--no-optional-locks", "--no-lazy-fetch", "--no-replace-objects", "-C", folder, ...args,
-  ], { stdin: input ?? "ignore", stdout: "pipe", stderr: "ignore", timeout: 30_000 });
+  ], {
+    stdin: input ?? "ignore", stdout: "pipe", stderr: "ignore", timeout: 30_000,
+    env: { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never" },
+  });
   const output = Buffer.from(await new Response(child.stdout).arrayBuffer());
   if (await child.exited !== 0) throw new RpcError("invalid", "Cannot read the local Git commit.");
   return output;

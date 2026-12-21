@@ -4,6 +4,8 @@
 
 ### Added
 
+- Open app, Source, Issues, Activity and Locations pages in a drawer or arrange them side by side. Search issues by number, title, label or branch.
+- Connect a Space Monkey clone without installing it. Check GitHub, fetch, fast-forward a clean main clone and review local branches and worktrees separately from app updates.
 - Rehearse a Windows install from the browser, update the generated Notes app, roll back its code and restore a backup without touching your normal installations.
 - Open Manage on Windows to control one installed trial, check and confirm a local update, roll back code and see which backups match the current build.
 - Open the read-only dashboard or use `app locations` to compare worktrees, release tags, installed and running builds. The dashboard explains each location, marks missing paths and opens existing ones in Explorer or Finder.

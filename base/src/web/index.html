@@ -11,12 +11,14 @@
   <body>
     <tofu-shell name="Space Monkey Base">
       <span slot="actions" id="mode" class="t-chip warn" hidden></span>
-      <button slot="actions" class="t-btn quiet small" id="settings" aria-label="Base settings" aria-haspopup="dialog">
-        <tofu-icon name="settings"></tofu-icon> Settings
+      <span slot="actions" id="arrange"></span>
+      <button slot="actions" class="t-btn quiet small icon" id="settings" title="Base settings" aria-label="Base settings" aria-haspopup="dialog">
+        <tofu-icon name="settings"></tofu-icon>
       </button>
-      <main class="t-page">
+      <main id="desk">
+        <div class="t-page" id="home">
         <header class="t-page-head">
-          <h1 class="t-page-title">This computer</h1>
+          <h1 class="t-page-title">Apps on this computer</h1>
           <p class="t-page-sub" id="intro"></p>
         </header>
         <progress id="loading" class="t-progress thin" aria-label="Connecting to Base"></progress>
@@ -27,8 +29,11 @@
           <p>Anyone on this computer can use this copy of Notes. Only enter test data.</p>
           <button id="install" class="t-btn primary">Install Notes</button>
         </section>
-        <section id="inventory" aria-label="Installed apps" hidden></section>
-        <section id="app" aria-labelledby="name" hidden>
+        <section id="inventory" aria-label="Apps"></section>
+        </div>
+      </main>
+      <template id="controls">
+        <section class="controls" aria-label="Manage app">
           <div class="panel">
             <div class="t-cluster">
               <span class="tile"><tofu-icon name="file-text"></tofu-icon></span>
@@ -48,7 +53,9 @@
               <button id="stop" class="t-btn">Stop</button>
               <div class="t-spacer"></div>
               <button id="health" class="t-btn quiet"><tofu-icon name="refresh"></tofu-icon> Check health</button>
-              <button id="locations" class="t-btn quiet" aria-haspopup="dialog"><tofu-icon name="folder"></tofu-icon> Locations &amp; versions</button>
+              <button id="source" class="t-btn quiet"><tofu-icon name="code"></tofu-icon> Source</button>
+              <button id="issues" class="t-btn quiet"><tofu-icon name="inbox"></tofu-icon> Issues</button>
+              <button id="locations" class="t-btn quiet"><tofu-icon name="folder"></tofu-icon> Locations &amp; versions</button>
               <button id="activity" class="t-btn quiet" aria-haspopup="dialog"><tofu-icon name="activity"></tofu-icon> Activity</button>
             </div>
             <dl class="connection">
@@ -106,7 +113,7 @@
             <p>Add a note in the app, then back it up here. Add another note, restore the backup and refresh the app tab.</p>
           </aside>
         </section>
-      </main>
+      </template>
     </tofu-shell>
   </body>
 </html>

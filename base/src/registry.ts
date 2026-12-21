@@ -32,6 +32,7 @@ const Source = z.strictObject({
 export const Installation = z.strictObject({
   id: InstallationId,
   name: AppName,
+  sourceOnly: z.literal(true).optional(),
   source: Source.nullable().default(null),
   snapshot: z.strictObject({
     folder: Folder,

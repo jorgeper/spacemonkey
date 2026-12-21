@@ -1,15 +1,18 @@
 import { createHash, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { type AppDef, BrowserSessions, ensureHome, ensureToken, method, RpcError, type Running, start, type Table } from "../../src/index.ts";
+import { type AppDef, BrowserSessions, Core, ensureHome, ensureToken, method, RpcError, type Running, start, type Table } from "../../src/index.ts";
+import { editSource } from "./development.ts";
 import { inventory } from "./inventory.ts";
 import { reveal } from "./locations.ts";
 import { maintenance } from "./maintenance.ts";
 import { previewApp } from "./preview-app.ts";
 import { rehearsalInstall } from "./rehearsal.ts";
 import { Folder, InstallationId, readRegistry } from "./registry.ts";
+import { sources } from "./source.ts";
 import { trials, withTrial } from "./trial.ts";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -63,13 +66,16 @@ export async function launchRehearsal(def: AppDef) {
 type Rehearsal = Awaited<ReturnType<typeof rehearsalInstall>>;
 
 // The local launcher chooses the trial. No browser request can expand this grant.
-function trialControls(id: string, rehearsal?: Rehearsal) {
+function scopedControls(id: string, rehearsal?: Rehearsal, development?: string) {
   let closing = false;
   const pending = new Set<Promise<unknown>>();
   const allowed: Table = {
-    ...trials, "app.status": inventory["app.status"], "app.locations": inventory["app.locations"], "app.reveal": reveal,
-    "app.candidate": maintenance["app.candidate"], "app.apply": maintenance["app.apply"], "app.rollback": maintenance["app.rollback"],
+    ...sources, "app.status": inventory["app.status"], "app.locations": inventory["app.locations"], "app.reveal": reveal,
   };
+  if (!development) Object.assign(allowed, trials, {
+    "app.candidate": maintenance["app.candidate"], "app.apply": maintenance["app.apply"], "app.rollback": maintenance["app.rollback"],
+  });
+  if (development || rehearsal) allowed["source.change"] = editSource;
   if (rehearsal) allowed["app.rehearse"] = rehearsal;
   const controls: Table = {};
   for (const [name, action] of Object.entries(allowed)) {
@@ -77,7 +83,8 @@ function trialControls(id: string, rehearsal?: Rehearsal) {
       ...action, who: ["operator"],
       async run(ctx, input) {
         if (closing) throw new RpcError("busy", "The dashboard is closing.");
-        if (ctx.caller.kind !== "owner" && input.id !== id) throw new RpcError("forbidden", "This dashboard manages only the selected trial.");
+        const target = name === "source.change" ? input.request.id : input.id;
+        if (ctx.caller.kind !== "owner" && target !== id) throw new RpcError("forbidden", "This dashboard manages only the selected app.");
         const operation = Promise.resolve(action.run(ctx, input));
         pending.add(operation);
         try { return await operation; } finally { pending.delete(operation); }
@@ -93,11 +100,14 @@ function trialControls(id: string, rehearsal?: Rehearsal) {
   };
 }
 
-type Dashboard = { demo: Table; trial?: never; rehearsal?: never } | { demo?: never; trial?: string; rehearsal?: Rehearsal };
+type Dashboard = { demo: Table; trial?: never; rehearsal?: never; development?: never }
+  | { demo?: never; trial?: string; rehearsal?: Rehearsal; development?: never }
+  | { demo?: never; trial?: never; rehearsal?: never; development: string };
 
-export async function launchDashboard(def: AppDef, home: string, { demo, trial, rehearsal }: Dashboard = {}) {
+export async function launchDashboard(def: AppDef, home: string, { demo, trial, rehearsal, development }: Dashboard = {}) {
   if (trial !== undefined && !rehearsal) await withTrial(home, trial, async row => row);
-  const management = trial ? trialControls(trial, rehearsal) : undefined;
+  const selected = trial ?? development;
+  const management = selected ? scopedControls(selected, rehearsal, development) : undefined;
   let server: Running | undefined;
   let sessions: BrowserSessions | undefined;
   async function close() {
@@ -115,10 +125,11 @@ export async function launchDashboard(def: AppDef, home: string, { demo, trial, 
     const pageMethods = management?.controls ?? { ...reads, "app.reveal": reveal };
     const info = method({
       about: "Show this Base home and whether it is disposable.", who: ["operator"],
-      output: z.object({ home: Folder, preview: z.boolean(), trial: InstallationId.optional(), rehearsal: z.enum(["ready", "installed"]).optional() }),
+      output: z.object({ home: Folder, preview: z.boolean(), trial: InstallationId.optional(), development: InstallationId.optional(),
+        rehearsal: z.enum(["ready", "installed"]).optional() }),
       async run() {
         const state = rehearsal ? (await readRegistry(home)).length ? "installed" : "ready" : undefined;
-        return { home, preview: !!demo, trial, rehearsal: state } as const;
+        return { home, preview: !!demo, trial, development, rehearsal: state } as const;
       },
     });
     server = await start({
@@ -158,9 +169,10 @@ export async function launchDashboard(def: AppDef, home: string, { demo, trial, 
   }
 }
 
-export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard" | "manage" | "rehearse"): NonNullable<AppDef["commands"]>[string] {
+export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard" | "manage" | "rehearse" | "develop"): NonNullable<AppDef["commands"]>[string] {
   return {
     about: mode === "manage" ? "Manage one local trial in the browser: manage <id>." :
+      mode === "develop" ? "Manage one trusted checkout in the browser: develop <id>." :
       mode === "rehearse" ? "Rehearse a local installation, update and rollback with disposable data." :
       mode === "preview" ? "Try Base in a browser with a disposable local app." : "View this computer's app inventory in a browser.",
     async run(args, io) {
@@ -172,22 +184,42 @@ export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard" | "m
       process.on("SIGINT", stop);
       process.on("SIGTERM", stop);
       try {
-        let trial = mode === "manage" ? words[0] : undefined;
-        if (mode === "manage" && !words.length && open && process.stdin.isTTY) {
-          const ids = (await readRegistry(home)).filter(row => row.snapshot?.kind === "trial").map(row => row.id);
-          if (!ids.length) {
-            io.err("No trials are installed in this Base home.");
-            return 1;
+        const scoped = mode === "manage" || mode === "develop";
+        let selected = scoped ? words[0] : undefined;
+        if (scoped && !words.length && open && process.stdin.isTTY) {
+          const develop = mode === "develop";
+          if (develop && !existsSync(home)) {
+            if (prompt(`Create a private Base home at ${home}? Type yes:`)?.trim() !== "yes") return 0;
+            ensureHome(home);
+            ensureToken(home, def.name);
           }
-          io.out(`Local trials: ${ids.join(", ")}`);
-          trial = prompt("Trial ID to manage on this computer:")?.trim();
+          const records = (await readRegistry(home)).filter(row => develop ? row.source : row.snapshot?.kind === "trial");
+          if (develop) {
+            for (const row of records) io.out(`${row.id}: ${row.source?.main ?? row.source?.folder}`);
+            selected = prompt("Trusted source ID, or + to connect an existing Space Monkey clone:")?.trim();
+            if (selected === "+") {
+              const folder = prompt("Full path of the trusted main clone:")?.trim().replace(/^"(.*)"$/, "$1");
+              selected = prompt("New source ID:")?.trim();
+              if (!folder || !InstallationId.safeParse(selected).success) return 2;
+              const core = new Core(def, home);
+              try { await core.call({ kind: "owner" }, "source.connect", { id: selected, folder }); }
+              finally { core.stop(); }
+            }
+          } else {
+            if (!records.length) {
+              io.err("No trials are installed in this Base home.");
+              return 1;
+            }
+            io.out(`Local trials: ${records.map(row => row.id).join(", ")}`);
+            selected = prompt("Trial ID to manage on this computer:")?.trim();
+          }
         }
-        if (mode === "manage" ? words.length > 1 || !InstallationId.safeParse(trial).success : words.length > 0) {
-          io.err(`Use ${mode}${mode === "manage" ? " <id>" : ""}. Add --open on Windows to open the browser.`);
+        if (scoped ? words.length > 1 || !InstallationId.safeParse(selected).success : words.length > 0) {
+          io.err(`Use ${mode}${scoped ? " <id>" : ""}. Add --open on Windows to open the browser.`);
           return 2;
         }
         const page = mode === "preview" ? await launchPreview(def) : mode === "rehearse" ? await launchRehearsal(def)
-          : await launchDashboard(def, home, { trial });
+          : await launchDashboard(def, home, mode === "develop" ? { development: selected! } : { trial: selected });
         try {
           let opened = false;
           if (open) {

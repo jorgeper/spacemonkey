@@ -28,6 +28,11 @@ Press **Ctrl+C** in the terminal to stop Notes and delete the rehearsal,
 including its checkout and backups. Closing a browser tab alone does not stop
 it. Unlike this rehearsal, **Manage.cmd** leaves an installed trial running.
 
+Open **Source** to see the main clone and an extra worktree. **Issues**
+shows sample data in this disconnected rehearsal. Try searching for `12`,
+switching between open and closed issues and filtering by label. On a wide
+screen, pop both pages out and use **Arrange** to move them.
+
 ### Preview without installing
 
 With the repository's dependencies installed, double-click `Preview.cmd` in
@@ -35,7 +40,7 @@ this folder. It opens Base in your browser. Alternatively, from the repository
 root, run `bun base/src/main.ts preview` and open the one-time link within
 five minutes. No setup or permanent installation is needed.
 
-1. Choose **Open app** to open Notes in another tab and add a note. You can
+1. Choose **Notes** in the Apps table, then **Open app** to open Notes in another tab and add a note. You can
    also copy its local HTTP address. **Settings** changes Base's theme and motion.
    **Locations & versions** shows the generated code, temporary app home,
    state and backup paths. This preview has no Git checkout or installed release.
@@ -83,6 +88,54 @@ From the repository root with the framework dependencies installed, run
 Choose a new, dedicated home so setup can make it private. The owner core
 listens on loopback port 4890 by default. Use `SPACEMONKEY_BASE_HOME`
 and `SPACEMONKEY_BASE_PORT` to select a different home and port in both terminals.
+
+## Apps, Source and Issues
+
+**Dashboard.cmd** opens the read-only Apps table. Each app has one row;
+use the selector to switch between records for the same app. Choose the app
+name, **Source**, **Issues** or **Locations & versions**. Pages open in
+a drawer. On wide screens pop a page out beside the table, resize the gap
+or choose **Arrange**. On phones use Back and Close. **Manage.cmd** still
+controls only the chosen trial; opening Source there does not grant Git writes.
+
+**Check local sources** reads Git on this computer. Changes count modified
+paths and untracked entries, not ignored files. The main clone is listed
+separately from additional worktrees. A branch is a name; a commit ID is a
+particular revision. The installed commit can be different from both the
+current checkout and the latest release. Clean does not mean nobody is working.
+
+**Source** compares branches against their *last fetched* tracking refs.
+**Check GitHub** checks the main clone's tracked branch on `origin` without
+fetching or modifying files. When a comparison is unavailable, fetch first.
+**Issues** reads up to 500 recent issues, not pull requests, from the app's
+GitHub repository. Search title, number, label or branch and filter by state
+and label. `work/12-14-search` links to both issues. These GitHub reads need
+the GitHub CLI signed in on this computer and a plain github.com HTTPS or
+SSH origin without embedded credentials.
+
+### Change a trusted checkout
+
+Close the other normal Base terminal and open **Source.cmd**. Select an ID
+or type `+` to record the main clone of a Space Monkey app without installing
+it. Choose a separate ID for a later installation. The owner CLI equivalents
+are `source connect <id> <folder>` against the running core, and
+`develop <id> --open` instead of `serve`. `app source <id> --json` reports
+the local source details. No directory is discovered or connected automatically.
+
+Only the selected checkout has source controls, also available on disposable
+data in **Rehearse.cmd**. The main clone must be on `main` or `master`.
+
+- **Fetch** refreshes that branch's tracking ref from GitHub without changing
+  files. **Pull** fast-forwards a clean, behind-only clone to the reviewed,
+  fetched commit. Neither changes the installed copy. No push or release.
+- **New worktree** creates `work/<slug>` in `<clone>-work\<slug>` beside
+  the clone. This only creates the Git checkout; it runs no project setup.
+- Review `work/` branches already included in the local main branch. Check
+  that nobody is working there before removing anything. Worktree removal
+  refuses local changes, ignored files, nonstandard paths and registered
+  install sources. Removing a worktree keeps the branch. Deleting a local
+  branch is a separate confirmation. Base never force-deletes or removes
+  a remote branch.
 
 ## Locations & versions
 

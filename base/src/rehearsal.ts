@@ -53,6 +53,7 @@ export async function rehearsalInstall(home: string) {
     git(folder, "commit", "--no-gpg-sign", "-qm", `Disposable Notes ${version}`);
   }
   git(folder, "switch", "--detach", "HEAD~1");
+  git(folder, "worktree", "add", "-q", "-b", "work/12-search", join(home, "checkout-work", "12-search"), "main");
   const commit = await checkoutHead(folder);
   return method({
     about: "Install the generated trial in this temporary Base home.",

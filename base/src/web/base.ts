@@ -1,20 +1,18 @@
-import { ask, getMotion, getTheme, setMotion, setTheme, Settings, settingsGroup, Sheet, toast } from "tofu";
+import { ask, type Frame, getMotion, getTheme, setMotion, setTheme, Settings, settingsGroup, toast } from "tofu";
 import { version } from "../../package.json";
 import { call, CallError } from "../../../src/web/client.ts";
-import type { Activity } from "../activity.ts";
-import type { Locations } from "../locations.ts";
 import type { Candidate } from "../maintenance.ts";
 import type { Installation } from "../registry.ts";
-import { detail, showLocations } from "./locations.ts";
+import { detail } from "./locations.ts";
+import { type Summary, workspace } from "./pages.ts";
 
 const el = (id: string) => document.getElementById(id)!;
-const open = document.querySelector<HTMLAnchorElement>("#open")!;
-const page = document.querySelector<HTMLAnchorElement>("#page")!;
-const template = document.querySelector<HTMLTemplateElement>("#backup-row")!;
+const controls = document.querySelector<HTMLTemplateElement>("#controls")!;
+let desk: ReturnType<typeof workspace>;
 const message = el("message");
 const time = (value: string) => new Date(value).toLocaleTimeString();
 let id: string;
-let info: { home: string; preview: boolean; trial?: string; rehearsal?: "ready" | "installed" };
+let info: { home: string; preview: boolean; trial?: string; rehearsal?: "ready" | "installed"; development?: string };
 
 function choice<T extends string>(name: string, options: T[], current: T, change: (value: T) => void) {
   const label = document.createElement("label");
@@ -53,76 +51,6 @@ const settings = new Settings({
 });
 el("settings").onclick = () => settings.open();
 
-async function locations(id: string, button: HTMLButtonElement) {
-  button.disabled = true;
-  button.setAttribute("aria-busy", "true");
-  try {
-    showLocations(await call<Locations>("app.locations", { id }));
-    message.textContent = "";
-  } catch (error) {
-    errorMessage(error);
-  } finally {
-    button.removeAttribute("aria-busy");
-    button.disabled = false;
-  }
-}
-
-type Summary = Pick<Installation, "id" | "name" | "snapshot" | "runtime">;
-
-function inventory(apps: Summary[]) {
-  const list = el("inventory");
-  list.hidden = false;
-  if (!apps.length) list.textContent = "No installations recorded in this Base home.";
-  for (const { id, name, snapshot, runtime } of apps) {
-    const row = detail(`${name} / ${id}`, [
-      snapshot?.kind ?? "Unknown build", snapshot?.version && `v${snapshot.version}`, snapshot?.commit?.slice(0, 10),
-      runtime ? `Last seen ${runtime.state}` : "Not checked",
-    ].filter(Boolean).join(" / "));
-    const button = document.createElement("button");
-    button.className = "t-btn small";
-    button.textContent = "Locations & versions";
-    button.setAttribute("aria-haspopup", "dialog");
-    button.onclick = () => locations(id, button);
-    row.append(button);
-    list.append(row);
-  }
-}
-
-const activity = new Sheet();
-const activityButton = document.querySelector<HTMLButtonElement>("#activity")!;
-activityButton.onclick = async () => {
-  activityButton.disabled = true;
-  activityButton.setAttribute("aria-busy", "true");
-  try {
-    const events = await call<Activity[]>("app.logs", { id });
-    activity.open({
-      title: `${el("name").textContent} activity`,
-      draw: () => settingsGroup("Recent Base operations", events.map(({ at, action, result }) => {
-        const row = document.createElement("div");
-        row.className = "t-row";
-        const main = document.createElement("div");
-        main.className = "t-row-main";
-        main.textContent = action[0]!.toUpperCase() + action.slice(1);
-        const when = document.createElement("time");
-        when.className = "t-row-sub";
-        when.dateTime = at;
-        when.textContent = new Date(at).toLocaleString();
-        main.append(when);
-        const outcome = document.createElement("span");
-        outcome.className = `t-chip ${["healthy", "completed", "stopped"].includes(result) ? "muted" : "danger"}`;
-        outcome.textContent = result.replaceAll("_", " ");
-        row.append(main, outcome);
-        return row;
-      }), events.length ? "Newest first. Base keeps the last 50 operations." : "No activity yet."),
-    });
-  } catch (error) {
-    errorMessage(error);
-  } finally {
-    activityButton.removeAttribute("aria-busy");
-    activityButton.disabled = false;
-  }
-};
-
 async function checkUpdate(button: HTMLButtonElement) {
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
@@ -150,9 +78,9 @@ async function checkUpdate(button: HTMLButtonElement) {
   })) await perform("apply", button, { ...candidate, confirm: true });
 }
 
-function trialBuilds({ previous, snapshot }: Installation) {
+function trialBuilds({ previous, snapshot }: Installation, el: (id: string) => HTMLElement) {
   el("builds").hidden = false;
-  const update = document.querySelector<HTMLButtonElement>("#update")!;
+  const update = el("update") as HTMLButtonElement;
   update.onclick = () => checkUpdate(update);
   const rollback = el("rollback");
   rollback.hidden = !previous;
@@ -168,18 +96,29 @@ function trialBuilds({ previous, snapshot }: Installation) {
   };
 }
 
-function display(app: Installation) {
+let diagnostics = "";
+
+function display(app: Installation, frame: Frame) {
+  const panel = document.importNode(controls.content, true).firstElementChild as HTMLElement;
+  const el = (id: string) => panel.querySelector<HTMLElement>(`#${id}`)!;
+  const open = panel.querySelector<HTMLAnchorElement>("#open")!;
+  const page = panel.querySelector<HTMLAnchorElement>("#page")!;
+  const template = panel.querySelector<HTMLTemplateElement>("#backup-row")!;
+  el("preview-tip").hidden = !info.preview;
+  el("diagnostics").textContent = diagnostics;
+  for (const kind of ["source", "issues", "locations", "activity"]) {
+    el(kind).onclick = () => frame.push({ kind, about: id });
+  }
+  el("source").hidden = el("issues").hidden = !app.source;
+  for (const action of ["start", "restart", "stop", "backup", "health"]) {
+    el(action).onclick = () => perform(action, el(action));
+  }
   const { runtime, snapshot, backups } = app;
   const running = runtime?.state === "running";
   const healthy = running && runtime.health === "healthy";
-  el("rehearsal").hidden = true;
-  el("app").hidden = false;
-  if (info.rehearsal) {
-    el("intro").textContent = "Use test notes only. Try a backup, local update, rollback and restore. Ctrl+C in the terminal deletes this rehearsal.";
-  }
   el("name").textContent = app.name[0]!.toUpperCase() + app.name.slice(1);
-  el("version").textContent = [`v${snapshot?.version}`, snapshot?.kind, snapshot?.commit?.slice(0, 12)].filter(Boolean).join(" / ");
-  if (info.trial) trialBuilds(app);
+  el("version").textContent = [`v${snapshot?.version}`, snapshot?.kind, snapshot?.commit && `Commit ${snapshot.commit.slice(0, 10)}`].filter(Boolean).join(" · ");
+  if (info.trial) trialBuilds(app, el);
   el("state").className = `t-chip ${healthy ? "ok" : running ? "danger" : "muted"}`;
   el("state").textContent = healthy ? "Running / Healthy" : running ? "Running / Unhealthy" : "Stopped";
   el("network").textContent = app.network === "local" ? "Local only" : app.network;
@@ -231,6 +170,7 @@ function display(app: Installation) {
     };
     list.append(row);
   }
+  return panel;
 }
 
 function errorMessage(error: unknown) {
@@ -240,13 +180,15 @@ function errorMessage(error: unknown) {
     message.textContent = error.code === "signed_out"
       ? "This browser is not signed in. Open the one-time link or restart the dashboard." : error.message;
   }
+  if (document.querySelector(".t-drawer[open]")) toast(message.textContent!);
 }
 
 async function perform(action: string, trigger?: HTMLElement, params = {}) {
-  const buttons = document.querySelectorAll<HTMLButtonElement>("main button:enabled");
+  const buttons = document.querySelectorAll<HTMLButtonElement>(".controls button:enabled, #install:enabled");
+  const links = document.querySelectorAll<HTMLElement>(".controls a");
   buttons.forEach((button) => button.disabled = true);
   trigger?.setAttribute("aria-busy", "true");
-  open.inert = page.inert = true;
+  links.forEach(link => link.inert = true);
   let app: Installation | undefined;
   try {
     app = await call<Installation>(`app.${action}`, { id, ...params });
@@ -258,7 +200,7 @@ async function perform(action: string, trigger?: HTMLElement, params = {}) {
     if (action === "rollback") toast("Code rolled back. Your data is unchanged.");
     if (info.preview) {
       const findings = await call<{ message: string }[]>("app.diagnostics");
-      el("diagnostics").textContent = findings.map((f) => f.message).join(" ");
+      diagnostics = findings.map((f) => f.message).join(" ");
     }
   } catch (error) {
     errorMessage(error);
@@ -270,12 +212,13 @@ async function perform(action: string, trigger?: HTMLElement, params = {}) {
       }
     }
   } finally {
-    open.inert = page.inert = false;
+    links.forEach(link => link.inert = false);
     trigger?.removeAttribute("aria-busy");
     buttons.forEach((button) => button.disabled = false);
     if (app) {
-      display(app);
-      if (action === "backup" || action === "restore") el("backups").scrollTop = 0;
+      el("rehearsal").hidden = true;
+      if (info.rehearsal) el("intro").textContent = "Use test notes only. Ctrl+C in the terminal deletes this rehearsal.";
+      desk.update(app, action === "rehearse");
     }
   }
 }
@@ -288,20 +231,17 @@ try {
     if (!login.ok) throw new CallError("signed_out", "Sign-in failed.");
   }
   info = await call<typeof info>("base.info");
-  el("mode").textContent = info.rehearsal ? "Rehearsal" : info.preview ? "Preview" : info.trial ? "Manage trial" : "Read only";
+  el("mode").textContent = info.development ? "Source" : info.rehearsal ? "Rehearsal" : info.preview ? "Preview" : info.trial ? "Manage trial" : "Read only";
   el("mode").hidden = false;
+  const apps = info.development ? [await call<Summary>("app.status", { id: info.development })]
+    : info.trial ? [] : await call<Summary[]>("app.list");
+  desk = workspace(apps, display, !!info.rehearsal, info.development);
   if (info.preview || info.trial) {
-    el("preview-tip").hidden = !info.preview;
     el("intro").textContent = info.preview ? "This local preview is temporary. Press Ctrl+C in its terminal to delete the app and backups."
       : `Managing ${info.trial} only. Closing Base leaves the trial and its data on this computer.`;
-    const selected = info.trial ?? (await call<Summary[]>("app.list"))[0]?.id;
+    const selected = info.trial ?? apps[0]?.id;
     if (!selected) throw new CallError("empty", "No preview app is registered.");
     id = selected;
-    const button = document.querySelector<HTMLButtonElement>("#locations")!;
-    button.onclick = () => locations(id, button);
-    for (const action of ["start", "restart", "stop", "backup", "health"]) {
-      el(action).onclick = () => perform(action, el(action));
-    }
     if (info.rehearsal === "ready") {
       el("intro").textContent = "Try installing and updating an app on this computer. Ctrl+C in the terminal deletes this rehearsal.";
       el("rehearsal").append(detail("Temporary Base home", info.home, { copy: info.home }));
@@ -310,8 +250,8 @@ try {
       install.onclick = () => perform("rehearse", install, { confirm: true });
     } else await perform("health");
   } else {
-    el("intro").textContent = "Recorded installations. Open an app to check its folders and local Git history. Running status is the last observation.";
-    inventory(await call<Summary[]>("app.list"));
+    el("intro").textContent = info.development ? "Source controls are enabled for this checkout only. Installed code will not change."
+      : "Choose an app to inspect its recorded installation. Check local sources to compare branches with their last fetched upstream.";
   }
 } catch (error) {
   errorMessage(error);

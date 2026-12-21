@@ -5,6 +5,7 @@ import { def } from "../base/src/app.ts";
 import { type Locations, releaseTags } from "../base/src/locations.ts";
 import { launchDashboard } from "../base/src/preview.ts";
 import { Installation, readRegistry } from "../base/src/registry.ts";
+import { githubName, type Source } from "../base/src/source.ts";
 import { startupMethod, windowsTask } from "../base/src/startup.ts";
 import { apiOf, call, Core, ensureToken, loadConfig, run, start } from "../src/index.ts";
 import { ownerToken } from "../src/home.ts";
@@ -104,10 +105,10 @@ test("the management page controls just one trial and applies only the checkout 
     });
     cookie = signIn.headers.get("set-cookie")!.split(";")[0]!;
     expect((await rpc("base.info")).result).toMatchObject({ trial: id, preview: false });
-    for (const command of ["app.list", "app.install.trial", "app.update", "app.startup", "app.uninstall", "source.inspect"]) {
+    for (const command of ["app.list", "app.install.trial", "app.update", "app.startup", "app.uninstall", "source.inspect", "source.connect", "source.change"]) {
       expect((await rpc(command)).error?.code).toBe("forbidden");
     }
-    for (const command of ["app.start", "app.status", "app.candidate", "app.locations", "app.logs"]) {
+    for (const command of ["app.start", "app.status", "app.candidate", "app.locations", "app.logs", "app.source"]) {
       expect((await rpc(command, { id: "other" })).error?.code).toBe("forbidden");
     }
     expect((await rpc("app.health")).result).toMatchObject({ runtime: { state: "stopped" } });
@@ -340,6 +341,131 @@ test("release labels distinguish promoted commits from the newest stable version
   ].join("\n");
   expect(releaseTags(tags, installed)).toEqual({ latest: "v1.10.0", installedTags: ["v1.9.0-rc.1", "v1.9.0"] });
 });
+
+test("source distinguishes local tracking, edits, linked issues and installed code without contacting GitHub", async () => {
+  const installed = checkout();
+  const tree = join(root, "notes search");
+  git("branch", "-M", "main");
+  git("remote", "add", "origin", "git@github.com:example/notes.git");
+  git("update-ref", "refs/remotes/origin/main", installed);
+  git("branch", "--set-upstream-to=origin/main", "main");
+  git("worktree", "add", "-q", "-b", "work/12-14-search", tree);
+  const core = new Core(def, home);
+  const source = async () => await core.call(OWNER, "app.source", { id }) as Source;
+  try {
+    await core.call(OWNER, method, { id, folder: tree, ...ports() });
+    const head = nextBuild(`about: "search"`);
+    const report = await source();
+    expect(report).toMatchObject({ installed, root: folder, repository: "example/notes", base: "main" });
+    expect(report.trees).toMatchObject([
+      { main: true, changes: 3, installedFrom: false, path: folder },
+      { main: false, changes: 0, installedFrom: true, path: tree },
+    ]);
+    expect(report.branches).toContainEqual(expect.objectContaining({
+      name: "main", commit: head, upstream: "origin/main", comparison: { ahead: 1, behind: 0 },
+    }));
+    expect(report.branches).toContainEqual(expect.objectContaining({ name: "work/12-14-search", issues: [12, 14], merged: true }));
+    expect(JSON.stringify(report)).not.toContain("private-value");
+    for (const method of ["app.source", "app.github", "app.issues"]) {
+      await expect(core.call(AGENT, method, { id, repository: "example/notes" })).rejects.toMatchObject({ code: "forbidden" });
+    }
+    git("remote", "set-url", "origin", "https://example.net/example/notes.git");
+    expect((await source()).repository).toBeNull();
+    await expect(core.call(OWNER, "app.issues", { id, repository: "example/notes" })).rejects.toMatchObject({ code: "changed" });
+    git("worktree", "remove", tree);
+    expect((await source()).trees).toHaveLength(1);
+  } finally {
+    core.stop();
+  }
+}, 15_000);
+
+test("GitHub links require an exact supported origin without credentials, query strings or extra path components", () => {
+  expect(githubName("https://github.com/example/notes.git")).toBe("example/notes");
+  expect(githubName("ssh://git@github.com/example/notes.git")).toBe("example/notes");
+  for (const url of ["https://user@github.com/example/notes", "https://github.com.example.net/example/notes",
+    "https://github.com/example/notes?key=abc", "git@github.com:example/notes/more", "https://github.com/example/.."]) {
+    expect(githubName(url)).toBeNull();
+  }
+});
+
+test("source-only changes are scoped, reviewed and never discard ignored files or unmerged work", async () => {
+  const commit = checkout();
+  git("branch", "-M", "main");
+  const core = new Core(def, home);
+  ensureToken(home, def.name);
+  try {
+    await expect(core.call(AGENT, "source.connect", { id, folder })).rejects.toMatchObject({ code: "forbidden" });
+    const connected = await core.call(OWNER, "source.connect", { id, folder });
+    expect(connected).toMatchObject({ sourceOnly: true, snapshot: null, home: null });
+    expect(await core.call(OWNER, "app.diagnostics", {})).toEqual([]);
+  } finally { core.stop(); }
+  const page = await launchDashboard({ ...def, port: 0 }, home, { development: id });
+  const { origin, hash } = new URL(page.url);
+  try {
+    const login = await fetch(`${origin}/signin`, {
+      method: "POST", headers: { origin, authorization: `Bearer ${hash.slice(1)}` },
+    });
+    const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+    const rpc = async (method: string, params: object) => (await fetch(`${origin}/rpc`, {
+      method: "POST", headers: { origin, "content-type": "application/json", cookie }, body: JSON.stringify({ method, params }),
+    })).json() as Promise<{ result?: unknown; error?: { code: string } }>;
+    const change = (action: string, extra = {}) => rpc("source.change", {
+      request: { id, action, commit, root: folder, confirm: true, ...extra },
+    });
+    for (const method of ["app.start", "app.list", "source.connect", "app.update"]) {
+      expect((await rpc(method, { id })).error?.code).toBe("forbidden");
+    }
+    const slug = "15-notes";
+    const path = join(`${folder}-work`, slug);
+    const target = { branch: `work/${slug}`, tip: commit, path };
+    expect((await change("create", { slug, id: "another" })).error?.code).toBe("forbidden");
+    expect((await change("create", { slug: "../somewhere" })).error?.code).toBe("invalid");
+    expect((await change("create", { slug, commit: "a".repeat(40) })).error?.code).toBe("changed");
+    expect(await change("create", { slug })).toMatchObject({ result: true });
+    expect(existsSync(join(path, "src", "app.ts"))).toBe(true);
+    expect((await change("delete", target)).error?.code).toBe("busy");
+    git("config", "status.showUntrackedFiles", "no");
+    writeFileSync(join(folder, ".git", "info", "exclude"), "ignored\n");
+    writeFileSync(join(path, "ignored"), "keep me");
+    expect((await change("remove", target)).error?.code).toBe("busy");
+    expect(readFileSync(join(path, "ignored"), "utf8")).toBe("keep me");
+    rmSync(join(path, "ignored"));
+    expect(await change("remove", target)).toMatchObject({ result: true });
+    expect(existsSync(path)).toBe(false);
+    expect(await change("delete", target)).toMatchObject({ result: true });
+    expect(git("branch", "--list", target.branch)).toBe("");
+    git("switch", "-q", "-c", "work/unmerged");
+    const tip = nextBuild(`about: "unmerged change"`);
+    git("switch", "-q", "main");
+    expect((await change("delete", { branch: "work/unmerged", tip })).error?.code).toBe("invalid");
+    expect(git("rev-parse", "work/unmerged")).toBe(tip);
+  } finally { await page.close(); }
+}, 30_000);
+
+test("pull fast-forwards only a clean main clone to the reviewed tracking commit", async () => {
+  const commit = checkout();
+  git("branch", "-M", "main");
+  git("switch", "-q", "-c", "incoming");
+  const target = nextBuild(`about: "incoming"`);
+  git("switch", "-q", "main");
+  git("remote", "add", "origin", "https://github.com/example/notes.git");
+  git("update-ref", "refs/remotes/origin/main", target);
+  git("branch", "--set-upstream-to=origin/main", "main");
+  const core = new Core(def, home);
+  const request = { id, commit, target, action: "pull", root: folder, repository: "example/notes", confirm: true };
+  const pull = (extra = {}) => core.call(OWNER, "source.change", { request: { ...request, ...extra } });
+  try {
+    await core.call(OWNER, "source.connect", { id, folder });
+    await expect(pull()).rejects.toMatchObject({ code: "invalid" });
+    expect(git("rev-parse", "HEAD")).toBe(commit);
+    for (const file of ["src/main.ts", "package.json"]) writeFileSync(join(folder, file), git("show", `HEAD:${file}`) + "\n");
+    rmSync(join(folder, ".env"));
+    await expect(pull({ target: commit })).rejects.toMatchObject({ code: "changed" });
+    await expect(pull({ repository: "example/other" })).rejects.toMatchObject({ code: "changed" });
+    expect(await pull()).toBe(true);
+    expect(git("rev-parse", "HEAD")).toBe(target);
+  } finally { core.stop(); }
+}, 15_000);
 
 test("locations keep the main clone, source worktree and installed copy distinct after worktree removal", async () => {
   const commit = checkout();

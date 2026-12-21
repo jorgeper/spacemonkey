@@ -8,4 +8,5 @@ await app({ ...def, commands: {
   rehearse: dashboardCommand(def, "rehearse"),
   dashboard: dashboardCommand(def, "dashboard"),
   manage: dashboardCommand(def, "manage"),
+  develop: dashboardCommand(def, "develop"),
 } });

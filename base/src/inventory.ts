@@ -3,8 +3,9 @@ import { z } from "zod";
 import { method, RpcError } from "../../src/index.ts";
 import { locations } from "./locations.ts";
 import { Installation, InstallationId, readRegistry } from "./registry.ts";
+import { sources } from "./source.ts";
 
-const Summary = Installation.pick({ id: true, name: true, snapshot: true, runtime: true }).strip();
+const Summary = Installation.pick({ id: true, name: true, snapshot: true, runtime: true, sourceOnly: true }).strip();
 const Finding = z.object({
   id: InstallationId,
   code: z.enum(["missing", "conflict", "mismatch", "unhealthy"]),
@@ -31,6 +32,10 @@ export function diagnostics(rows: Installation[]): Finding[] {
       else if (field !== "source" || other.field !== "source") {
         report("conflict", `${field} conflicts with ${other.id}'s ${other.field}.`);
       }
+    }
+    if (row.sourceOnly && source && !snapshot && !row.home && !row.corePort && !row.pagePort && !row.origin) {
+      claim("source", folderKey(source.folder));
+      continue;
     }
     for (const [label, value] of Object.entries({
       "Installed snapshot": snapshot, "Persistent home": row.home,
@@ -108,6 +113,7 @@ function status(row: Installation): string {
 }
 
 export const inventory = {
+  ...sources,
   "app.locations": locations,
   "app.list": method({
     about: "List installations recorded on this computer.",
