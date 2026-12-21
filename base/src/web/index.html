@@ -10,17 +10,18 @@
   </head>
   <body>
     <tofu-shell name="Space Monkey Base">
-      <span slot="actions" class="t-chip warn">Preview</span>
+      <span slot="actions" id="mode" class="t-chip warn" hidden></span>
       <button slot="actions" class="t-btn quiet small" id="settings" aria-label="Base settings" aria-haspopup="dialog">
         <tofu-icon name="settings"></tofu-icon> Settings
       </button>
       <main class="t-page">
         <header class="t-page-head">
           <h1 class="t-page-title">This computer</h1>
-          <p class="t-page-sub">This local preview is temporary. Press Ctrl+C in its terminal to delete the app and backups.</p>
+          <p class="t-page-sub" id="intro"></p>
         </header>
         <progress id="loading" class="t-progress thin" aria-label="Connecting to Base"></progress>
         <p id="message" role="alert"></p>
+        <section id="inventory" aria-label="Installed apps" hidden></section>
         <section id="app" aria-labelledby="name" hidden>
           <div class="panel">
             <div class="t-cluster">
@@ -41,6 +42,7 @@
               <button id="stop" class="t-btn">Stop</button>
               <div class="t-spacer"></div>
               <button id="health" class="t-btn quiet"><tofu-icon name="refresh"></tofu-icon> Check health</button>
+              <button id="locations" class="t-btn quiet" aria-haspopup="dialog"><tofu-icon name="folder"></tofu-icon> Locations &amp; versions</button>
               <button id="activity" class="t-btn quiet" aria-haspopup="dialog"><tofu-icon name="activity"></tofu-icon> Activity</button>
             </div>
             <dl class="connection">

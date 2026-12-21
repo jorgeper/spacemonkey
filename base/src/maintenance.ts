@@ -157,8 +157,8 @@ function changeBuild(base: string, id: string, request: { folder: string } | { c
       if (manifest.name !== row.name || manifest.declaredVersion !== previous.version) throw migration();
       await switchBuild(base, row, save, app, { ...previous, folder }, true);
     } else {
-      const source = await checkoutSource(base, request.folder);
-      if (source.name !== row.name) throw new RpcError("invalid", "Choose a checkout of the installed app.");
+      const { name, source } = await checkoutSource(base, request.folder);
+      if (name !== row.name) throw new RpcError("invalid", "Choose a checkout of the installed app.");
       const folder = buildFolder(app, crypto.randomUUID());
       await mkdir(folder, { mode: 0o700 });
       try {
@@ -167,8 +167,7 @@ function changeBuild(base: string, id: string, request: { folder: string } | { c
         if (staged.commit === app.commit) return row;
         await installDependencies(folder);
         await switchBuild(base, row, save, app, {
-          folder, version: staged.app.declaredVersion, commit: staged.commit,
-          source: { folder: source.folder, declaredVersion: source.declaredVersion },
+          folder, version: staged.app.declaredVersion, commit: staged.commit, source,
         }, false);
       } finally {
         await rm(folder, { recursive: true, force: true, maxRetries: 3 });

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { def } from "../base/src/app.ts";
+import { type Locations, releaseTags } from "../base/src/locations.ts";
 import { Installation, readRegistry } from "../base/src/registry.ts";
 import { startupMethod, windowsTask } from "../base/src/startup.ts";
 import { apiOf, call, Core, loadConfig, run, start } from "../src/index.ts";
@@ -272,6 +273,50 @@ function ports() {
   page.stop(true);
   return pair;
 }
+
+test("release labels distinguish promoted commits from the newest stable version in the clone", () => {
+  const installed = "a".repeat(40);
+  const other = "b".repeat(40);
+  const tags = [
+    `v1.9.0-rc.1 ${installed} `, `v1.9.0 ${other} ${installed}`, `v1.10.0 ${other} `,
+    `v2.0.0-rc.1 ${other} `, `unrelated ${installed} `, `vprivate ${installed} `,
+  ].join("\n");
+  expect(releaseTags(tags, installed)).toEqual({ latest: "v1.10.0", installedTags: ["v1.9.0-rc.1", "v1.9.0"] });
+});
+
+test("locations keep the main clone, source worktree and installed copy distinct after worktree removal", async () => {
+  const commit = checkout();
+  const tree = join(root, "work folder");
+  git("worktree", "add", "-q", "-b", "work/notes", tree);
+  const core = new Core(def, home);
+  const locations = async () => await core.call(OWNER, "app.locations", { id }) as Locations;
+  try {
+    const installed = Installation.parse(await core.call(OWNER, method, { id, folder: tree, ...ports() }));
+    const head = nextBuild(`about: "another build"`);
+    const report = await locations();
+    expect(report.development).toMatchObject([
+      { label: "Main clone", path: folder, state: "present", commit: head },
+      { label: "Worktree / install source", path: tree, branch: "work/notes", state: "present", commit },
+    ]);
+    expect(report.snapshot).toMatchObject({ kind: "trial", commit, folder: installed.snapshot!.folder });
+    expect(report.releases).toEqual({ latest: null, installedTags: [] });
+    expect(report.files).toEqual(expect.arrayContaining([
+      { label: "Configuration", path: join(installed.home!, "config.toml"), state: "present" },
+      { label: "State", path: join(installed.home!, "state"), state: "present" },
+      { label: "Backups", path: installed.backupFolder, state: "missing" },
+    ]));
+    expect(JSON.stringify(report)).not.toContain("private-value");
+    git("worktree", "remove", tree);
+    const after = await locations();
+    expect(after.development).toMatchObject([
+      { label: "Main clone", path: folder, commit: head },
+      { label: "Install source", path: tree, state: "missing" },
+    ]);
+    expect(after.files).toEqual(report.files);
+  } finally {
+    core.stop();
+  }
+});
 
 test("a trial installs committed files with a fresh private home and survives removal of its checkout", async () => {
   const commit = checkout();

@@ -1,9 +1,49 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { def } from "../base/src/app.ts";
-import { launchPreview } from "../base/src/preview.ts";
+import { launchDashboard, launchPreview } from "../base/src/preview.ts";
 import { Installation } from "../base/src/registry.ts";
+import { ensureHome, ensureToken } from "../src/index.ts";
+import { tmpEmptyDir } from "./helpers.ts";
+
+test("the signed-in dashboard reads the selected registry without granting trial controls or discarding its home", async () => {
+  const home = tmpEmptyDir();
+  ensureHome(home);
+  ensureToken(home, def.name);
+  const file = join(home, "state", "installations.json");
+  const row = { id: "notes", name: "notes", snapshot: { kind: "release", version: "1.2.0", folder: join(home, "absent") } };
+  const data = JSON.stringify({ version: 1, installations: [row] });
+  writeFileSync(file, data);
+  try {
+    const page = await launchDashboard({ ...def, port: 0 }, home);
+    try {
+      const { origin, hash } = new URL(page.url);
+      const login = await fetch(`${origin}/signin`, {
+        method: "POST", headers: { origin, authorization: `Bearer ${hash.slice(1)}` },
+      });
+      const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+      const rpc = (method: string) => fetch(`${origin}/rpc`, {
+        method: "POST", headers: { origin, "content-type": "application/json", cookie },
+        body: JSON.stringify({ method, params: { id: row.id } }),
+      }).then(r => r.json());
+      expect(await rpc("base.info")).toMatchObject({ result: { home, preview: false } });
+      expect(await rpc("app.locations")).toMatchObject({ result: {
+        snapshot: row.snapshot, development: [], releases: null,
+        files: expect.arrayContaining([{ label: "Installed code", path: row.snapshot.folder, state: "missing" }]),
+      } });
+      for (const command of ["app.start", "app.uninstall", "source.inspect", "app.update", "token.create"]) {
+        expect(await rpc(command)).toMatchObject({ error: { code: "forbidden" } });
+      }
+    } finally {
+      page.close();
+    }
+    expect(readFileSync(file, "utf8")).toBe(data);
+    expect(existsSync(row.snapshot.folder)).toBe(false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test("the Windows feedback preview manages only a disposable, generated app", async () => {
   const preview = await launchPreview(def);
@@ -35,6 +75,10 @@ test("the Windows feedback preview manages only a disposable, generated app", as
     }
     const app = await command("health");
     home = app.home!;
+    expect((await rpc(origin, "base.info")).result).toEqual({ home: dirname(home), preview: true });
+    expect((await rpc(origin, "app.locations", { id: "notes" })).result).toMatchObject({
+      source: null, development: [], snapshot: { kind: "preview" }, runtime: { state: "running" },
+    });
     expect(app.runtime?.health).toBe("healthy");
     expect((await rpc(origin, "app.diagnostics")).result).toEqual([]);
     const page = `http://127.0.0.1:${app.pagePort}`;

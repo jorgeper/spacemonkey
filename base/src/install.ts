@@ -5,6 +5,7 @@ import { type Clock, method, RpcError } from "../../src/index.ts";
 import { inspectSource } from "./inspect.ts";
 import { diagnostics } from "./inventory.ts";
 import { checkPort, prepareHome } from "./local.ts";
+import { mainCheckout } from "./locations.ts";
 import { Folder, Installation, InstallationId, Port, withRegistry } from "./registry.ts";
 import { installDependencies, snapshot } from "./snapshot.ts";
 
@@ -22,12 +23,13 @@ export async function checkoutSource(base: string, requested: string) {
   if (!isAbsolute(inside) && inside !== ".." && !inside.startsWith(".." + sep)) {
     throw new RpcError("invalid", "Choose a checkout that does not contain Base's home.");
   }
-  return { folder, ...await inspectSource(folder) };
+  const { name, declaredVersion } = await inspectSource(folder);
+  return { name, source: { folder, declaredVersion, main: await mainCheckout(folder) } };
 }
 
 async function installTrial(base: string, clock: Clock, input: z.infer<typeof Trial>) {
   const { id, corePort, pagePort } = input;
-  const source = await checkoutSource(base, input.folder);
+  const { name, source } = await checkoutSource(base, input.folder);
   const { folder } = source;
   const home = await realpath(base);
   const root = join(home, "state", `app-${id}`);
@@ -36,7 +38,7 @@ async function installTrial(base: string, clock: Clock, input: z.infer<typeof Tr
   return withRegistry(home, async (rows, save) => {
     if (rows.some((row) => row.id === id)) throw new RpcError("taken", "That installation ID is already registered.");
     const parsed = Installation.safeParse({
-      id, name: source.name, source: { folder, declaredVersion: source.declaredVersion },
+      id, name, source,
       snapshot: { folder: target, kind: "trial" }, home: persistent, corePort, pagePort,
       startup: "manual", network: "local", backupFolder: join(root, "backups"), backups: [],
     });
@@ -57,7 +59,7 @@ async function installTrial(base: string, clock: Clock, input: z.infer<typeof Tr
     }
     try {
       const { commit, app } = await snapshot(folder, target);
-      if (app.name !== source.name) throw new RpcError("invalid", "The checkout and its commit name different apps.");
+      if (app.name !== name) throw new RpcError("invalid", "The checkout and its commit name different apps.");
       await installDependencies(target);
       await prepareHome(persistent, app.name, corePort, pagePort);
       await writeFile(join(root, "trial.json"), JSON.stringify({

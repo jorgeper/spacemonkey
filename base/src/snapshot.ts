@@ -6,7 +6,7 @@ import { inspectSource } from "./inspect.ts";
 const maxSize = 64 * 1024 * 1024;
 const privateName = /^(?:\.env.*|\.npmrc|\.git|node_modules|id_.*|credentials.*|secrets.*|.*\.(?:pem|key|p12|pfx|tfvars|kdbx))$/i;
 
-async function git(folder: string, args: string[], input?: Buffer) {
+export async function git(folder: string, args: string[], input?: Buffer) {
   const child = Bun.spawn([
     "git", "--no-optional-locks", "--no-lazy-fetch", "--no-replace-objects", "-C", folder, ...args,
   ], { stdin: input ?? "ignore", stdout: "pipe", stderr: "ignore", timeout: 30_000 });

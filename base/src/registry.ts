@@ -7,7 +7,7 @@ import { AppName, localFolder, Version } from "./inspect.ts";
 
 export const InstallationId = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
 export const Folder = z.string().refine(localFolder).refine((s) => !/[\x00-\x1f?#=@]|:\/\//.test(s));
-const Commit = z.string().regex(/^[a-f0-9]{7,64}$/);
+export const Commit = z.string().regex(/^[a-f0-9]{7,64}$/);
 export const Port = z.int().min(1).max(65535);
 const Origin = z.httpUrl().regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?\/?$/i)
   .refine((s) => URL.parse(s)?.port !== "0");
@@ -24,6 +24,7 @@ export const Backup = z.strictObject({
 
 const Source = z.strictObject({
   folder: Folder,
+  main: Folder.optional(),
   declaredVersion: Version.nullable().default(null),
 });
 

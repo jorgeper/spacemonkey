@@ -4,6 +4,7 @@
 
 ### Added
 
+- Open the read-only dashboard or use `app locations` to see copyable paths, missing folders, Git worktrees, release tags, and installed, running and rollback builds.
 - Update a trial with a backup and health check, switch back to its previous build, or uninstall without deleting its home and backups.
 - Choose whether a local trial starts when you sign in to Windows. Manual startup is still the default.
 - Check the last 50 operations for an app in Activity or the owner CLI, including failed starts and refused backups.

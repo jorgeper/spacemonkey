@@ -2,7 +2,9 @@ import { ask, getMotion, getTheme, setMotion, setTheme, Settings, settingsGroup,
 import { version } from "../../package.json";
 import { call, CallError } from "../../../src/web/client.ts";
 import type { Activity } from "../activity.ts";
+import type { Locations } from "../locations.ts";
 import type { Installation } from "../registry.ts";
+import { detail, showLocations } from "./locations.ts";
 
 const el = (id: string) => document.getElementById(id)!;
 const open = document.querySelector<HTMLAnchorElement>("#open")!;
@@ -11,6 +13,7 @@ const template = document.querySelector<HTMLTemplateElement>("#backup-row")!;
 const message = el("message");
 const time = (value: string) => new Date(value).toLocaleTimeString();
 let id: string;
+let info: { home: string; preview: boolean };
 
 function choice<T extends string>(name: string, options: T[], current: T, change: (value: T) => void) {
   const label = document.createElement("label");
@@ -40,16 +43,49 @@ const settings = new Settings({
     {
       name: "About Base", icon: "info", value: `v${version}`,
       draw: () => {
-        const address = document.createElement("div");
-        address.className = "t-row";
-        address.textContent = location.origin;
-        return settingsGroup(`Space Monkey Base v${version} / Local preview`, [address],
-          "Only the temporary app is managed here. Ctrl+C in the preview terminal removes the app and all its backups.");
+        const rows = [detail("Address", location.origin, location.origin)];
+        if (info) rows.push(detail("Base home", info.home, info.home));
+        return settingsGroup(`Space Monkey Base v${version}`, rows, el("intro").textContent ?? "");
       },
     },
   ] }],
 });
 el("settings").onclick = () => settings.open();
+
+async function locations(id: string, button: HTMLButtonElement) {
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  try {
+    showLocations(await call<Locations>("app.locations", { id }));
+    message.textContent = "";
+  } catch (error) {
+    errorMessage(error);
+  } finally {
+    button.removeAttribute("aria-busy");
+    button.disabled = false;
+  }
+}
+
+type Summary = Pick<Installation, "id" | "name" | "snapshot" | "runtime">;
+
+function inventory(apps: Summary[]) {
+  const list = el("inventory");
+  list.hidden = false;
+  if (!apps.length) list.textContent = "No installations recorded in this Base home.";
+  for (const { id, name, snapshot, runtime } of apps) {
+    const row = detail(`${name} / ${id}`, [
+      snapshot?.kind ?? "Unknown build", snapshot?.version && `v${snapshot.version}`, snapshot?.commit?.slice(0, 10),
+      runtime ? `Last seen ${runtime.state}` : "Not checked",
+    ].filter(Boolean).join(" / "));
+    const button = document.createElement("button");
+    button.className = "t-btn small";
+    button.textContent = "Locations & versions";
+    button.setAttribute("aria-haspopup", "dialog");
+    button.onclick = () => locations(id, button);
+    row.append(button);
+    list.append(row);
+  }
+}
 
 const activity = new Sheet();
 const activityButton = document.querySelector<HTMLButtonElement>("#activity")!;
@@ -120,7 +156,7 @@ function display(app: Installation) {
     label.dateTime = item.createdAt;
     label.textContent = new Date(item.createdAt).toLocaleString();
     const metadata = row.querySelector<HTMLElement>(".metadata")!;
-    const reason = item.reason === "before-restore" ? "Before restore" : "Manual";
+    const reason = item.reason === "manual" ? "Manual" : item.reason?.replace("before-", "Before ");
     metadata.textContent = metadata.title = item.appVersion && item.formatVersion && item.reason
       ? `${reason} / v${item.appVersion} / Format ${item.formatVersion}` : "Version not recorded";
     const path = row.querySelector<HTMLElement>(".path")!;
@@ -142,10 +178,10 @@ function display(app: Installation) {
 
 function errorMessage(error: unknown) {
   if (!(error instanceof CallError)) {
-    message.textContent = "Base could not load the preview. Check the preview terminal and reload.";
+    message.textContent = "Base could not load the dashboard. Check the terminal and reload.";
   } else {
     message.textContent = error.code === "signed_out"
-      ? "This browser is not signed in. Open the one-time link or start a new preview." : error.message;
+      ? "This browser is not signed in. Open the one-time link or restart the dashboard." : error.message;
   }
 }
 
@@ -190,13 +226,25 @@ try {
     const login = await fetch("/signin", { method: "POST", headers: { authorization: `Bearer ${key}` } });
     if (!login.ok) throw new CallError("signed_out", "Sign-in failed.");
   }
-  const [app] = await call<{ id: string }[]>("app.list");
-  if (!app) throw new CallError("empty", "No preview app is registered.");
-  id = app.id;
-  for (const action of ["start", "restart", "stop", "backup", "health"]) {
-    el(action).onclick = () => perform(action, el(action));
+  info = await call<typeof info>("base.info");
+  el("mode").textContent = info.preview ? "Preview" : "Read only";
+  el("mode").hidden = false;
+  const apps = await call<Summary[]>("app.list");
+  if (info.preview) {
+    el("intro").textContent = "This local preview is temporary. Press Ctrl+C in its terminal to delete the app and backups.";
+    const [app] = apps;
+    if (!app) throw new CallError("empty", "No preview app is registered.");
+    id = app.id;
+    const button = document.querySelector<HTMLButtonElement>("#locations")!;
+    button.onclick = () => locations(id, button);
+    for (const action of ["start", "restart", "stop", "backup", "health"]) {
+      el(action).onclick = () => perform(action, el(action));
+    }
+    await perform("health");
+  } else {
+    el("intro").textContent = "Recorded installations. Open an app to check its folders and local Git history. Running status is the last observation.";
+    inventory(apps);
   }
-  await perform("health");
 } catch (error) {
   errorMessage(error);
 } finally {

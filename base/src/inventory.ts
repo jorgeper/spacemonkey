@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { z } from "zod";
 import { method, RpcError } from "../../src/index.ts";
+import { locations } from "./locations.ts";
 import { Installation, InstallationId, readRegistry } from "./registry.ts";
 
 const Summary = Installation.pick({ id: true, name: true, snapshot: true, runtime: true }).strip();
@@ -107,6 +108,7 @@ function status(row: Installation): string {
 }
 
 export const inventory = {
+  "app.locations": locations,
   "app.list": method({
     about: "List installations recorded on this computer.",
     output: z.array(Summary),

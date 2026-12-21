@@ -197,7 +197,7 @@ test("inventory stays owner-only and never logs or reports unsafe registry value
   core.stop();
   core = new Core(def, core.home, (message, fields) => logs.push({ message, fields }));
   registry(core.home, { ...notes, origin: "https://user:private-value@example.net" });
-  for (const method of ["app.list", "app.status", "app.diagnostics"]) {
+  for (const method of ["app.list", "app.status", "app.diagnostics", "app.locations"]) {
     expect(apiOf(def).methods[method]?.tool).toBeUndefined();
     for (const caller of [ada, AGENT]) {
       await expect(core.call(caller, method, { id: notes.id })).rejects.toMatchObject({ code: "forbidden" });

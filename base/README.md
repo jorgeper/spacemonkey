@@ -13,6 +13,8 @@ five minutes. No setup or permanent installation is needed.
 
 1. Choose **Open app** to open Notes in another tab and add a note. You can
    also copy its local HTTP address. **Settings** changes Base's theme and motion.
+   **Locations & versions** shows the generated code, temporary app home,
+   state and backup paths. This preview has no Git checkout or installed release.
 2. In Base, choose **Back up now**. Add a second note in Notes.
 3. Restart the app and refresh Notes. Both notes should still be there.
 4. Restore the first backup and refresh Notes. The second note is gone.
@@ -27,7 +29,7 @@ the Notes page uses a test identity for anyone on this computer.
 The preview starts its own Base and a separate app process on loopback ports.
 It uses this checkout's generator, framework and Tofu. Only the signed-in
 preview operator can manage the generated app through the page. The dashboard
-cannot see the normal registry, inspect folders or install software. Its
+cannot see the normal registry, browse arbitrary folders or install software. Its
 start, stop, backup and restore controls are for the preview only.
 
 ### Where backups go
@@ -55,6 +57,54 @@ From the repository root with the framework dependencies installed, run
 Choose a new, dedicated home so setup can make it private. The owner core
 listens on loopback port 4890 by default. Use `SPACEMONKEY_BASE_HOME`
 and `SPACEMONKEY_BASE_PORT` to select a different home and port in both terminals.
+
+## Locations & versions
+
+After setup, double-click `Dashboard.cmd` on Windows or run
+`bun base/src/main.ts dashboard` **instead of** `serve`. This starts the
+normal owner core and a read-only local page. Open the one-time link, then
+choose **Locations & versions** for an installation. The browser cannot
+install, update or control these apps. **Settings → About Base** shows
+which Base home is open. Ctrl+C stops Base, not the installed apps.
+
+The owner CLI equivalent is `app locations <id>`. Unlike `app status`, it
+checks paths on disk and asks Git for local metadata when opened. It does
+not fetch, run the app, read settings or scan the disk for other clones.
+Copy any path from the page. A missing path is not silently recreated.
+
+| Location | What belongs there |
+| --- | --- |
+| Main clone | The primary Git checkout, for example `C:\Source\Notes`. Its current branch and commit can differ from what is installed. |
+| Worktrees | Separate checkouts for changes, for example `C:\Source\Notes-work\12-search`. Git supplies the actual paths. Base marks which checkout supplied the installed code. |
+| Installed code | For a trial, `state\app-<id>\snapshot` under Base's home. Only committed files are staged. The app runs here, not from the clone. |
+| Rollback code | The preceding build alongside `snapshot`. This is code, not a data backup. |
+| App home | `state\app-<id>\home` for a trial. Settings live in `config.toml`, data in `state`, and logs in `logs`. Updates keep this home. |
+| Backups | `state\app-<id>\backups`, created on the first backup. Uninstall keeps this folder and the app home. |
+| Base home | `SPACEMONKEY_BASE_HOME` or `~\.spacemonkey-base`. Its private `state\installations.json` records the actual paths. |
+
+These are Base's trial conventions, not guesses about existing installations.
+A standalone app normally uses `<NAME>_HOME` or `~\.<name>`. Base neither
+moves that home nor takes over a clone. Keep the Base home even if you remove
+Base's program files.
+
+### Release versus installation
+
+1. Develop in a worktree. For a local trial, install or update from a
+   committed change. Two commits can both declare `1.2.0`, so Base also
+   records the exact commit. Uncommitted edits never ship with the trial.
+2. Land the change on `main`. Separately, cutting a release gives a commit
+   a version tag, such as `v1.2.0-rc.1` or `v1.2.0`. Promotion can give the
+   same commit both tags. Base itself uses `base-vX.Y.Z`, independently of
+   the framework's `vX.Y.Z`.
+3. Publishing a release does **not** update any computer. Installation is a
+   separate choice of version and machine. The intended release installer
+   will stage the matching Windows or macOS package outside the clone and
+   keep the installation's home. **Only local trials can be installed today.**
+
+The dashboard shows the highest stable app tag in the local clone, tags on
+the installed commit, the installed build and the last observed runtime.
+Local tags do not prove publication or turn a trial into a release. Run
+`app health <id>` to refresh a trial's observation.
 
 ## Inspect a checkout
 

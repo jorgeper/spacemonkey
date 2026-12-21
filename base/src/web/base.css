@@ -38,6 +38,8 @@ h2 { margin: 0; font: var(--t-title-weight) var(--t-text-lg) var(--t-font-title)
 .address dd { margin-block: 0; }
 #location { margin-block: var(--t-3); }
 #folder { overflow-wrap: anywhere; }
+.detail, #inventory .t-row-main { overflow-wrap: anywhere; }
+.detail .t-row-sub { font-family: var(--t-mono); }
 #backups, aside, #message, #empty { font-size: var(--t-text-md); }
 #backups {
   --row-height: 5.25rem;

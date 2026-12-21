@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { app } from "../../src/index.ts";
 import { def } from "./app.ts";
-import { previewCommand } from "./preview.ts";
+import { dashboardCommand } from "./preview.ts";
 
-await app({ ...def, commands: { preview: previewCommand(def) } });
+await app({ ...def, commands: { preview: dashboardCommand(def, "preview"), dashboard: dashboardCommand(def, "dashboard") } });
