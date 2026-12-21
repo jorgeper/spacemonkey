@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type AppDef, method } from "../../src/index.ts";
 import { name, version } from "../package.json";
+import { activityStore } from "./activity.ts";
 import { inspectSource, SourceReport } from "./inspect.ts";
 import { inventory } from "./inventory.ts";
 import { install } from "./install.ts";
@@ -11,6 +12,7 @@ export const def: AppDef = {
   version,
   about: "Space Monkey Base manages apps on this computer.",
   port: 4890,
+  migrations: [activityStore],
   methods: {
     ...inventory,
     ...trials,

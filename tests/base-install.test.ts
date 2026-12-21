@@ -76,7 +76,7 @@ test("a managed trial outlives Base and restores only its own state after reconn
   symlinkSync(resolve(import.meta.dir, ".."), framework, "junction");
   rmSync(folder, { recursive: true });
   try {
-    for (const name of ["start", "stop", "restart", "health", "backup", "restore"]) {
+    for (const name of ["start", "stop", "restart", "health", "backup", "restore", "logs"]) {
       for (const caller of [ada, AGENT]) {
         await expect(core.call(caller, `app.${name}`, { id })).rejects.toMatchObject({ code: "forbidden" });
       }
@@ -105,6 +105,14 @@ test("a managed trial outlives Base and restores only its own state after reconn
       base.stop();
     `], { cwd: resolve(import.meta.dir, ".."), env: { ...process.env, TEST_HOME: home }, timeout: 20_000 });
     expect(launch.success).toBe(true);
+    const log = await core.call(OWNER, "app.logs", { id });
+    expect(log).toMatchObject([
+      { action: "start", result: "completed" },
+      { action: "health", result: "stopped" },
+      { action: "start", result: "start_failed" },
+      { action: "stop", result: "busy" },
+      { action: "backup", result: "unsupported" },
+    ]);
     expect((await action("health")).runtime).toMatchObject({ state: "running", version: "1.0.0", commit, health: "healthy" });
     const status = () => call(app, "status", {}, target);
     const original = await status();

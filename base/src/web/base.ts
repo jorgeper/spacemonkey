@@ -1,6 +1,7 @@
-import { ask, getMotion, getTheme, setMotion, setTheme, Settings, settingsGroup, toast } from "tofu";
+import { ask, getMotion, getTheme, setMotion, setTheme, Settings, settingsGroup, Sheet, toast } from "tofu";
 import { version } from "../../package.json";
 import { call, CallError } from "../../../src/web/client.ts";
+import type { Activity } from "../activity.ts";
 import type { Installation } from "../registry.ts";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -49,6 +50,41 @@ const settings = new Settings({
   ] }],
 });
 el("settings").onclick = () => settings.open();
+
+const activity = new Sheet();
+const activityButton = document.querySelector<HTMLButtonElement>("#activity")!;
+activityButton.onclick = async () => {
+  activityButton.disabled = true;
+  activityButton.setAttribute("aria-busy", "true");
+  try {
+    const events = await call<Activity[]>("app.logs", { id });
+    activity.open({
+      title: `${el("name").textContent} activity`,
+      draw: () => settingsGroup("Recent Base operations", events.map(({ at, action, result }) => {
+        const row = document.createElement("div");
+        row.className = "t-row";
+        const main = document.createElement("div");
+        main.className = "t-row-main";
+        main.textContent = action[0]!.toUpperCase() + action.slice(1);
+        const when = document.createElement("time");
+        when.className = "t-row-sub";
+        when.dateTime = at;
+        when.textContent = new Date(at).toLocaleString();
+        main.append(when);
+        const outcome = document.createElement("span");
+        outcome.className = `t-chip ${["healthy", "completed", "stopped"].includes(result) ? "muted" : "danger"}`;
+        outcome.textContent = result.replaceAll("_", " ");
+        row.append(main, outcome);
+        return row;
+      }), events.length ? "Newest first. Base keeps the last 50 operations." : "No activity yet."),
+    });
+  } catch (error) {
+    errorMessage(error);
+  } finally {
+    activityButton.removeAttribute("aria-busy");
+    activityButton.disabled = false;
+  }
+};
 
 function display(app: Installation) {
   const { runtime, snapshot, backups } = app;

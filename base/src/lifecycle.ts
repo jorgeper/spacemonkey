@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { method, RpcError } from "../../src/index.ts";
+import { type Action, Activity, recent, track } from "./activity.ts";
 import { stateBackups } from "./backups.ts";
 import { summary } from "./inventory.ts";
 import { Installation, InstallationId } from "./registry.ts";
 
-type Action = "start" | "stop" | "restart" | "health" | "backup" | "restore";
 type Live = { corePort: number; pagePort: number; version: string; commit?: string };
 type Process = {
   current(): Promise<Live | null>;
@@ -72,7 +72,7 @@ export function lifecycle(manage: Manage, who?: readonly string[]) {
   const saved = (row: Installation) => `${summary(row)}\nBackup: ${row.backups![0]!.id} at ${row.backups![0]!.folder}`;
   const operation = (action: Exclude<Action, "restore">, about: string) => method({
     about, who, changes: true, input: target, output: Installation,
-    run: ({ home }, input) => manage(home, action, input.id),
+    run: (ctx, input) => track(ctx, input.id, action, () => manage(ctx.home, action, input.id)),
     show: action === "backup" ? saved : summary,
   });
   return {
@@ -84,8 +84,16 @@ export function lifecycle(manage: Manage, who?: readonly string[]) {
     "app.restore": method({
       about: "Restore a selected backup, keeping the data it replaces.", who, changes: true,
       input: target.extend({ backup: z.uuid(), confirm: z.literal(true) }), output: Installation,
-      run: ({ home }, input) => manage(home, "restore", input.id, input.backup),
+      run: (ctx, input) => track(ctx, input.id, "restore", () => manage(ctx.home, "restore", input.id, input.backup)),
       show: (row: Installation) => `Restored. The replaced data was saved.\n${saved(row)}`,
+    }),
+    "app.logs": method({
+      about: "Show the last 50 Base operations for an installation, newest first.", who, input: target, output: z.array(Activity),
+      async run(ctx, input) {
+        await ctx.call("app.status", input);
+        return recent(ctx, input.id);
+      },
+      show: (events: Activity[]) => events.map((e) => `${e.at}  ${e.action}: ${e.result.replaceAll("_", " ")}`).join("\n") || "No activity yet.",
     }),
   };
 }

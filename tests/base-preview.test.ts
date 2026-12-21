@@ -66,6 +66,10 @@ test("the Windows feedback preview manages only a disposable, generated app", as
     expect((await rpc(page, "note.list")).result).toHaveLength(2);
     renameSync(database + ".missing", database);
     const restored = await command("restore", { backup, confirm: true });
+    const log = (await rpc(origin, "app.logs", { id: "notes" })).result;
+    expect(log).toContainEqual({ at: expect.any(String), action: "restore", result: "incompatible_backup" });
+    expect(JSON.stringify(log)).not.toContain(backup);
+    expect((await rpc(origin, "app.logs", { id: "other" })).error?.code).toBe("not_found");
     expect((await rpc(page, "note.list")).result).toMatchObject([{ text: "Before" }]);
     expect(restored.backups).toHaveLength(2);
     expect(restored.backups![0]).toMatchObject({ appVersion: first.appVersion, formatVersion: 1, reason: "before-restore" });

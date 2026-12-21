@@ -16,7 +16,8 @@ five minutes. No setup or permanent installation is needed.
 2. In Base, choose **Back up now**. Add a second note in Notes.
 3. Restart the app and refresh Notes. Both notes should still be there.
 4. Restore the first backup and refresh Notes. The second note is gone.
-   Restore the newest backup to bring it back.
+   Restore the newest backup to bring it back. Open **Activity** to see the
+   operations and their results, newest first.
 
 Leave the terminal open while trying the preview. **Ctrl+C** stops both
 processes and removes their temporary homes, including the backups. Closing
@@ -146,6 +147,7 @@ For new trials installed by this version of Base, use the owner CLI:
 | --- | --- |
 | `app start <id>` | Start the installed build on its assigned ports, unless it is already running. |
 | `app health <id>` | Check the local process and page, updating the recorded observation. |
+| `app logs <id>` | Show the last 50 Base operations and outcomes for this trial, not the app's raw log or request data. |
 | `app restart <id>` | Stop and start the installed build. |
 | `app stop <id>` | Ask this particular launch to shut down. Keep the home and backups. |
 | `app backup <id>` | Save a copy under `state/app-<id>/backups` in Base's private home. |
