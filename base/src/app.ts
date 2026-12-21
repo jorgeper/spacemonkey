@@ -3,6 +3,7 @@ import { type AppDef, method } from "../../src/index.ts";
 import { name, version } from "../package.json";
 import { inspectSource, SourceReport } from "./inspect.ts";
 import { inventory } from "./inventory.ts";
+import { install } from "./install.ts";
 
 export const def: AppDef = {
   name,
@@ -11,6 +12,7 @@ export const def: AppDef = {
   port: 4890,
   methods: {
     ...inventory,
+    "app.install.trial": install,
     "source.inspect": method({
       about: "Read what a checkout declares, not what is installed or running.",
       input: z.object({ folder: z.string().min(1).describe("Absolute path to the app's checkout.") }),

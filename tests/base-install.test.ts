@@ -1,0 +1,156 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { def } from "../base/src/app.ts";
+import { Installation, readRegistry } from "../base/src/registry.ts";
+import { apiOf, Core, loadConfig, run, start } from "../src/index.ts";
+import { ownerToken } from "../src/home.ts";
+import { acquireLock, releaseLock } from "../src/lock.ts";
+import { ada, AGENT, OWNER, tmpEmptyDir } from "./helpers.ts";
+
+let root: string;
+let home: string;
+let folder: string;
+const id = "notes-work";
+const method = "app.install.trial";
+
+beforeEach(() => {
+  root = tmpEmptyDir();
+  home = join(root, "base");
+  folder = join(root, "notes checkout");
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function git(...args: string[]) {
+  const result = Bun.spawnSync(["git", "-c", "core.autocrlf=false", "-c", "core.hooksPath=disabled", ...args], {
+    cwd: folder, timeout: 5000,
+  });
+  if (!result.success) throw new Error(result.stderr.toString());
+  return result.stdout.toString().trim();
+}
+
+// A tiny vendored dependency keeps this fixture independent of the network and Bun's cache.
+function checkout() {
+  mkdirSync(join(folder, "src"), { recursive: true });
+  mkdirSync(join(folder, "vendor", "spacemonkey"), { recursive: true });
+  const manifest = {
+    name: "notes", version: "1.0.0", dependencies: { spacemonkey: "file:./vendor/spacemonkey" },
+    scripts: { postinstall: "bun src/main.ts" },
+  };
+  const files: Record<string, string> = {
+    "package.json": JSON.stringify(manifest),
+    "src/main.ts": `await Bun.write("ran", "unexpected");`,
+    "vendor/spacemonkey/package.json": JSON.stringify({ name: "spacemonkey", version: "0.1.0" }),
+    "bun.lock": JSON.stringify({
+      lockfileVersion: 2, configVersion: 1,
+      workspaces: { "": { name: "notes", dependencies: manifest.dependencies } },
+      packages: { spacemonkey: ["spacemonkey@file:vendor/spacemonkey", {}] },
+    }),
+  };
+  git("init", "-q");
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text + "\n");
+  git("add", "--", ...Object.keys(files));
+  const staged = git("diff", "--cached");
+  expect(staged.split("\n").filter((line) => line.startsWith("+") && !line.startsWith("+++")).sort())
+    .toEqual(Object.values(files).map((line) => "+" + line).sort());
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.net", "commit", "--no-gpg-sign", "-qm", "Disposable Notes fixture");
+  writeFileSync(join(folder, "package.json"), JSON.stringify({ ...manifest, version: "1.1.0" }));
+  writeFileSync(join(folder, "src", "main.ts"), "uncommitted");
+  writeFileSync(join(folder, ".env"), "NOTES_SETTING=private-value");
+  return git("rev-parse", "HEAD");
+}
+
+function ports() {
+  const options = { hostname: "127.0.0.1", port: 0, socket: { data() {} } };
+  const core = Bun.listen(options);
+  const page = Bun.listen(options);
+  const pair = { corePort: core.port, pagePort: page.port };
+  core.stop(true);
+  page.stop(true);
+  return pair;
+}
+
+test("a trial installs committed files with a fresh private home and survives removal of its checkout", async () => {
+  const commit = checkout();
+  const output: string[] = [];
+  const io = { out: (s: string) => output.push(s), err: (s: string) => { throw new Error(s); } };
+  await run(def, ["setup"], io, { home });
+  const server = await start(def, home, { port: 0 });
+  try {
+    const { corePort, pagePort } = ports();
+    const args = ["app", "install", "trial", id, folder, String(corePort), String(pagePort), "--json"];
+    expect(await run(def, args, io, { home, port: server.port })).toBe(0);
+    const row = Installation.parse(JSON.parse(output.at(-1)!));
+    expect(row).toMatchObject({
+      id, name: "notes", source: { declaredVersion: "1.1.0" }, snapshot: { commit, kind: "trial", version: "1.0.0" },
+      runtime: { state: "stopped", health: null }, startup: "manual", network: "local", origin: null, corePort, pagePort,
+    });
+    expect(await readRegistry(home)).toEqual([row]);
+    expect(existsSync(join(folder, "node_modules"))).toBe(false);
+    expect(readFileSync(join(folder, "src", "main.ts"), "utf8")).toBe("uncommitted");
+    rmSync(folder, { recursive: true });
+    const snapshot = row.snapshot!.folder;
+    expect(readFileSync(join(snapshot, "src", "main.ts"), "utf8")).toContain("unexpected");
+    expect(existsSync(join(snapshot, "node_modules", "spacemonkey", "package.json"))).toBe(true);
+    for (const file of [".env", ".git", "ran"]) expect(existsSync(join(snapshot, file))).toBe(false);
+    expect(loadConfig(row.home!).values).toEqual({ core: { port: corePort }, page: { port: pagePort } });
+    const token = ownerToken(row.home!, "notes");
+    expect(token).toHaveLength(43);
+    const reports = output.join("") + JSON.stringify(await readRegistry(home));
+    expect(reports).not.toContain(token!);
+    expect(reports).not.toContain("private-value");
+  } finally {
+    server.stop();
+  }
+});
+
+test("only the owner can install; occupied ports, locks and existing folders are left alone", async () => {
+  const core = new Core(def, home);
+  const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  const input = { id, folder, ...ports() };
+  const root = join(home, "state", `app-${id}`);
+  try {
+    expect(apiOf(def).methods[method]?.tool).toBeUndefined();
+    for (const caller of [ada, AGENT]) await expect(core.call(caller, method, input)).rejects.toMatchObject({ code: "forbidden" });
+    checkout();
+    await expect(core.call(OWNER, method, { ...input, corePort: listener.port })).rejects.toMatchObject({ code: "taken" });
+    await expect(core.call(OWNER, method, { ...input, pagePort: input.corePort })).rejects.toMatchObject({ code: "taken" });
+    const lock = join(home, "state", "installations.lock");
+    acquireLock(lock);
+    try {
+      await expect(core.call(OWNER, method, input)).rejects.toMatchObject({ code: "busy" });
+    } finally {
+      releaseLock(lock);
+    }
+    expect(existsSync(root)).toBe(false);
+    mkdirSync(root);
+    writeFileSync(join(root, "keep"), "mine");
+    await expect(core.call(OWNER, method, input)).rejects.toMatchObject({ code: "taken" });
+    expect(readFileSync(join(root, "keep"), "utf8")).toBe("mine");
+    expect(await readRegistry(home)).toEqual([]);
+  } finally {
+    listener.stop(true);
+    core.stop();
+  }
+});
+
+test("failed staging leaves an existing route intact and no partial installation", async () => {
+  const core = new Core(def, home);
+  const input = { id, folder, ...ports() };
+  const file = join(home, "state", "installations.json");
+  const original = JSON.stringify({ version: 1, installations: [{
+    id: "photos", name: "photos", origin: "https://photos.example.net", pagePort: input.corePort,
+  }] });
+  writeFileSync(file, original);
+  try {
+    mkdirSync(folder);
+    writeFileSync(join(folder, "package.json"), JSON.stringify({ name: "notes", version: "1.0.0", dependencies: { spacemonkey: "^1" } }));
+    await expect(core.call(OWNER, method, { ...input, id: "photos" })).rejects.toMatchObject({ code: "taken" });
+    await expect(core.call(OWNER, method, input)).rejects.toMatchObject({ code: "taken" });
+    await expect(core.call(OWNER, method, { ...input, ...ports() })).rejects.toMatchObject({ code: "invalid" });
+    expect(readFileSync(file, "utf8")).toBe(original);
+    expect(existsSync(join(home, "state", `app-${id}`))).toBe(false);
+  } finally {
+    core.stop();
+  }
+});

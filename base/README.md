@@ -1,8 +1,8 @@
 # Space Monkey Base
 
 Base is a separate app built against the framework in this checkout. It inspects
-source folders and reads this computer's installation inventory. It does not
-register, install or update apps.
+source folders, reads this computer's installation inventory and installs local
+trials on request.
 
 From the repository root with the framework dependencies installed, run
 `bun base/src/main.ts setup` once, then `bun base/src/main.ts serve`.
@@ -32,7 +32,7 @@ owner-only commands. Add `--json` for structured output.
 | `app status <id>` | Source, installed and last running builds, persistent home, startup, ports, network, health and recorded backups. |
 | `app diagnostics` | Missing information, conflicting folders, ports or HTTPS origins, failed health checks and differences between installed and last running builds. |
 
-These are **recorded observations**, not live probes. Base reads only
+These are **recorded observations**, not live probes. These commands read only
 `state/installations.json` in its own home. It does not search for checkouts,
 open the listed folders, contact an app or change a route. Two installations
 may share source, but need distinct IDs, snapshots and homes.
@@ -73,3 +73,21 @@ A stopped observation needs only `observedAt` and `state: "stopped"`.
 Keep credentials out of the registry. Use a bare HTTPS origin, never a URL
 with credentials, a path or a query. Base rejects unknown fields, duplicate
 installation IDs and malformed registries rather than guessing which record to use.
+
+## Install a new local trial
+
+Only for a trusted app, run `bun base/src/main.ts app install trial <id> <folder> <corePort> <pagePort>`
+as the owner. Give a new ID, the full path to the checkout root and two distinct,
+free loopback ports. This installs **the local HEAD commit**, not uncommitted edits.
+It does not push, tag, launch the app, change startup or publish a route.
+
+Commit `package.json`, `bun.lock` and `src/main.ts` first. Base copies regular
+files from `src`, `patches` and `vendor`, plus the manifest, lockfile and optional
+`tsconfig.json`. Links and private files in that set are refused. This first
+installer supports at most 4096 files and 64 MiB before dependencies. Production
+dependencies must already be in Bun's local cache or vendored in the commit.
+Base uses the frozen lockfile offline, without running install scripts.
+
+Base creates separate `snapshot` and `home` folders under `state/app-<id>` in
+its private home. Keep that directory when removing Base's code. The trial can
+outlive its checkout. An existing installation or folder is never replaced.

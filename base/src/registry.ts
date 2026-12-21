@@ -1,13 +1,14 @@
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { RpcError } from "../../src/index.ts";
+import { acquireLock, LockHeldError, releaseLock } from "../../src/lock.ts";
 import { AppName, localFolder, Version } from "./inspect.ts";
 
 export const InstallationId = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
-const Folder = z.string().refine(localFolder).refine((s) => !/[\x00-\x1f?#=@]|:\/\//.test(s));
+export const Folder = z.string().refine(localFolder).refine((s) => !/[\x00-\x1f?#=@]|:\/\//.test(s));
 const Commit = z.string().regex(/^[a-f0-9]{7,64}$/);
-const Port = z.int().min(1).max(65535);
+export const Port = z.int().min(1).max(65535);
 const Origin = z.httpUrl().regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?\/?$/i)
   .refine((s) => URL.parse(s)?.port !== "0");
 
@@ -46,22 +47,27 @@ export const Installation = z.strictObject({
 export type Installation = z.infer<typeof Installation>;
 
 const Registry = z.strictObject({ version: z.literal(1), installations: z.array(Installation) });
+const maxBytes = 1024 * 1024;
+
+async function privateState(home: string) {
+  const state = join(home, "state");
+  const dir = await lstat(state);
+  if (!dir.isDirectory() || (process.platform !== "win32" && (dir.mode & 0o077) !== 0)) {
+    throw new RpcError("invalid_registry", "Use Base's private state directory for the registry.");
+  }
+  return state;
+}
 
 export async function readRegistry(home: string): Promise<Installation[]> {
-  const state = join(home, "state");
-  const file = join(state, "installations.json");
   let data: unknown;
   try {
-    const dir = await lstat(state);
-    if (!dir.isDirectory() || (process.platform !== "win32" && (dir.mode & 0o077) !== 0)) {
-      throw new RpcError("invalid_registry", "Use Base's private state directory for the registry.");
-    }
+    const file = join(await privateState(home), "installations.json");
     const info = await lstat(file).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null;
       throw error;
     });
     if (!info) return [];
-    if (!info.isFile() || info.size > 1024 * 1024) {
+    if (!info.isFile() || info.size > maxBytes) {
       throw new RpcError("invalid_registry", "Use a regular registry file no larger than 1 MiB.");
     }
     data = JSON.parse(await readFile(file, "utf8"));
@@ -81,4 +87,33 @@ export async function readRegistry(home: string): Promise<Installation[]> {
     throw new RpcError("invalid_registry", "Each installation needs a different ID.");
   }
   return rows.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+// The registry is one file. Reserve IDs and ports under the same lock as publication.
+export async function withRegistry<T>(home: string, change: (rows: Installation[], save: () => Promise<void>) => Promise<T>): Promise<T> {
+  const state = await privateState(home);
+  const lock = join(state, "installations.lock");
+  try {
+    acquireLock(lock);
+  } catch (error) {
+    if (error instanceof LockHeldError) throw new RpcError("busy", "Another installation change is in progress.");
+    throw error;
+  }
+  try {
+    const rows = await readRegistry(home);
+    return await change(rows, async () => {
+      const text = JSON.stringify({ version: 1, installations: rows }, null, 2) + "\n";
+      if (Buffer.byteLength(text) > maxBytes) throw new RpcError("invalid_registry", "The registry would exceed 1 MiB.");
+      const temp = join(state, `installations-${crypto.randomUUID()}.tmp`);
+      try {
+        await writeFile(temp, text, { flag: "wx", mode: 0o600 });
+        await rename(temp, join(state, "installations.json"));
+      } catch (error) {
+        await rm(temp, { force: true });
+        throw error;
+      }
+    });
+  } finally {
+    releaseLock(lock);
+  }
 }

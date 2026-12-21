@@ -1,0 +1,83 @@
+import { mkdir, realpath, rm } from "node:fs/promises";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { z } from "zod";
+import { type Clock, method, RpcError } from "../../src/index.ts";
+import { inspectSource } from "./inspect.ts";
+import { diagnostics } from "./inventory.ts";
+import { checkPort, prepareHome } from "./local.ts";
+import { Folder, Installation, InstallationId, Port, withRegistry } from "./registry.ts";
+import { installDependencies, snapshot } from "./snapshot.ts";
+
+const Trial = z.object({
+  id: InstallationId.describe("New installation ID."),
+  folder: Folder.describe("Absolute path to a trusted checkout. Installs the local HEAD commit."),
+  corePort: Port.describe("Free loopback port for the private core."),
+  pagePort: Port.describe("Different free loopback port for the page."),
+});
+
+async function installTrial(base: string, clock: Clock, input: z.infer<typeof Trial>) {
+  const { id, corePort, pagePort } = input;
+  const folder = await realpath(input.folder);
+  const home = await realpath(base);
+  const inside = relative(folder, home);
+  if (!isAbsolute(inside) && inside !== ".." && !inside.startsWith(".." + sep)) {
+    throw new RpcError("invalid", "Choose a checkout that does not contain Base's home.");
+  }
+  const source = await inspectSource(folder);
+  const root = join(home, "state", `app-${id}`);
+  const target = join(root, "snapshot");
+  const persistent = join(root, "home");
+  return withRegistry(home, async (rows, save) => {
+    if (rows.some((row) => row.id === id)) throw new RpcError("taken", "That installation ID is already registered.");
+    const parsed = Installation.safeParse({
+      id, name: source.name, source: { folder, declaredVersion: source.declaredVersion },
+      snapshot: { folder: target, kind: "trial" }, home: persistent, corePort, pagePort,
+      startup: "manual", network: "local", backups: [],
+    });
+    if (!parsed.success) throw new RpcError("invalid", "Choose local folders suitable for the installation registry.");
+    const record = parsed.data;
+    rows.push(record);
+    const conflict = diagnostics(rows).find((finding) => finding.id === id && finding.code === "conflict");
+    if (conflict) throw new RpcError("taken", conflict.message);
+    checkPort(corePort);
+    checkPort(pagePort);
+    try {
+      await mkdir(root, { mode: 0o700 });
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "EEXIST") {
+        throw new RpcError("taken", "The installation folder already exists. Nothing was replaced.");
+      }
+      throw error;
+    }
+    try {
+      const { commit, app } = await snapshot(folder, target);
+      if (app.name !== source.name) throw new RpcError("invalid", "The checkout and its commit name different apps.");
+      await installDependencies(target);
+      await prepareHome(persistent, app.name, corePort, pagePort);
+      record.snapshot = { folder: target, kind: "trial", version: app.declaredVersion, commit };
+      record.runtime = { state: "stopped", observedAt: new Date(clock.now()).toISOString(), version: null, commit: null, health: null };
+      await save();
+      return record;
+    } catch (error) {
+      // Only this call's exclusively created directory can be discarded.
+      await rm(root, { recursive: true, force: true });
+      throw error;
+    }
+  });
+}
+
+export const install = method({
+  about: "Install a local commit as a new, stopped trial with a private home.",
+  changes: true,
+  input: Trial,
+  output: Installation,
+  async run({ home, clock }, input) {
+    try {
+      return await installTrial(home, clock, input);
+    } catch (error) {
+      if (error instanceof RpcError || !(error instanceof Error && "code" in error)) throw error;
+      throw new RpcError("install_failed", "Cannot prepare the trial. Check Git, local folders and permissions.");
+    }
+  },
+  show: (row: Installation) => `Installed ${row.id} at ${row.snapshot?.commit} as a local trial. It is stopped.`,
+});

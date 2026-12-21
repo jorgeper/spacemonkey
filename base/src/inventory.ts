@@ -16,7 +16,7 @@ function folderKey(folder: string): string {
   return process.platform === "linux" ? path : path.toLowerCase();
 }
 
-function diagnostics(rows: Installation[]): Finding[] {
+export function diagnostics(rows: Installation[]): Finding[] {
   const findings: Finding[] = [];
   const claims = new Map<string, { id: string; field: string }>();
   for (const row of rows) {
