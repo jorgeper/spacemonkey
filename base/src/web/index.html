@@ -11,12 +11,16 @@
   <body>
     <tofu-shell name="Space Monkey Base">
       <span slot="actions" class="t-chip warn">Preview</span>
+      <button slot="actions" class="t-btn quiet small" id="settings" aria-label="Base settings" aria-haspopup="dialog">
+        <tofu-icon name="settings"></tofu-icon> Settings
+      </button>
       <main class="t-page">
         <header class="t-page-head">
           <h1 class="t-page-title">This computer</h1>
           <p class="t-page-sub">This local preview is temporary. Press Ctrl+C in its terminal to delete the app and backups.</p>
         </header>
-        <p id="message" role="status">Connecting to Base...</p>
+        <progress id="loading" class="t-progress thin" aria-label="Connecting to Base"></progress>
+        <p id="message" role="alert"></p>
         <section id="app" aria-labelledby="name" hidden>
           <div class="panel">
             <div class="t-cluster">
@@ -29,7 +33,7 @@
               <span id="state" class="t-chip"></span>
             </div>
             <div class="t-cluster actions">
-              <a id="open" class="t-btn primary" target="_blank" rel="noopener noreferrer">
+              <a id="open" class="t-btn primary" target="_blank" rel="noopener noreferrer" aria-label="Open app in a new tab">
                 Open app <tofu-icon name="external-link"></tofu-icon>
               </a>
               <button id="start" class="t-btn primary">Start</button>
@@ -38,21 +42,47 @@
               <div class="t-spacer"></div>
               <button id="health" class="t-btn quiet"><tofu-icon name="refresh"></tofu-icon> Check health</button>
             </div>
-            <dl>
+            <dl class="connection">
               <div><dt>Network</dt><dd id="network"></dd></div>
-              <div><dt>Page port</dt><dd id="page"></dd></div>
+              <div class="address">
+                <dt>App address</dt>
+                <dd class="t-cluster">
+                  <a id="page" target="_blank" rel="noopener noreferrer"></a>
+                  <button id="copy-address" class="t-btn quiet small icon" aria-label="Copy app address">
+                    <tofu-icon name="copy"></tofu-icon>
+                  </button>
+                </dd>
+              </div>
               <div><dt>Core port</dt><dd id="core"></dd></div>
               <div><dt>Last checked</dt><dd id="checked"></dd></div>
             </dl>
             <div id="diagnostics"></div>
           </div>
           <div class="t-cluster heading">
-            <h2>Backups</h2>
+            <h2 id="backup-title">Backups</h2>
             <div class="t-spacer"></div>
             <button id="backup" class="t-btn"><tofu-icon name="archive"></tofu-icon> Back up now</button>
           </div>
-          <p class="t-page-sub">Base briefly stops the app to copy its data. Each restore keeps the data it replaces.</p>
-          <div id="backups"></div>
+          <p class="t-page-sub">Base pauses the app to copy its data. Restoring also saves the data it replaces.</p>
+          <div id="location" class="t-copy">
+            <span class="t-copy-value" id="folder"></span>
+            <button class="t-btn quiet icon" data-copy aria-label="Copy backup folder"><tofu-icon name="copy"></tofu-icon></button>
+          </div>
+          <p class="t-muted" id="empty">No backups yet.</p>
+          <ul class="t-list" id="backups" aria-labelledby="backup-title"></ul>
+          <template id="backup-row">
+            <li class="t-item">
+              <div class="t-item-main">
+                <time class="t-item-title"></time>
+                <span class="t-item-sub metadata"></span>
+                <span class="t-item-sub path"></span>
+              </div>
+              <div class="t-item-end">
+                <button class="t-btn quiet icon copy" aria-label="Copy backup path"><tofu-icon name="copy"></tofu-icon></button>
+                <button class="t-btn small restore">Restore</button>
+              </div>
+            </li>
+          </template>
           <aside>
             <strong>Try it</strong>
             <p>Add a note in the app, then back it up here. Add another note, restore the backup and refresh the app tab.</p>

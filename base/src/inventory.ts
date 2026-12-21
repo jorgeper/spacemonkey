@@ -52,6 +52,7 @@ export function diagnostics(rows: Installation[]): Finding[] {
       }
     }
     if (row.home) claim("home", folderKey(row.home));
+    if (row.backupFolder) claim("backup folder", folderKey(row.backupFolder));
     if (row.corePort) claim("core port", `port:${row.corePort}`);
     if (row.pagePort) claim("page port", `port:${row.pagePort}`);
     if (row.origin) {
@@ -99,6 +100,7 @@ function status(row: Installation): string {
     ...(runtime?.state === "running" ? [
       `Last running version: ${runtime.version ?? "unknown"}; commit: ${runtime.commit ?? "unknown"}; health: ${runtime.health ?? "unknown"}`,
     ] : []),
+    ...(row.backupFolder ? [`Backup folder: ${row.backupFolder}`] : []),
     `Recorded backups: ${backups === null ? "unknown" : backups.map((b) => `${b.id} (${b.createdAt})`).join(", ") || "none"}`,
   ].join("\n");
 }

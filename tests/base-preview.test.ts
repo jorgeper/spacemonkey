@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { def } from "../base/src/app.ts";
 import { launchPreview } from "../base/src/preview.ts";
 import { Installation } from "../base/src/registry.ts";
@@ -39,14 +40,35 @@ test("the Windows feedback preview manages only a disposable, generated app", as
     const page = `http://127.0.0.1:${app.pagePort}`;
     expect((await rpc(page, "note.add", { text: "Before" })).ok).toBe(true);
     const saved = await command("backup");
-    const backup = saved.backups![0]!.id;
+    const first = saved.backups![0]!;
+    const backup = first.id;
+    expect(first).toMatchObject({ appVersion: app.runtime!.version, formatVersion: 1, reason: "manual" });
+    expect(first.folder).toBe(join(saved.backupFolder!, backup));
+    const database = join(first.folder!, "state", "notes.db");
+    expect(existsSync(database)).toBe(true);
+    expect(readdirSync(first.folder!).sort()).toEqual(["backup.json", "state"]);
+    expect(readdirSync(join(first.folder!, "state"))).not.toContain("installations.json");
+    const manifest = join(first.folder!, "backup.json");
+    const original = readFileSync(manifest, "utf8");
     expect((await rpc(page, "note.add", { text: "After" })).ok).toBe(true);
     expect((await command("restart")).pagePort).toBe(app.pagePort);
     expect((await rpc(page, "note.list")).result).toHaveLength(2);
     expect((await rpc(origin, "app.restore", { id: "notes", backup })).error?.code).toBe("invalid");
+    for (const mismatch of [{ formatVersion: 2 }, { appVersion: "2.0.0" }, { installation: "other" }, { reason: "before-restore" }]) {
+      writeFileSync(manifest, JSON.stringify({ ...JSON.parse(original), ...mismatch }));
+      const refused = await rpc(origin, "app.restore", { id: "notes", backup, confirm: true });
+      expect(refused.error?.code).toBe("incompatible_backup");
+      expect((await rpc(page, "note.list")).result).toHaveLength(2);
+    }
+    writeFileSync(manifest, original);
+    renameSync(database, database + ".missing");
+    expect((await rpc(origin, "app.restore", { id: "notes", backup, confirm: true })).error?.code).toBe("incompatible_backup");
+    expect((await rpc(page, "note.list")).result).toHaveLength(2);
+    renameSync(database + ".missing", database);
     const restored = await command("restore", { backup, confirm: true });
     expect((await rpc(page, "note.list")).result).toMatchObject([{ text: "Before" }]);
     expect(restored.backups).toHaveLength(2);
+    expect(restored.backups![0]).toMatchObject({ appVersion: first.appVersion, formatVersion: 1, reason: "before-restore" });
     await command("restore", { backup: restored.backups![0]!.id, confirm: true });
     expect((await rpc(page, "note.list")).result).toHaveLength(2);
     expect((await command("stop")).runtime?.state).toBe("stopped");

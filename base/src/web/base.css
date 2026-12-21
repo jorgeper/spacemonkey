@@ -24,25 +24,38 @@ h2 { margin: 0; font: var(--t-title-weight) var(--t-text-lg) var(--t-font-title)
 .actions { margin: var(--t-5) 0; }
 #open { text-decoration: none; }
 .heading { margin: var(--t-6) 0 var(--t-2); }
-dl {
+.connection {
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: 1fr auto 1fr auto;
   gap: var(--t-4);
   border-top: 1px solid var(--t-hair);
   padding-top: var(--t-4);
 }
-dt, #version { color: var(--t-muted); font-size: var(--t-text-sm); }
-dd { margin: var(--t-1) 0 0; font-variant-numeric: tabular-nums; }
-#backups > div { padding: var(--t-3) 0; border-bottom: 1px solid var(--t-hair); }
-#backups > div > span { flex: 1; }
-#backups, aside, #message { font-size: var(--t-text-md); }
+.connection dt, #version { color: var(--t-muted); font-size: var(--t-text-sm); }
+.connection dd { margin: var(--t-1) 0 0; font-variant-numeric: tabular-nums; }
+#page { font-size: var(--t-text-md); overflow-wrap: anywhere; }
+.address dd { margin-block: 0; }
+#location { margin-block: var(--t-3); }
+#folder { overflow-wrap: anywhere; }
+#backups, aside, #message, #empty { font-size: var(--t-text-md); }
+#backups {
+  --row-height: 5.25rem;
+  max-block-size: calc(5 * var(--row-height));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#backups .t-item { block-size: var(--row-height); }
+#backups .path { direction: rtl; text-align: left; unicode-bidi: plaintext; }
 #message:empty { display: none; }
-#message[role="alert"], #diagnostics { color: var(--t-danger); }
+#message, #diagnostics { color: var(--t-danger); }
 aside { background: var(--t-surface-2); border-radius: var(--t-r-md); padding: var(--t-4); margin-top: var(--t-5); }
 aside p { color: var(--t-muted); margin: var(--t-1) 0 0; }
-@media (max-width: 600px) {
-  dl { grid-template-columns: repeat(2, 1fr); }
+@media (max-width: 680px) {
+  .connection { grid-template-columns: repeat(3, 1fr); }
+  .address { grid-row: 2; grid-column: 1 / -1; }
+  #backups .t-item { padding-inline: var(--t-3); gap: var(--t-1); }
+  #backups .t-item-end { gap: var(--t-1); }
   .panel { padding: var(--t-4); }
   .actions .t-spacer { display: none; }
 }

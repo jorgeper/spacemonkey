@@ -12,6 +12,15 @@ export const Port = z.int().min(1).max(65535);
 const Origin = z.httpUrl().regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?\/?$/i)
   .refine((s) => URL.parse(s)?.port !== "0");
 
+export const Backup = z.strictObject({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+  createdAt: z.iso.datetime(),
+  folder: Folder.optional(),
+  appVersion: Version.optional(),
+  formatVersion: z.int().positive().optional(),
+  reason: z.enum(["manual", "before-restore"]).optional(),
+});
+
 // Missing observations are not evidence that an app is stopped or has no backups.
 export const Installation = z.strictObject({
   id: InstallationId,
@@ -39,10 +48,8 @@ export const Installation = z.strictObject({
     commit: Commit.nullable().default(null),
     health: z.enum(["healthy", "unhealthy"]).nullable().default(null),
   }).nullable().default(null),
-  backups: z.array(z.strictObject({
-    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
-    createdAt: z.iso.datetime(),
-  })).nullable().default(null),
+  backupFolder: Folder.optional(),
+  backups: z.array(Backup).nullable().default(null),
 });
 export type Installation = z.infer<typeof Installation>;
 

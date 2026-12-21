@@ -11,7 +11,8 @@ this folder. It opens Base in your browser. Alternatively, from the repository
 root, run `bun base/src/main.ts preview` and open the one-time link within
 five minutes. No setup or permanent installation is needed.
 
-1. Choose **Open app** and add a note in the generated Notes app.
+1. Choose **Open app** to open Notes in another tab and add a note. You can
+   also copy its local HTTP address. **Settings** changes Base's theme and motion.
 2. In Base, choose **Back up now**. Add a second note in Notes.
 3. Restart the app and refresh Notes. Both notes should still be there.
 4. Restore the first backup and refresh Notes. The second note is gone.
@@ -27,6 +28,24 @@ It uses this checkout's generator, framework and Tofu. Only the signed-in
 preview operator can manage the generated app through the page. The dashboard
 cannot see the normal registry, inspect folders or install software. Its
 start, stop, backup and restore controls are for the preview only.
+
+### Where backups go
+
+Under **Backups**, copy the folder for all backups or the full path on an
+individual row. The list grows to five rows, then scrolls. It never discards
+an older backup to make room. Each folder contains a `state` copy and a
+`backup.json` recording the installation, backup ID, creation time, app version,
+format version and whether the copy was manual or made before a restore.
+
+Base stops Notes while copying its state. Configuration, owner credentials,
+browser sessions and the Base registry stay outside the copy. Restore requires
+the same installation, app version and format, and keeps the replaced state as
+a new backup. **These copies disappear when you stop the preview.**
+
+Backup and restore are intended to be standard Base operations. This preview
+only covers the generated app's default store. Before managing another app,
+identify all the data it owns, how to pause writes and which versions it can
+restore. A copy of `state` alone may not cover external files or custom stores.
 
 ## Use the normal owner CLI
 

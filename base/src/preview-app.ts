@@ -1,8 +1,9 @@
-import { cp, mkdir, rename, rm, symlink } from "node:fs/promises";
+import { mkdir, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { ensureHome, ensureToken, method, RpcError } from "../../src/index.ts";
 import { scaffold } from "../../src/new.ts";
+import { stateBackups } from "./backups.ts";
 import { inspectSource, Version } from "./inspect.ts";
 import { Installation, InstallationId, Port, withRegistry } from "./registry.ts";
 
@@ -44,9 +45,11 @@ export async function previewApp(base: string) {
   ensureHome(home);
   ensureToken(home, id);
   const source = await inspectSource(folder);
+  const backupFolder = join(base, "backups", id);
+  const backups = stateBackups(backupFolder, home, id, source);
   await withRegistry(base, async (rows, save) => {
     rows.push(Installation.parse({
-      id, name: source.name, home, network: "local", startup: "manual", backups: [],
+      id, name: source.name, home, network: "local", startup: "manual", backupFolder, backups: [],
       snapshot: { folder, version: source.declaredVersion, kind: "preview" },
     }));
     await save();
@@ -83,30 +86,6 @@ export async function previewApp(base: string) {
     row.runtime = { observedAt, state: "running", version, commit: null, health: healthy ? "healthy" : "unhealthy" };
   }
 
-  // Only copy a closed store. Tokens, config and browser sessions stay outside the backup.
-  const state = join(home, "state");
-  async function backup() {
-    const item = { id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-    await cp(state, join(base, item.id), { recursive: true, force: false, errorOnExist: true });
-    return item;
-  }
-
-  async function restore(backupId: string) {
-    const next = join(home, `restore-${crypto.randomUUID()}`);
-    const replaced = { id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-    await cp(join(base, backupId), next, { recursive: true });
-    const previous = join(base, replaced.id);
-    await rename(state, previous);
-    try {
-      await rename(next, state);
-    } catch (error) {
-      await rename(previous, state);
-      await rm(next, { recursive: true, force: true });
-      throw error;
-    }
-    return replaced;
-  }
-
   type Action = "start" | "stop" | "restart" | "health" | "backup" | "restore";
   let closed = false;
   let active: Promise<Installation> | undefined;
@@ -117,14 +96,12 @@ export async function previewApp(base: string) {
       const row = rows.find((entry) => entry.id === id);
       if (!row || row.snapshot?.kind !== "preview" || !row.backups) throw new RpcError("invalid_registry", "Missing preview record.");
       const selected = row.backups.find((item) => item.id === backupId);
-      if (action === "restore" && !selected) {
-        throw new RpcError("not_found", "No such backup.");
-      }
+      if (action === "restore" && !selected) throw new RpcError("not_found", "No such backup.");
       const wasRunning = running?.child.exitCode === null;
       try {
-        if (action !== "start" && action !== "health") await stop();
-        if (action === "backup") row.backups.unshift(await backup());
-        if (action === "restore" && selected) row.backups.unshift(await restore(selected.id));
+        if (action === "stop" || action === "restart" || action === "backup") await stop();
+        if (action === "backup") row.backups.unshift(await backups.backup());
+        if (action === "restore" && selected) row.backups.unshift(await backups.restore(selected, stop));
         if (action === "start" || action === "restart" || (wasRunning && (action === "backup" || action === "restore"))) {
           if (running?.child.exitCode !== null) running = await launch(folder, home, row);
         }

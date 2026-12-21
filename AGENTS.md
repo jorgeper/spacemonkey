@@ -20,6 +20,8 @@ here reaches an app only when that app's tag is bumped.
 - **Spacemonkey knows nothing about the apps that use it.** No app's name, wording or setup goes in the code,
   the comments, the tests or the docs. Examples use made-up apps (Photos, Albums, Notes) and `example.net`.
 - **One dependency, zod.** Anything else needs a reason written in the commit.
+- **For app pages, use Tofu's patterns first.** Check the installed version for settings, lists, copy controls
+  and progress. Mark the active `.t-btn` with `aria-busy="true"` so its spinner keeps the layout steady.
 - **`template/` is what `spacemonkey new` writes.** It is not run in place: `__name__` and `__Name__` are
   put in when it is copied. After changing it, make an app from it and run that app's tests.
 - Comments say what a thing is for, in plain sentences, as the rest of the code does.
