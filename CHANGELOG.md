@@ -4,7 +4,7 @@
 
 ### Added
 
-- See where each app's development checkouts, installed code, data and backups live, and compare local tags with the installed and last running builds in Base.
+- See where each app's development checkouts, installed code, data and backups live, open locations in Explorer or Finder, and compare installed and last running builds in Base.
 - Update a Windows trial from a commit, roll back its code without reverting data, or uninstall while keeping data and backups.
 - Base can start a trial at Windows sign-in when the owner opts in, even if Base is not running.
 - See recent Base operations and their outcomes per app, without showing private app logs.

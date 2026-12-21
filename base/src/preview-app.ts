@@ -6,6 +6,7 @@ import { scaffold } from "../../src/new.ts";
 import { inspectSource, Version } from "./inspect.ts";
 import { lifecycle, operate } from "./lifecycle.ts";
 import { Installation, Port, withRegistry } from "./registry.ts";
+import { git } from "./snapshot.ts";
 
 const Ready = z.object({ corePort: Port, pagePort: Port, version: Version });
 const kit = resolve(import.meta.dir, "..", "..");
@@ -33,6 +34,13 @@ async function launch(folder: string, home: string, row: Installation) {
 
 export async function previewApp(base: string) {
   const id = "notes";
+  let generatorCommit: string | undefined;
+  try {
+    generatorCommit = (await git(kit, ["--git-dir=.git", "rev-parse", "--verify", "HEAD^{commit}"])).toString().trim();
+  } catch (error) {
+    // A packaged generator need not have Git or a checkout.
+    if (!(error instanceof RpcError || (error instanceof Error && "code" in error && error.code === "ENOENT"))) throw error;
+  }
   const folder = scaffold(id, join(base, "generated"), kit);
   const home = join(base, "data");
   const deps = join(folder, "node_modules");
@@ -48,7 +56,7 @@ export async function previewApp(base: string) {
   await withRegistry(base, async (rows, save) => {
     rows.push(Installation.parse({
       id, name: source.name, home, network: "local", startup: "manual", backupFolder, backups: [],
-      snapshot: { folder, version: source.declaredVersion, kind: "preview" },
+      snapshot: { folder, version: source.declaredVersion, kind: "preview", generatorCommit },
     }));
     await save();
   });

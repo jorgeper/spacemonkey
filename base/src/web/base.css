@@ -39,7 +39,9 @@ h2 { margin: 0; font: var(--t-title-weight) var(--t-text-lg) var(--t-font-title)
 #location { margin-block: var(--t-3); }
 #folder { overflow-wrap: anywhere; }
 .detail, #inventory .t-row-main { overflow-wrap: anywhere; }
-.detail .t-row-sub { font-family: var(--t-mono); }
+.detail .value { font-family: var(--t-mono); }
+.detail .t-cluster, .detail:has([data-copy]) { gap: var(--t-1); }
+.detail [role="alert"] { color: var(--t-danger); }
 #backups, aside, #message, #empty { font-size: var(--t-text-md); }
 #backups {
   --row-height: 5.25rem;

@@ -36,6 +36,7 @@ export const Installation = z.strictObject({
   snapshot: z.strictObject({
     folder: Folder,
     kind: z.enum(["release", "trial", "preview"]).nullable().default(null),
+    generatorCommit: Commit.optional(),
     version: Version.nullable().default(null),
     commit: Commit.nullable().default(null),
   }).nullable().default(null),

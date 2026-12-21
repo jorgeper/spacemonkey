@@ -43,8 +43,8 @@ const settings = new Settings({
     {
       name: "About Base", icon: "info", value: `v${version}`,
       draw: () => {
-        const rows = [detail("Address", location.origin, location.origin)];
-        if (info) rows.push(detail("Base home", info.home, info.home));
+        const rows = [detail("Address", location.origin, { copy: location.origin })];
+        if (info) rows.push(detail("Base home", info.home, { copy: info.home }));
         return settingsGroup(`Space Monkey Base v${version}`, rows, el("intro").textContent ?? "");
       },
     },

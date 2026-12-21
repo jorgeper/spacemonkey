@@ -13,6 +13,7 @@ const Place = z.object({
 const Locations = Installation.pick({ id: true, source: true, snapshot: true, runtime: true, previous: true }).extend({
   development: z.array(Place),
   files: z.array(Place),
+  fileManager: z.enum(["Explorer", "Finder"]).nullable(),
   releases: z.object({ latest: z.string().nullable(), installedTags: z.array(z.string()).nullable() }).nullable(),
 });
 export type Locations = z.infer<typeof Locations>;
@@ -115,7 +116,9 @@ export const locations = method({
     }
     if (backupFolder) files.push(await place("Backups", backupFolder));
     files.push(await place("Base home", ctx.home), await place("Registry", join(ctx.home, "state", "installations.json"), true));
-    return { id, source, snapshot, runtime, previous, files, ...await development(row) };
+    const fileManager: Locations["fileManager"] =
+      process.platform === "win32" ? "Explorer" : process.platform === "darwin" ? "Finder" : null;
+    return { id, source, snapshot, runtime, previous, files, fileManager, ...await development(row) };
   },
   show: (report: Locations) => {
     const { snapshot, runtime, previous, source, releases } = report;
@@ -130,5 +133,35 @@ export const locations = method({
       ...[...report.development, ...report.files].map(p =>
         `${p.label}: ${p.path} (${[p.state, p.branch, p.commit].filter(Boolean).join(", ")})`),
     ].join("\n");
+  },
+});
+
+export function revealCommand(platform: NodeJS.Platform, path: string, file: boolean) {
+  if (platform === "win32") return [join(process.env.SystemRoot!, "explorer.exe"), ...(file ? ["/select,"] : []), path];
+  if (platform === "darwin") return ["/usr/bin/open", ...(file ? ["-R"] : []), path];
+  throw new RpcError("unsupported", "Opening locations requires Windows or macOS.");
+}
+
+export const reveal = method({
+  about: "Open a listed folder or select a listed file in the local file manager.",
+  who: ["operator"], changes: true,
+  input: z.object({ id: InstallationId, path: Folder }), output: z.boolean(),
+  async run(ctx, { id, path }) {
+    // Rebuild the list on every click. Never treat a browser-supplied path as a launch target.
+    const report = Locations.parse(await ctx.call("app.locations", { id }));
+    const entry = [...report.files, ...report.development].find(p => p.path === path && p.state === "present");
+    if (!entry) throw new RpcError("unavailable", "That location is unavailable. Reopen Locations & versions to refresh it.");
+    try {
+      const info = await lstat(entry.path);
+      if (!info.isDirectory() && !info.isFile()) throw new RpcError("unavailable", "The location has changed.");
+      const command = revealCommand(process.platform, entry.path, info.isFile());
+      const child = Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+      const code = await child.exited;
+      // Explorer also returns 1 when it hands a request to an existing desktop.
+      if (code === 0 || (process.platform === "win32" && code === 1)) return true;
+    } catch (error) {
+      if (error instanceof RpcError || !(error instanceof Error && "code" in error)) throw error;
+    }
+    throw new RpcError("open_failed", "Could not open the location. Copy its path instead.");
   },
 });

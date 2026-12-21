@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { type AppDef, BrowserSessions, ensureHome, ensureToken, method, type Running, start } from "../../src/index.ts";
 import { inventory } from "./inventory.ts";
+import { reveal } from "./locations.ts";
 import { previewApp } from "./preview-app.ts";
 import { Folder } from "./registry.ts";
 
@@ -52,7 +53,7 @@ export async function launchDashboard(def: AppDef, home: string, demo?: AppDef["
       run: () => ({ home, preview: !!demo }),
     });
     server = await start({
-      ...def, methods: { ...(demo ?? def.methods), ...reads, "base.info": info }, web: join(import.meta.dir, "web"),
+      ...def, methods: { ...(demo ?? def.methods), ...reads, "base.info": info, "app.reveal": reveal }, web: join(import.meta.dir, "web"),
       headers: {
         "referrer-policy": "no-referrer",
         "content-security-policy": "default-src 'self'; font-src 'self' data:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",

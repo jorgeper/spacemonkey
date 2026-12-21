@@ -15,6 +15,8 @@ five minutes. No setup or permanent installation is needed.
    also copy its local HTTP address. **Settings** changes Base's theme and motion.
    **Locations & versions** shows the generated code, temporary app home,
    state and backup paths. This preview has no Git checkout or installed release.
+   **Generator HEAD** identifies the Space Monkey commit used to generate
+   the preview when available. It is not a commit of the generated app.
 2. In Base, choose **Back up now**. Add a second note in Notes.
 3. Restart the app and refresh Notes. Both notes should still be there.
 4. Restore the first backup and refresh Notes. The second note is gone.
@@ -70,7 +72,10 @@ which Base home is open. Ctrl+C stops Base, not the installed apps.
 The owner CLI equivalent is `app locations <id>`. Unlike `app status`, it
 checks paths on disk and asks Git for local metadata when opened. It does
 not fetch, run the app, read settings or scan the disk for other clones.
-Copy any path from the page. A missing path is not silently recreated.
+Hover over an info icon or tap it for an explanation. Copy any path, or use
+the folder button to open an existing folder in Explorer on Windows or Finder
+on macOS. For a file, Base selects it instead of opening its contents. Missing
+paths have no folder button and are never silently recreated.
 
 | Location | What belongs there |
 | --- | --- |

@@ -2,10 +2,21 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { def } from "../base/src/app.ts";
+import { revealCommand } from "../base/src/locations.ts";
 import { launchDashboard, launchPreview } from "../base/src/preview.ts";
 import { Installation } from "../base/src/registry.ts";
 import { ensureHome, ensureToken } from "../src/index.ts";
 import { tmpEmptyDir } from "./helpers.ts";
+
+test("the file manager opens folders but selects files without launching them", () => {
+  const path = join("sample notes", "config.toml");
+  expect(revealCommand("darwin", path, true)).toEqual(["/usr/bin/open", "-R", path]);
+  expect(revealCommand("darwin", "sample notes", false)).toEqual(["/usr/bin/open", "sample notes"]);
+  if (process.platform === "win32") {
+    expect(revealCommand("win32", path, true)).toEqual([join(process.env.SystemRoot!, "explorer.exe"), "/select,", path]);
+    expect(revealCommand("win32", "sample notes", false)).toEqual([join(process.env.SystemRoot!, "explorer.exe"), "sample notes"]);
+  }
+});
 
 test("the signed-in dashboard reads the selected registry without granting trial controls or discarding its home", async () => {
   const home = tmpEmptyDir();
@@ -79,6 +90,9 @@ test("the Windows feedback preview manages only a disposable, generated app", as
     expect((await rpc(origin, "app.locations", { id: "notes" })).result).toMatchObject({
       source: null, development: [], snapshot: { kind: "preview" }, runtime: { state: "running" },
     });
+    for (const path of [dirname(dirname(home)), join(home, "config.toml"), join(home, ".env")]) {
+      expect((await rpc(origin, "app.reveal", { id: "notes", path })).error?.code).toBe("unavailable");
+    }
     expect(app.runtime?.health).toBe("healthy");
     expect((await rpc(origin, "app.diagnostics")).result).toEqual([]);
     const page = `http://127.0.0.1:${app.pagePort}`;
