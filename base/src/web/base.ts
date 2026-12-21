@@ -14,7 +14,7 @@ const template = document.querySelector<HTMLTemplateElement>("#backup-row")!;
 const message = el("message");
 const time = (value: string) => new Date(value).toLocaleTimeString();
 let id: string;
-let info: { home: string; preview: boolean; trial?: string };
+let info: { home: string; preview: boolean; trial?: string; rehearsal?: "ready" | "installed" };
 
 function choice<T extends string>(name: string, options: T[], current: T, change: (value: T) => void) {
   const label = document.createElement("label");
@@ -172,7 +172,11 @@ function display(app: Installation) {
   const { runtime, snapshot, backups } = app;
   const running = runtime?.state === "running";
   const healthy = running && runtime.health === "healthy";
+  el("rehearsal").hidden = true;
   el("app").hidden = false;
+  if (info.rehearsal) {
+    el("intro").textContent = "Use test notes only. Try a backup, local update, rollback and restore. Ctrl+C in the terminal deletes this rehearsal.";
+  }
   el("name").textContent = app.name[0]!.toUpperCase() + app.name.slice(1);
   el("version").textContent = [`v${snapshot?.version}`, snapshot?.kind, snapshot?.commit?.slice(0, 12)].filter(Boolean).join(" / ");
   if (info.trial) trialBuilds(app);
@@ -262,7 +266,7 @@ async function perform(action: string, trigger?: HTMLElement, params = {}) {
       try {
         app = await call<Installation>("app.status", { id });
       } catch (statusError) {
-        errorMessage(statusError);
+        if (action !== "rehearse" || !(statusError instanceof CallError && statusError.code === "not_found")) errorMessage(statusError);
       }
     }
   } finally {
@@ -284,7 +288,7 @@ try {
     if (!login.ok) throw new CallError("signed_out", "Sign-in failed.");
   }
   info = await call<typeof info>("base.info");
-  el("mode").textContent = info.preview ? "Preview" : info.trial ? "Manage trial" : "Read only";
+  el("mode").textContent = info.rehearsal ? "Rehearsal" : info.preview ? "Preview" : info.trial ? "Manage trial" : "Read only";
   el("mode").hidden = false;
   if (info.preview || info.trial) {
     el("preview-tip").hidden = !info.preview;
@@ -298,7 +302,13 @@ try {
     for (const action of ["start", "restart", "stop", "backup", "health"]) {
       el(action).onclick = () => perform(action, el(action));
     }
-    await perform("health");
+    if (info.rehearsal === "ready") {
+      el("intro").textContent = "Try installing and updating an app on this computer. Ctrl+C in the terminal deletes this rehearsal.";
+      el("rehearsal").append(detail("Temporary Base home", info.home, { copy: info.home }));
+      el("rehearsal").hidden = false;
+      const install = el("install");
+      install.onclick = () => perform("rehearse", install, { confirm: true });
+    } else await perform("health");
   } else {
     el("intro").textContent = "Recorded installations. Open an app to check its folders and local Git history. Running status is the last observation.";
     inventory(await call<Summary[]>("app.list"));

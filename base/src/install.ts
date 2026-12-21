@@ -27,7 +27,7 @@ export async function checkoutSource(base: string, requested: string) {
   return { name, source: { folder, declaredVersion, main: await mainCheckout(folder) } };
 }
 
-async function installTrial(base: string, clock: Clock, input: z.infer<typeof Trial>) {
+async function installTrial(base: string, clock: Clock, input: z.infer<typeof Trial>, expected?: string) {
   const { id, corePort, pagePort } = input;
   const { name, source } = await checkoutSource(base, input.folder);
   const { folder } = source;
@@ -58,7 +58,7 @@ async function installTrial(base: string, clock: Clock, input: z.infer<typeof Tr
       throw error;
     }
     try {
-      const { commit, app } = await snapshot(folder, target);
+      const { commit, app } = await snapshot(folder, target, expected);
       if (app.name !== name) throw new RpcError("invalid", "The checkout and its commit name different apps.");
       await installDependencies(target);
       await prepareHome(persistent, app.name, corePort, pagePort);
@@ -77,18 +77,20 @@ async function installTrial(base: string, clock: Clock, input: z.infer<typeof Tr
   });
 }
 
+export async function installLocalTrial(home: string, clock: Clock, input: z.infer<typeof Trial>, expected?: string) {
+  try {
+    return await installTrial(home, clock, input, expected);
+  } catch (error) {
+    if (error instanceof RpcError || !(error instanceof Error && "code" in error)) throw error;
+    throw new RpcError("install_failed", "Cannot prepare the trial. Check Git, local folders and permissions.");
+  }
+}
+
 export const install = method({
   about: "Install a local commit as a new, stopped trial with a private home.",
   changes: true,
   input: Trial,
   output: Installation,
-  async run({ home, clock }, input) {
-    try {
-      return await installTrial(home, clock, input);
-    } catch (error) {
-      if (error instanceof RpcError || !(error instanceof Error && "code" in error)) throw error;
-      throw new RpcError("install_failed", "Cannot prepare the trial. Check Git, local folders and permissions.");
-    }
-  },
+  run: ({ home, clock }, input) => installLocalTrial(home, clock, input),
   show: (row: Installation) => `Installed ${row.id} at ${row.snapshot?.commit} as a local trial. It is stopped.`,
 });

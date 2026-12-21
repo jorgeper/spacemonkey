@@ -8,6 +8,7 @@ import { inventory } from "./inventory.ts";
 import { reveal } from "./locations.ts";
 import { maintenance } from "./maintenance.ts";
 import { previewApp } from "./preview-app.ts";
+import { rehearsalInstall } from "./rehearsal.ts";
 import { Folder, InstallationId, readRegistry } from "./registry.ts";
 import { trials, withTrial } from "./trial.ts";
 
@@ -35,14 +36,41 @@ export async function launchPreview(def: AppDef) {
   }
 }
 
+export async function launchRehearsal(def: AppDef) {
+  const home = await mkdtemp(join(tmpdir(), "spacemonkey-rehearsal-"));
+  const discard = () => rm(home, { recursive: true, force: true, maxRetries: 5 });
+  try {
+    ensureHome(home);
+    ensureToken(home, def.name);
+    const rehearsal = await rehearsalInstall(home);
+    const page = await launchDashboard({ ...def, port: 0, methods: {} }, home, { trial: "notes", rehearsal });
+    return {
+      url: page.url,
+      async close() {
+        await page.close();
+        if ((await readRegistry(home)).length) {
+          await withTrial(home, "notes", async (row, _, app) => { await app.stop(); return row; });
+        }
+        await discard();
+      },
+    };
+  } catch (error) {
+    await discard();
+    throw error;
+  }
+}
+
+type Rehearsal = Awaited<ReturnType<typeof rehearsalInstall>>;
+
 // The local launcher chooses the trial. No browser request can expand this grant.
-function trialControls(id: string) {
+function trialControls(id: string, rehearsal?: Rehearsal) {
   let closing = false;
   const pending = new Set<Promise<unknown>>();
   const allowed: Table = {
     ...trials, "app.status": inventory["app.status"], "app.locations": inventory["app.locations"], "app.reveal": reveal,
     "app.candidate": maintenance["app.candidate"], "app.apply": maintenance["app.apply"], "app.rollback": maintenance["app.rollback"],
   };
+  if (rehearsal) allowed["app.rehearse"] = rehearsal;
   const controls: Table = {};
   for (const [name, action] of Object.entries(allowed)) {
     controls[name] = {
@@ -65,11 +93,11 @@ function trialControls(id: string) {
   };
 }
 
-type Dashboard = { demo: Table; trial?: never } | { demo?: never; trial?: string };
+type Dashboard = { demo: Table; trial?: never; rehearsal?: never } | { demo?: never; trial?: string; rehearsal?: Rehearsal };
 
-export async function launchDashboard(def: AppDef, home: string, { demo, trial }: Dashboard = {}) {
-  if (trial !== undefined) await withTrial(home, trial, async row => row);
-  const management = trial ? trialControls(trial) : undefined;
+export async function launchDashboard(def: AppDef, home: string, { demo, trial, rehearsal }: Dashboard = {}) {
+  if (trial !== undefined && !rehearsal) await withTrial(home, trial, async row => row);
+  const management = trial ? trialControls(trial, rehearsal) : undefined;
   let server: Running | undefined;
   let sessions: BrowserSessions | undefined;
   async function close() {
@@ -87,8 +115,11 @@ export async function launchDashboard(def: AppDef, home: string, { demo, trial }
     const pageMethods = management?.controls ?? { ...reads, "app.reveal": reveal };
     const info = method({
       about: "Show this Base home and whether it is disposable.", who: ["operator"],
-      output: z.object({ home: Folder, preview: z.boolean(), trial: InstallationId.optional() }),
-      run: () => ({ home, preview: !!demo, trial }),
+      output: z.object({ home: Folder, preview: z.boolean(), trial: InstallationId.optional(), rehearsal: z.enum(["ready", "installed"]).optional() }),
+      async run() {
+        const state = rehearsal ? (await readRegistry(home)).length ? "installed" : "ready" : undefined;
+        return { home, preview: !!demo, trial, rehearsal: state } as const;
+      },
     });
     server = await start({
       ...def, methods: { ...(demo ?? def.methods), ...pageMethods, "base.info": info }, web: join(import.meta.dir, "web"),
@@ -127,9 +158,10 @@ export async function launchDashboard(def: AppDef, home: string, { demo, trial }
   }
 }
 
-export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard" | "manage"): NonNullable<AppDef["commands"]>[string] {
+export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard" | "manage" | "rehearse"): NonNullable<AppDef["commands"]>[string] {
   return {
     about: mode === "manage" ? "Manage one local trial in the browser: manage <id>." :
+      mode === "rehearse" ? "Rehearse a local installation, update and rollback with disposable data." :
       mode === "preview" ? "Try Base in a browser with a disposable local app." : "View this computer's app inventory in a browser.",
     async run(args, io) {
       const open = args.at(-1) === "--open" && process.platform === "win32";
@@ -154,7 +186,8 @@ export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard" | "m
           io.err(`Use ${mode}${mode === "manage" ? " <id>" : ""}. Add --open on Windows to open the browser.`);
           return 2;
         }
-        const page = mode === "preview" ? await launchPreview(def) : await launchDashboard(def, home, { trial });
+        const page = mode === "preview" ? await launchPreview(def) : mode === "rehearse" ? await launchRehearsal(def)
+          : await launchDashboard(def, home, { trial });
         try {
           let opened = false;
           if (open) {
@@ -166,7 +199,7 @@ export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard" | "m
             if (!opened) io.err("Could not open the browser automatically.");
           }
           io.out(opened ? "Base is open in your browser." : `Open this one-time link within five minutes:\n${page.url}`);
-          io.out(mode === "preview" ? "Keep this window open. Press Ctrl+C to stop and delete the preview."
+          io.out(mode === "preview" || mode === "rehearse" ? "Keep this window open. Press Ctrl+C to stop and delete the temporary app and backups."
             : "Press Ctrl+C to close the dashboard. Installed apps will keep running.");
           await done.promise;
         } finally {

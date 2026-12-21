@@ -28,8 +28,14 @@ export async function checkoutHead(folder: string) {
 export async function snapshot(folder: string, target: string, expected?: string) {
   const commit = await checkoutHead(folder);
   if (expected && expected !== commit) throw new RpcError("changed", "The checkout changed. Check for an update again.");
+  await copyCommit(folder, target, commit, ["package.json", "bun.lock", "tsconfig.json", "src", "patches", "vendor"], "src/main.ts");
+  const app = await inspectSource(target);
+  return { commit, app };
+}
+
+export async function copyCommit(folder: string, target: string, commit: string, paths: string[], entry: string) {
   const tree = await git(folder, [
-    "ls-tree", "-rzl", commit, "--", "package.json", "bun.lock", "tsconfig.json", "src", "patches", "vendor",
+    "ls-tree", "-rzl", commit, "--", ...paths,
   ]);
   let size = 0;
   const files = tree.toString().split("\0").filter(Boolean).map((line) => {
@@ -45,7 +51,7 @@ export async function snapshot(folder: string, target: string, expected?: string
     return { path, bytes, hash: match[1]! };
   });
   if (size > maxSize || files.length > 4096) throw new RpcError("invalid", "A trial supports up to 64 MiB and 4096 files.");
-  for (const path of ["package.json", "bun.lock", "src/main.ts"]) {
+  for (const path of ["package.json", "bun.lock", entry]) {
     if (!files.some((f) => f.path === path)) throw new RpcError("invalid", `Commit ${path} before installing a trial.`);
   }
   const input = Buffer.from(files.map((f) => f.hash + "\n").join(""));
@@ -62,8 +68,6 @@ export async function snapshot(folder: string, target: string, expected?: string
     await writeFile(file, blobs.subarray(offset, offset + bytes), { flag: "wx", mode: 0o600 });
     offset += bytes + 1;
   }
-  const app = await inspectSource(target);
-  return { commit, app };
 }
 
 export async function installDependencies(target: string) {

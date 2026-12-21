@@ -21,6 +21,12 @@
         </header>
         <progress id="loading" class="t-progress thin" aria-label="Connecting to Base"></progress>
         <p id="message" role="alert"></p>
+        <section id="rehearsal" class="panel" aria-label="Rehearse installation" hidden>
+          <h2>Notes v0.1.0</h2>
+          <p>Install a stopped copy from a temporary checkout. Base will choose two free local ports and keep the app, data and backups in a new temporary folder.</p>
+          <p>Anyone on this computer can use this copy of Notes. Only enter test data.</p>
+          <button id="install" class="t-btn primary">Install Notes</button>
+        </section>
         <section id="inventory" aria-label="Installed apps" hidden></section>
         <section id="app" aria-labelledby="name" hidden>
           <div class="panel">
@@ -95,7 +101,7 @@
               </div>
             </li>
           </template>
-          <aside id="preview-tip">
+          <aside id="preview-tip" hidden>
             <strong>Try it</strong>
             <p>Add a note in the app, then back it up here. Add another note, restore the backup and refresh the app tab.</p>
           </aside>

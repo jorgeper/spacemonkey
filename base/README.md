@@ -6,6 +6,30 @@ trials on request.
 
 ## Try Base on Windows
 
+### Rehearse an installation
+
+Double-click **`Rehearse.cmd`** in this folder. Use a Git checkout of Space
+Monkey with its dependencies installed and still in Bun's cache. The launcher
+creates a separate temporary Base home and a generated Notes checkout with two
+local commits. Nothing is pushed or tagged. It does not use your normal registry.
+
+1. Choose **Install Notes**, then **Start** and **Open app**. Use only test
+   notes: anyone on this computer can use this temporary copy.
+2. Add a note, choose **Back up now** in Base, then add a second note.
+3. Open **Locations & versions**. Compare the checkout's commit with the
+   installed v0.1.0 copy. The checkout has advanced to a second commit for
+   v0.2.0. These are trial builds, not releases.
+4. Choose **Check local update** and confirm. Refresh Notes. Both notes
+   remain, but the v0.1.0 backup is now marked **Other build**.
+5. **Roll back** to v0.1.0. Both notes remain. **Restore** the manual backup
+   and refresh Notes. Only the first note remains.
+
+Press **Ctrl+C** in the terminal to stop Notes and delete the rehearsal,
+including its checkout and backups. Closing a browser tab alone does not stop
+it. Unlike this rehearsal, **Manage.cmd** leaves an installed trial running.
+
+### Preview without installing
+
 With the repository's dependencies installed, double-click `Preview.cmd` in
 this folder. It opens Base in your browser. Alternatively, from the repository
 root, run `bun base/src/main.ts preview` and open the one-time link within

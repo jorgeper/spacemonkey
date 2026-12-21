@@ -5,6 +5,7 @@ import { dashboardCommand } from "./preview.ts";
 
 await app({ ...def, commands: {
   preview: dashboardCommand(def, "preview"),
+  rehearse: dashboardCommand(def, "rehearse"),
   dashboard: dashboardCommand(def, "dashboard"),
   manage: dashboardCommand(def, "manage"),
 } });

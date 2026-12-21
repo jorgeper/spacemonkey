@@ -4,6 +4,7 @@
 
 ### Added
 
+- Rehearse a Windows installation, update, rollback and restore in Base with a disposable app and a separate temporary home.
 - Manage one local trial from Base's browser page, including backups, confirmed updates from the recorded checkout and code rollback.
 - See where each app's development checkouts, installed code, data and backups live, open locations in Explorer or Finder, and compare installed and last running builds in Base.
 - Update a Windows trial from a commit, roll back its code without reverting data, or uninstall while keeping data and backups.

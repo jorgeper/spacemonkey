@@ -3,10 +3,64 @@ import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSyn
 import { dirname, join } from "node:path";
 import { def } from "../base/src/app.ts";
 import { revealCommand } from "../base/src/locations.ts";
-import { launchDashboard, launchPreview } from "../base/src/preview.ts";
+import { launchDashboard, launchPreview, launchRehearsal } from "../base/src/preview.ts";
 import { Installation } from "../base/src/registry.ts";
 import { ensureHome, ensureToken } from "../src/index.ts";
 import { tmpEmptyDir } from "./helpers.ts";
+
+test("the rehearsal installs and updates generated Notes, then restores after rollback without its checkout", async () => {
+  const page = await launchRehearsal(def);
+  const { origin, hash } = new URL(page.url);
+  const id = "notes";
+  let home: string;
+  let address: string;
+  try {
+    const login = await fetch(`${origin}/signin`, {
+      method: "POST", headers: { origin, authorization: `Bearer ${hash.slice(1)}` },
+    });
+    const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+    const rpc = (url: string, method: string, params: object) => fetch(`${url}/rpc`, {
+      method: "POST", headers: { origin: url, "content-type": "application/json", cookie: url === origin ? cookie : "" },
+      body: JSON.stringify({ method, params }),
+    }).then(r => r.json() as Promise<{ result?: object; error?: { code: string } }>);
+    const run = async (method: string, params = {}) => {
+      const reply = await rpc(origin, `app.${method}`, { id, ...params });
+      expect(reply.error).toBeUndefined();
+      return Installation.parse(reply.result);
+    };
+    expect((await rpc(origin, "base.info", {})).result).toMatchObject({ rehearsal: "ready" });
+    expect((await rpc(origin, "app.rehearse", { id })).error?.code).toBe("invalid");
+    expect((await rpc(origin, "app.rehearse", { id, confirm: true, folder: "other" })).error?.code).toBe("invalid");
+    const installed = await run("rehearse", { confirm: true });
+    home = dirname(installed.source!.folder);
+    expect(installed.snapshot).toMatchObject({ kind: "trial", version: "0.1.0" });
+    expect(installed.runtime?.state).toBe("stopped");
+    expect((await rpc(origin, "base.info", {})).result).toMatchObject({ home, rehearsal: "installed" });
+    expect((await rpc(origin, "app.rehearse", { id, confirm: true })).error?.code).toBe("taken");
+    expect((await run("start")).runtime?.health).toBe("healthy");
+    address = `http://127.0.0.1:${installed.pagePort}`;
+    const add = async (text: string) => expect((await rpc(address, "note.add", { text })).result).toMatchObject({ text });
+    const list = async () => (await rpc(address, "note.list", {})).result;
+    await add("first");
+    const backup = (await run("backup")).backups![0]!.id;
+    const candidate = (await rpc(origin, "app.candidate", { id })).result;
+    expect(candidate).toMatchObject({ installed: installed.snapshot!.commit });
+    const updated = await run("apply", { ...candidate, confirm: true });
+    expect(updated.runtime).toMatchObject({ version: "0.2.0", health: "healthy" });
+    expect(await list()).toMatchObject([{ text: "first" }]);
+    await add("second");
+    renameSync(installed.source!.folder, join(home, "removed"));
+    expect((await rpc(origin, "app.candidate", { id })).error?.code).toBe("unavailable");
+    await run("rollback", { commit: installed.snapshot!.commit, confirm: true });
+    expect(await list()).toMatchObject([{ text: "second" }, { text: "first" }]);
+    await run("restore", { backup, confirm: true });
+    expect(await list()).toMatchObject([{ text: "first" }]);
+  } finally {
+    await page.close();
+  }
+  expect(existsSync(home)).toBe(false);
+  await expect(fetch(address)).rejects.toThrow();
+}, 60_000);
 
 test("the file manager opens folders but selects files without launching them", () => {
   const path = join("sample notes", "config.toml");
