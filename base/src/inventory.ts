@@ -93,6 +93,7 @@ function status(row: Installation): string {
     summary(row),
     `Source: ${source ? `${source.folder} (declares ${source.declaredVersion ?? "unknown"})` : "unknown"}`,
     `Snapshot folder: ${snapshot?.folder ?? "unknown"}; commit: ${snapshot?.commit ?? "unknown"}`,
+    ...(row.previous ? [`Rollback available: ${row.previous.version} (${row.previous.commit})`] : []),
     `Persistent home: ${row.home ?? "unknown"}`,
     `Startup: ${row.startup ?? "unknown"}`,
     `Core port: ${row.corePort ?? "unknown"}; page port: ${row.pagePort ?? "unknown"}`,

@@ -38,7 +38,7 @@ export function stateBackups(root: string, home: string, installation: string, n
   const state = join(home, "state");
   const database = basename(paths(home, name).db);
 
-  async function save(reason: "manual" | "before-restore") {
+  async function save(reason: z.infer<typeof Manifest>["reason"]) {
     const item = Manifest.parse({
       installation, id: crypto.randomUUID(), createdAt: new Date().toISOString(), appVersion, commit, formatVersion: 1, reason,
     });
@@ -50,7 +50,7 @@ export function stateBackups(root: string, home: string, installation: string, n
     try {
       await writeFile(join(folder, "backup.json"), JSON.stringify(item) + "\n", { flag: "wx", mode: 0o600 });
       const destination = join(folder, "state");
-      if (reason === "manual") {
+      if (reason !== "before-restore") {
         await cp(state, destination, { recursive: true });
         checkDatabase(join(destination, database));
       } else await rename(state, destination);
@@ -107,5 +107,5 @@ export function stateBackups(root: string, home: string, installation: string, n
     }
   }
 
-  return { backup: () => save("manual"), restore };
+  return { backup: (reason: "manual" | "before-update" | "before-rollback" = "manual") => save(reason), restore };
 }

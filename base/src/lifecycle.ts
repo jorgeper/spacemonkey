@@ -13,7 +13,7 @@ type Process = {
   canBackup: boolean;
 };
 
-async function observe(row: Installation, live: Live | null) {
+export async function observe(row: Installation, live: Live | null) {
   const observedAt = new Date().toISOString();
   if (!live) {
     row.runtime = { observedAt, state: "stopped", version: null, commit: null, health: null };

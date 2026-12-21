@@ -44,6 +44,7 @@ function checkout() {
     "src/app.ts": `export const def = { name: "notes", version: "1.0.0", backup: "state", port: 4900, methods: {}, web: import.meta.dir + "/web" };`,
     "src/web/index.html": "<!doctype html><title>Notes</title>",
     "vendor/spacemonkey/package.json": JSON.stringify({ name: "spacemonkey", version: "0.1.0" }),
+    "vendor/spacemonkey/index.ts": `export { start } from "../../../test-kit/src/index.ts";`,
     "bun.lock": JSON.stringify({
       lockfileVersion: 2, configVersion: 1,
       workspaces: { "": { name: "notes", dependencies: manifest.dependencies } },
@@ -64,11 +65,74 @@ function checkout() {
 }
 
 function useTestFramework(installed: Installation) {
-  const framework = join(installed.snapshot!.folder, "node_modules", "spacemonkey");
-  // Use this checkout's actual runtime in place of the offline install fixture's empty package.
-  rmSync(framework, { recursive: true });
-  symlinkSync(resolve(import.meta.dir, ".."), framework, "junction");
+  // The offline fixture's vendor package uses the worktree runtime for every staged build.
+  symlinkSync(resolve(import.meta.dir, ".."), join(installed.snapshot!.folder, "..", "test-kit"), "junction");
 }
+
+function nextBuild(extra: string) {
+  const definition = `export const def = { name: "notes", version: "1.0.0", backup: "state", port: 4900, methods: {}, web: import.meta.dir + "/web", ${extra} };`;
+  writeFileSync(join(folder, "src", "app.ts"), definition + "\n");
+  git("add", "--", "src/app.ts");
+  const staged = git("diff", "--cached");
+  expect(staged.split("\n").filter((line) => line.startsWith("+") && !line.startsWith("+++"))).toEqual(["+" + definition]);
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.net", "commit", "--no-gpg-sign", "-qm", "Disposable Notes change");
+  return git("rev-parse", "HEAD");
+}
+
+test("trial updates preserve data, recover a failed build and uninstall only the installed code", async () => {
+  const original = checkout();
+  const core = new Core(def, home);
+  const installed = Installation.parse(await core.call(OWNER, method, { id, folder, ...ports() }));
+  useTestFramework(installed);
+  const action = async (name: string, extra = {}) =>
+    Installation.parse(await core.call(OWNER, `app.${name}`, { id, confirm: true, ...extra }));
+  const update = () => action("update", { folder });
+  let removed = false;
+  try {
+    for (const name of ["uninstall", "rollback", "update"]) {
+      const params = { id, folder, commit: original };
+      await expect(core.call(OWNER, `app.${name}`, params)).rejects.toMatchObject({ code: "invalid" });
+      await expect(core.call(AGENT, `app.${name}`, { ...params, confirm: true })).rejects.toMatchObject({ code: "forbidden" });
+    }
+    await action("start");
+    const state = join(installed.home!, "state", "content.txt");
+    writeFileSync(state, "before");
+    const token = ownerToken(installed.home!, installed.name);
+    const commit = nextBuild(`about: "second build"`);
+    const updated = await update();
+    expect(updated.runtime).toMatchObject({ health: "healthy", commit });
+    expect(updated.previous?.commit).toBe(original);
+    expect(updated.backups![0]).toMatchObject({ reason: "before-update", commit: original });
+    expect((await update()).backups).toHaveLength(1);
+    writeFileSync(state, "after");
+    nextBuild(`migrations: ["CREATE TABLE changes(id INTEGER)"]`);
+    await expect(update()).rejects.toMatchObject({ code: "migration_required" });
+    nextBuild(`about: (console.log("not a report"), "noisy")`);
+    await expect(update()).rejects.toMatchObject({ code: "unsupported" });
+    nextBuild(`started: () => { throw new Error("cannot start"); }`);
+    await expect(update()).rejects.toMatchObject({ code: "recovered" });
+    expect((await action("health")).runtime).toMatchObject({ commit, health: "healthy" });
+    rmSync(folder, { recursive: true });
+    const reverted = await action("rollback", { commit: original });
+    expect(reverted.runtime).toMatchObject({ commit: original, health: "healthy" });
+    expect(reverted.backups![0]?.reason).toBe("before-rollback");
+    expect(reverted.pagePort).toBe(installed.pagePort);
+    expect(readFileSync(state, "utf8")).toBe("after");
+    expect(ownerToken(installed.home!, installed.name) === token).toBe(true);
+    await action("stop");
+    const stopped = await action("rollback", { commit });
+    expect(stopped.snapshot?.commit).toBe(commit);
+    expect(stopped.runtime?.state).toBe("stopped");
+    await action("uninstall");
+    removed = true;
+    expect(await readRegistry(home)).toEqual([]);
+    expect(existsSync(installed.snapshot!.folder)).toBe(false);
+    expect(readFileSync(state, "utf8")).toBe("after");
+    expect(existsSync(join(updated.backups![0]!.folder!, "backup.json"))).toBe(true);
+  } finally {
+    try { if (!removed) await action("stop"); } finally { core.stop(); }
+  }
+}, 45_000);
 
 test("opt-in startup launches the installed trial without Base, and manual mode disarms it", async () => {
   checkout();

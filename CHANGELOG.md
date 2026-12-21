@@ -4,6 +4,7 @@
 
 ### Added
 
+- Update a Windows trial from a commit, roll back its code without reverting data, or uninstall while keeping data and backups.
 - Base can start a trial at Windows sign-in when the owner opts in, even if Base is not running.
 - See recent Base operations and their outcomes per app, without showing private app logs.
 - Try Space Monkey Base on Windows with a disposable app. Change Base's appearance, copy the app address and manage versioned temporary backups from the browser.

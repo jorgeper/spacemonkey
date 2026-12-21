@@ -19,23 +19,26 @@ export const Backup = z.strictObject({
   appVersion: Version.optional(),
   commit: Commit.optional(),
   formatVersion: z.int().positive().optional(),
-  reason: z.enum(["manual", "before-restore"]).optional(),
+  reason: z.enum(["manual", "before-restore", "before-update", "before-rollback"]).optional(),
+});
+
+const Source = z.strictObject({
+  folder: Folder,
+  declaredVersion: Version.nullable().default(null),
 });
 
 // Missing observations are not evidence that an app is stopped or has no backups.
 export const Installation = z.strictObject({
   id: InstallationId,
   name: AppName,
-  source: z.strictObject({
-    folder: Folder,
-    declaredVersion: Version.nullable().default(null),
-  }).nullable().default(null),
+  source: Source.nullable().default(null),
   snapshot: z.strictObject({
     folder: Folder,
     kind: z.enum(["release", "trial", "preview"]).nullable().default(null),
     version: Version.nullable().default(null),
     commit: Commit.nullable().default(null),
   }).nullable().default(null),
+  previous: z.strictObject({ slot: z.uuid(), version: Version, commit: Commit, source: Source.nullable() }).optional(),
   home: Folder.nullable().default(null),
   startup: z.enum(["manual", "scheduled-task", "launch-agent"]).nullable().default(null),
   corePort: Port.nullable().default(null),

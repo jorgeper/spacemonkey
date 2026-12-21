@@ -154,6 +154,9 @@ For new trials installed by this version of Base, use the owner CLI:
 | `app stop <id>` | Ask this particular launch to shut down. Keep the home and backups. |
 | `app backup <id>` | Save a copy under `state/app-<id>/backups` in Base's private home. |
 | `app restore <id> <backup> --confirm` | Replace app state with a saved copy from the same commit and version, keeping a recovery copy. |
+| `app update <id> <folder> --confirm` | Stage a trusted checkout's local HEAD, back up state and switch builds. |
+| `app rollback <id> <commit> --confirm` | Switch to the full previous commit shown by `app status`, keeping current data. |
+| `app uninstall <id> --confirm` | Stop a manual trial and remove its builds and registration, keeping its home and backups. |
 
 The installed app runs independently. Quitting Base does **not** stop it.
 Restart Base and use `app health` to reconnect. Only the trial's own host
@@ -170,3 +173,15 @@ that stops being true. Base checks this opt-in after the first successful
 start. Backups survive Base restarts but are on the same disk, not off-site.
 Use `app status <id>` for backup IDs. Restore checks a staged database before
 stopping the app and leaves a previously stopped app stopped.
+
+Updates require a trial that has started successfully with state backups.
+Base compares SQL migrations in separate processes before stopping the app.
+Changed or function-based migrations require a separate migration plan.
+Base checks disk space, saves a backup, tries the replacement on the same
+ports and checks its page. A failed start or health check puts back the old
+code. A stopped trial is briefly started for this check and stopped again.
+Rollback switches code, **not data**. One previous build is kept.
+
+Switch startup to manual before uninstalling. Record the home and backup
+paths first. Their parent folder stays reserved: reinstalling with the same
+ID will not silently adopt or overwrite retained data.

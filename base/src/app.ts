@@ -5,6 +5,7 @@ import { activityStore } from "./activity.ts";
 import { inspectSource, SourceReport } from "./inspect.ts";
 import { inventory } from "./inventory.ts";
 import { install } from "./install.ts";
+import { maintenance } from "./maintenance.ts";
 import { startupMethod } from "./startup.ts";
 import { trials } from "./trial.ts";
 
@@ -17,6 +18,7 @@ export const def: AppDef = {
   methods: {
     ...inventory,
     ...trials,
+    ...maintenance,
     "app.install.trial": install,
     "app.startup": startupMethod(),
     "source.inspect": method({

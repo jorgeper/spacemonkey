@@ -15,15 +15,21 @@ const Trial = z.object({
   pagePort: Port.describe("Different free loopback port for the page."),
 });
 
-async function installTrial(base: string, clock: Clock, input: z.infer<typeof Trial>) {
-  const { id, corePort, pagePort } = input;
-  const folder = await realpath(input.folder);
+export async function checkoutSource(base: string, requested: string) {
+  const folder = await realpath(requested);
   const home = await realpath(base);
   const inside = relative(folder, home);
   if (!isAbsolute(inside) && inside !== ".." && !inside.startsWith(".." + sep)) {
     throw new RpcError("invalid", "Choose a checkout that does not contain Base's home.");
   }
-  const source = await inspectSource(folder);
+  return { folder, ...await inspectSource(folder) };
+}
+
+async function installTrial(base: string, clock: Clock, input: z.infer<typeof Trial>) {
+  const { id, corePort, pagePort } = input;
+  const source = await checkoutSource(base, input.folder);
+  const { folder } = source;
+  const home = await realpath(base);
   const root = join(home, "state", `app-${id}`);
   const target = join(root, "snapshot");
   const persistent = join(root, "home");

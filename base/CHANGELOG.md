@@ -4,6 +4,7 @@
 
 ### Added
 
+- Update a trial with a backup and health check, switch back to its previous build, or uninstall without deleting its home and backups.
 - Choose whether a local trial starts when you sign in to Windows. Manual startup is still the default.
 - Check the last 50 operations for an app in Activity or the owner CLI, including failed starts and refused backups.
 - Try Base in a Windows browser with a disposable Notes app. Open it in another tab, copy its address, manage it with in-place progress indicators and adjust Base's appearance.
