@@ -4,7 +4,7 @@
 
 ### Added
 
-- Choose an app for grouped Installation, Backups, Source and Issues pages. See each section's paths and activity separately or together, copy full paths from compact rows and open GitHub links in new tabs.
+- Choose an app for grouped Installation, Backups, Source and Issues pages. Each page loads with its activity, shows placeholders for slower requests and stays visible during refresh. Copy full paths from compact rows and open GitHub links in new tabs.
 - Compare installed and committed versions, see successful build changes, control Windows sign-in and uninstall a selected trial while keeping its home and backups.
 - Connect a Space Monkey clone without installing it. Check GitHub, fetch, fast-forward a clean main clone and review local branches and worktrees separately from app updates.
 - Rehearse a Windows install from the browser, update the generated Notes app, roll back its code and restore a backup without touching your normal installations.

@@ -153,9 +153,10 @@ function sourceActions(id: string, refresh: () => void, s: Source, github: boole
   return group;
 }
 
-export function sourcePage(id: string, frame: Frame, editable: boolean, remote: Set<string>, refresh: () => void) {
-  return load(async () => {
-    const [s, report] = await Promise.all([call<Source>("app.source", { id }), call<Locations>("app.locations", { id })]);
+export async function sourcePage(id: string, editable: boolean, remote: Set<string>, refresh: () => void) {
+  const [s, report] = await Promise.all([call<Source>("app.source", { id }), call<Locations>("app.locations", { id })]);
+  const panel = node("div", "t-stack");
+  function draw() {
     const branch = current(s);
     const main = s.trees[0]!;
     const bar = node("div", "t-cluster heading");
@@ -163,9 +164,10 @@ export function sourcePage(id: string, frame: Frame, editable: boolean, remote: 
     const github = remote.has(id);
     for (const [name, online] of [["On this computer", false], ["GitHub", true]] as const) {
       const tab = button(name, () => {
+        if (online === github) return;
         if (online) remote.add(id);
         else remote.delete(id);
-        frame.redraw();
+        panel.replaceChildren(...draw());
       });
       tab.setAttribute("aria-pressed", String(online === github));
       tabs.append(tab);
@@ -210,7 +212,9 @@ export function sourcePage(id: string, frame: Frame, editable: boolean, remote: 
       review.length ? "Review these branches before removing anything. No files or branches have been deleted." : "No merged branches to review."));
     sections.push(node("h3", "t-section-title", "Source controls"), actions);
     return sections;
-  });
+  }
+  panel.append(...draw());
+  return panel;
 }
 
 const sample: Issue[] = [
@@ -222,7 +226,7 @@ const sample: Issue[] = [
 export type Filters = { query: string; state: string; label: string; page: number };
 
 export function issuesPage(id: string, frame: Frame, rehearsal: boolean, saved: Filters) {
-  return load(async () => {
+  return load(frame, async () => {
     const { repository, branches } = await call<Source>("app.source", { id });
     if (!repository && !rehearsal) return [node("p", "t-muted", "No GitHub origin is connected to this checkout.")];
     const issues = repository ? await call<Issue[]>("app.issues", { id, repository }) : sample;

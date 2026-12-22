@@ -7,7 +7,7 @@ tofu-shell { display: flex; flex-direction: column; height: 100dvh; }
 .t-frame-body { container-type: inline-size; }
 .t-frame-page { min-width: 0; overflow-wrap: anywhere; }
 .t-frame-page > .t-stack { padding-top: var(--t-2); }
-.t-frame-page > .t-stack + .t-stack { margin-top: var(--t-4); }
+.t-frame-page > .t-progress { position: sticky; top: 0; z-index: 1; margin-bottom: -3px; }
 .t-frame-page a > svg { margin-left: var(--t-1); vertical-align: middle; }
 .activity .t-group-body { max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; }
 .controls .panel { background: var(--t-elevated); box-shadow: none; }

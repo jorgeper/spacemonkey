@@ -5,7 +5,7 @@ import type { Locations } from "../locations.ts";
 import type { Installation } from "../registry.ts";
 import { buildGroup, detail, locationGroups } from "./locations.ts";
 import { type Filters, issuesPage, sourcePage, sourceSummary } from "./source.ts";
-import { button, chip, load, node, table } from "./ui.ts";
+import { button, chip, load, loadError, node, table } from "./ui.ts";
 
 export type Summary = Pick<Installation, "id" | "name" | "snapshot" | "runtime" | "sourceOnly">;
 const title = (name: string) => name[0]!.toUpperCase() + name.slice(1);
@@ -16,8 +16,8 @@ const sourceActions: Partial<Record<Activity["action"], string>> = {
   remove: "Remove worktree", delete: "Delete branch",
 };
 
-function activity(id: string, area?: Area) {
-  return load(async () => {
+async function activity(id: string, frame: Frame, area?: Area) {
+  try {
     const events = await call<Activity[]>("app.logs", { id });
     const rows = events.flatMap(({ at, action, result }) => {
       const source = sourceActions[action];
@@ -30,8 +30,10 @@ function activity(id: string, area?: Area) {
     const group = settingsGroup(area ? `${area} activity` : "All activity", rows,
       rows.length ? "Newest first. Base keeps the last 50 operations across this app." : "No recent activity.");
     group.classList.add("activity");
-    return [group];
-  });
+    return group;
+  } catch (error) {
+    return loadError(error, () => frame.redraw());
+  }
 }
 
 function navigation(app: Installation, frame: Frame) {
@@ -98,33 +100,34 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
     const editable = selected?.id === id;
     const status = () => selected?.id === id ? selected : call<Installation>("app.status", { id });
     const paths = () => call<Locations>("app.locations", { id });
-    if (kind === "app") return { title: label, icon: "server", draw: frame => load(async () => {
+    if (kind === "app") return { title: label, icon: "server", draw: frame => load(frame, async () => {
       const app = await status();
       return [controls.overview(app, editable), ...navigation(app, frame)];
     }) };
-    if (kind === "installation" && !row.sourceOnly) return { title: `${label} · Installation`, icon: "server", draw: () => load(async () => {
-      const [app, report] = await Promise.all([status(), paths()]);
+    if (kind === "installation" && !row.sourceOnly) return { title: `${label} · Installation`, icon: "server", draw: frame => load(frame, async () => {
+      const [app, report, logs] = await Promise.all([status(), paths(), activity(id, frame, "Installation")]);
       const { actions, settings } = controls.installation(app, editable);
       return [buildGroup(report), actions, ...locationGroups(report, "installation"), settings,
-        ...(app.snapshot?.kind === "preview" ? [] : [historyGroup(app)]), activity(id, "Installation"), ...locationGroups(report, "base")];
+        ...(app.snapshot?.kind === "preview" ? [] : [historyGroup(app)]), logs, ...locationGroups(report, "base")];
     }) };
-    if (kind === "backups" && !row.sourceOnly) return { title: `${label} · Backups`, icon: "archive", draw: () => load(async () => {
-      const [app, report] = await Promise.all([status(), paths()]);
-      return [...locationGroups(report, "backups"), controls.backups(app, editable), activity(id, "Backups")];
+    if (kind === "backups" && !row.sourceOnly) return { title: `${label} · Backups`, icon: "archive", draw: frame => load(frame, async () => {
+      const [app, report, logs] = await Promise.all([status(), paths(), activity(id, frame, "Backups")]);
+      return [...locationGroups(report, "backups"), controls.backups(app, editable), logs];
     }) };
-    if (kind === "source") return { title: `${label} · Source`, icon: "code",
-      draw: frame => [
-        sourcePage(id, frame, development === id || rehearsal, remote, () => refresh(id)),
-        activity(id, "Development"),
-      ] };
+    if (kind === "source") return { title: `${label} · Source`, icon: "code", draw: frame => load(frame, () =>
+      Promise.all([
+        sourcePage(id, development === id || rehearsal, remote, () => refresh(id)),
+        activity(id, frame, "Development"),
+      ])) };
     if (kind === "issues") return { title: `${label} · Issues`, icon: "inbox", draw(frame) {
       const saved = filters.get(id) ?? { query: "", state: "OPEN", label: "", page: 1 };
       filters.set(id, saved);
       return issuesPage(id, frame, rehearsal, saved);
     } };
     if (kind === "locations") return { title: `${label} · Locations`, icon: "folder",
-      draw: () => load(async () => locationGroups(await paths())) };
-    if (kind === "activity") return { title: `${label} · Activity`, icon: "activity", draw: () => activity(id) };
+      draw: frame => load(frame, async () => locationGroups(await paths())) };
+    if (kind === "activity") return { title: `${label} · Activity`, icon: "activity",
+      draw: frame => load(frame, async () => [await activity(id, frame)]) };
     return null;
   };
   const desk = new Desk({ element: document.getElementById("desk")!, pages, fixed: { kind: "apps" }, key: "base.desk" });
