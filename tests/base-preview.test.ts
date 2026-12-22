@@ -35,6 +35,7 @@ test("the rehearsal installs and updates generated Notes, then restores after ro
     home = dirname(installed.source!.folder);
     expect(installed.snapshot).toMatchObject({ kind: "trial", version: "0.1.0" });
     expect(installed.runtime?.state).toBe("stopped");
+    expect((await rpc(origin, "app.startup", { id, mode: "scheduled-task", confirm: true, installed: installed.snapshot!.commit })).error?.code).toBe("forbidden");
     expect((await rpc(origin, "base.info", {})).result).toMatchObject({ home, rehearsal: "installed" });
     expect((await rpc(origin, "app.rehearse", { id, confirm: true })).error?.code).toBe("taken");
     expect((await run("start")).runtime?.health).toBe("healthy");
@@ -46,6 +47,7 @@ test("the rehearsal installs and updates generated Notes, then restores after ro
     const candidate = (await rpc(origin, "app.candidate", { id })).result;
     expect(candidate).toMatchObject({ installed: installed.snapshot!.commit });
     const updated = await run("apply", { ...candidate, confirm: true });
+    expect(updated.history?.map(build => build.version)).toEqual(["0.2.0", "0.1.0"]);
     expect(updated.runtime).toMatchObject({ version: "0.2.0", health: "healthy" });
     expect(await list()).toMatchObject([{ text: "first" }]);
     await add("second");
@@ -55,6 +57,14 @@ test("the rehearsal installs and updates generated Notes, then restores after ro
     expect(await list()).toMatchObject([{ text: "second" }, { text: "first" }]);
     await run("restore", { backup, confirm: true });
     expect(await list()).toMatchObject([{ text: "first" }]);
+    const removed = await run("uninstall", { installed: installed.snapshot!.commit, confirm: true });
+    expect(removed.snapshot).toBeNull();
+    expect(existsSync(installed.home!)).toBe(true);
+    expect(existsSync(installed.backupFolder!)).toBe(true);
+    expect((await rpc(origin, "base.info", {})).result).toMatchObject({
+      removed: { home: installed.home, backupFolder: installed.backupFolder },
+    });
+    expect((await rpc(origin, "app.rehearse", { id, confirm: true })).error?.code).toBe("not_found");
   } finally {
     await page.close();
   }
@@ -97,7 +107,8 @@ test("the signed-in dashboard reads the selected registry without granting trial
         snapshot: row.snapshot, development: [], releases: null,
         files: expect.arrayContaining([{ label: "Installed code", path: row.snapshot.folder, state: "missing" }]),
       } });
-      for (const command of ["app.start", "app.uninstall", "source.inspect", "source.connect", "source.change", "app.update", "token.create"]) {
+      expect(await rpc("app.logs")).toMatchObject({ result: [] });
+      for (const command of ["app.start", "app.startup", "app.uninstall", "source.inspect", "source.connect", "source.change", "app.update", "token.create"]) {
         expect(await rpc(command)).toMatchObject({ error: { code: "forbidden" } });
       }
     } finally {

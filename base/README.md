@@ -15,14 +15,17 @@ local commits. Nothing is pushed or tagged. It does not use your normal registry
 
 1. Choose **Install Notes**, then **Start** and **Open app**. Use only test
    notes: anyone on this computer can use this temporary copy.
-2. Add a note, choose **Back up now** in Base, then add a second note.
-3. Open **Locations & versions**. Compare the checkout's commit with the
+2. Add a note, choose **Backups → Back up now** in Base, then add a second note.
+3. Go back to Notes and open **Installation**. Compare the checkout's commit with the
    installed v0.1.0 copy. The checkout has advanced to a second commit for
    v0.2.0. These are trial builds, not releases.
 4. Choose **Check local update** and confirm. Refresh Notes. Both notes
    remain, but the v0.1.0 backup is now marked **Other build**.
-5. **Roll back** to v0.1.0. Both notes remain. **Restore** the manual backup
+5. **Roll back** to v0.1.0. Both notes remain. In **Backups**, **Restore** the manual backup
    and refresh Notes. Only the first note remains.
+6. Optionally choose **Installation → Uninstall**. The code is removed and
+   Base shows the retained paths. Restart the rehearsal to begin again.
+   Rehearsals never create or remove Windows sign-in tasks.
 
 Press **Ctrl+C** in the terminal to stop Notes and delete the rehearsal,
 including its checkout and backups. Closing a browser tab alone does not stop
@@ -42,11 +45,11 @@ five minutes. No setup or permanent installation is needed.
 
 1. Choose **Notes** in the Apps table, then **Open app** to open Notes in another tab and add a note. You can
    also copy its local HTTP address. **Settings** changes Base's theme and motion.
-   **Locations & versions** shows the generated code, temporary app home,
+   **Locations** shows the generated code, temporary app home,
    state and backup paths. This preview has no Git checkout or installed release.
-   **Generator HEAD** identifies the Space Monkey commit used to generate
+   **Installation → Generator HEAD** identifies the Space Monkey commit used to generate
    the preview when available. It is not a commit of the generated app.
-2. In Base, choose **Back up now**. Add a second note in Notes.
+2. In Base, choose **Backups → Back up now**. Add a second note in Notes.
 3. Restart the app and refresh Notes. Both notes should still be there.
 4. Restore the first backup and refresh Notes. The second note is gone.
    Restore the newest backup to bring it back. Open **Activity** to see the
@@ -93,10 +96,18 @@ and `SPACEMONKEY_BASE_PORT` to select a different home and port in both terminal
 
 **Dashboard.cmd** opens the read-only Apps table. Each app has one row;
 use the selector to switch between records for the same app. Choose the app
-name, **Source**, **Issues** or **Locations & versions**. Pages open in
+name for its status card and grouped pages. Pages open in
 a drawer. On wide screens pop a page out beside the table, resize the gap
 or choose **Arrange**. On phones use Back and Close. **Manage.cmd** still
 controls only the chosen trial; opening Source there does not grant Git writes.
+
+- **On this computer**: Installation and Backups. These are absent for a
+  checkout that was connected without installing the app.
+- **Development**: Source and Issues. Switch Source between **On this computer**
+  and **GitHub**. Repository and issue links open in a new tab.
+- **Across the app**: Locations combines the folders shown on each page.
+  Activity combines the last 50 operations, including source changes. Each
+  section shows its own entries from that same history.
 
 **Check local sources** reads Git on this computer. Changes count modified
 paths and untracked entries, not ignored files. The main clone is listed
@@ -137,19 +148,21 @@ data in **Rehearse.cmd**. The main clone must be on `main` or `master`.
   branch is a separate confirmation. Base never force-deletes or removes
   a remote branch.
 
-## Locations & versions
+## Locations and installed versions
 
 After setup, double-click `Dashboard.cmd` on Windows or run
 `bun base/src/main.ts dashboard` **instead of** `serve`. This starts the
 normal owner core and a read-only local page. Open the one-time link, then
-choose **Locations & versions** for an installation. The browser cannot
+choose an app, then **Locations** for paths or **Installation** for versions. The browser cannot
 install, update or control these apps. **Settings → About Base** shows
 which Base home is open. Ctrl+C stops Base, not the installed apps.
 
 The owner CLI equivalent is `app locations <id>`. Unlike `app status`, it
 checks paths on disk and asks Git for local metadata when opened. It does
 not fetch, run the app, read settings or scan the disk for other clones.
-Hover over an info icon or tap it for an explanation. Copy any path, or use
+Hover over an info icon or tap it for an explanation. Paths beginning with
+`.\` or `./` start at the group's root. Hover for the full path; Copy always
+copies the full path. Use
 the folder button to open an existing folder in Explorer on Windows or Finder
 on macOS. For a file, Base selects it instead of opening its contents. Missing
 paths have no folder button and are never silently recreated.
@@ -283,14 +296,24 @@ trial. The normal `Dashboard.cmd` remains read-only.
 - Start, restart or stop the trial, check health and inspect Activity.
 - Back up its state. Backups from a different version or commit are marked
   **Other build**. Restore only after switching to the corresponding build.
+- **Installation** shows the installed version, last observation, committed
+  version at the recorded checkout, and previous build. Installation history
+  records up to 50 successful build changes, newest first, starting with this
+  version of Base. Failed changes appear in Activity, not installation history.
+  Older records are not reconstructed from local tags.
 - **Check local update** compares the installed commit with the recorded
   checkout's HEAD. Review the checkout path and both commits before confirming.
   Base refuses the change if either commit has moved. No fetch, tag or push.
 - **Roll back** switches to the previous code, not the previous data. Both
   operations take a backup and run a health check.
+- **Start at sign-in** and **Switch to manual** change this user's Windows
+  scheduled task only after confirmation. Neither starts or stops the app now.
+- **Uninstall** requires manual startup. Confirm the installed code to remove
+  and the paths to keep. Save the paths from the final screen before closing
+  Base. A new trial cannot overwrite the retained folder.
 
-The browser cannot choose a new source folder, change startup, install or
-uninstall. If the original worktree is gone, the trial can still run and
+Manage cannot choose a new source folder or install another app.
+If the original worktree is gone, the trial can still run and
 roll back. Use the owner CLI to update from another trusted checkout.
 
 For new trials installed by this version of Base, use the owner CLI:

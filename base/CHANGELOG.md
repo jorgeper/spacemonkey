@@ -4,7 +4,8 @@
 
 ### Added
 
-- Open app, Source, Issues, Activity and Locations pages in a drawer or arrange them side by side. Search issues by number, title, label or branch.
+- Choose an app for grouped Installation, Backups, Source and Issues pages. See each section's paths and activity separately or together, copy full paths from compact rows and open GitHub links in new tabs.
+- Compare installed and committed versions, see successful build changes, control Windows sign-in and uninstall a selected trial while keeping its home and backups.
 - Connect a Space Monkey clone without installing it. Check GitHub, fetch, fast-forward a clean main clone and review local branches and worktrees separately from app updates.
 - Rehearse a Windows install from the browser, update the generated Notes app, roll back its code and restore a backup without touching your normal installations.
 - Open Manage on Windows to control one installed trial, check and confirm a local update, roll back code and see which backups match the current build.

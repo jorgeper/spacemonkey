@@ -22,6 +22,11 @@ export const Backup = z.strictObject({
   reason: z.enum(["manual", "before-restore", "before-update", "before-rollback"]).optional(),
 });
 
+const BuildChange = z.strictObject({
+  at: z.iso.datetime(), action: z.enum(["install", "update", "rollback"]),
+  kind: z.enum(["trial", "release"]), version: Version, commit: Commit,
+});
+
 const Source = z.strictObject({
   folder: Folder,
   main: Folder.optional(),
@@ -42,6 +47,7 @@ export const Installation = z.strictObject({
     commit: Commit.nullable().default(null),
   }).nullable().default(null),
   previous: z.strictObject({ slot: z.uuid(), version: Version, commit: Commit, source: Source.nullable() }).optional(),
+  history: z.array(BuildChange).max(50).optional(),
   home: Folder.nullable().default(null),
   startup: z.enum(["manual", "scheduled-task", "launch-agent"]).nullable().default(null),
   corePort: Port.nullable().default(null),

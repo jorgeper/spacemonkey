@@ -7,6 +7,14 @@ tofu-shell { display: flex; flex-direction: column; height: 100dvh; }
 .t-frame-body { container-type: inline-size; }
 .t-frame-page { min-width: 0; overflow-wrap: anywhere; }
 .t-frame-page > .t-stack { padding-top: var(--t-2); }
+.t-frame-page > .t-stack + .t-stack { margin-top: var(--t-4); }
+.t-frame-page a > svg { margin-left: var(--t-1); vertical-align: middle; }
+.activity .t-group-body { max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; }
+.controls .panel { background: var(--t-elevated); box-shadow: none; }
+.controls .tile { height: 40px; width: 40px; }
+.controls .tile tofu-icon { font-size: 22px; }
+.controls .connection { font-size: var(--t-text-md); gap: var(--t-2); padding-top: var(--t-3); }
+.controls .heading { margin-top: 0; }
 .records { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--t-text-md); }
 .records th, .records td { padding: var(--t-3) var(--t-2); border-bottom: 1px solid var(--t-hair); }
 .records th { color: var(--t-muted); font-size: var(--t-text-sm); }
@@ -63,8 +71,6 @@ h2 { margin: 0; font: var(--t-title-weight) var(--t-text-lg) var(--t-font-title)
 .connection dd { margin: var(--t-1) 0 0; font-variant-numeric: tabular-nums; }
 #page { font-size: var(--t-text-md); overflow-wrap: anywhere; }
 .address dd { margin-block: 0; }
-#location { margin-block: var(--t-3); }
-#folder { overflow-wrap: anywhere; }
 .detail, #inventory .t-row-main, .t-dialog-body, .t-dialog-title, #intro { overflow-wrap: anywhere; }
 .detail .value { font-family: var(--t-mono); }
 .detail .t-cluster, .detail:has([data-copy]) { gap: var(--t-1); }

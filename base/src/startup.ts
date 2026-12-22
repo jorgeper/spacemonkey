@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import { method, RpcError } from "../../src/index.ts";
 import { track } from "./activity.ts";
-import { Installation, InstallationId } from "./registry.ts";
-import { withTrial } from "./trial.ts";
+import { Commit, Installation, InstallationId } from "./registry.ts";
+import { checkSelection, withTrial } from "./trial.ts";
 
 const Mode = z.enum(["manual", "scheduled-task"]);
 type Mode = z.infer<typeof Mode>;
@@ -38,8 +38,9 @@ async function prepareLogin(root: string) {
 export function startupMethod(schedule: (root: string, mode: Mode) => Promise<void> = windowsTask) {
   return method({
     about: "Choose manual startup or a Windows scheduled task at your next sign-in.",
-    input: z.object({ id: InstallationId, mode: Mode, confirm: z.literal(true) }), changes: true, output: Installation,
-    run: (ctx, { id, mode }) => track(ctx, id, "startup", () => withTrial(ctx.home, id, async (row, save, app) => {
+    input: z.object({ id: InstallationId, mode: Mode, confirm: z.literal(true), installed: Commit.optional() }), changes: true, output: Installation,
+    run: (ctx, { id, mode, installed }) => track(ctx, id, "startup", () => withTrial(ctx.home, id, async (row, save, app) => {
+      checkSelection(ctx, installed, app);
       if (mode === "scheduled-task") await prepareLogin(app.root);
       const previous = row.startup;
       await schedule(app.root, mode);

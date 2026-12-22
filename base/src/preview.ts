@@ -11,7 +11,7 @@ import { reveal } from "./locations.ts";
 import { maintenance } from "./maintenance.ts";
 import { previewApp } from "./preview-app.ts";
 import { rehearsalInstall } from "./rehearsal.ts";
-import { Folder, InstallationId, readRegistry } from "./registry.ts";
+import { Folder, Installation, InstallationId, readRegistry } from "./registry.ts";
 import { sources } from "./source.ts";
 import { trials, withTrial } from "./trial.ts";
 
@@ -66,15 +66,19 @@ export async function launchRehearsal(def: AppDef) {
 type Rehearsal = Awaited<ReturnType<typeof rehearsalInstall>>;
 
 // The local launcher chooses the trial. No browser request can expand this grant.
-function scopedControls(id: string, rehearsal?: Rehearsal, development?: string) {
+function scopedControls(id: string, rehearsal?: Rehearsal, development?: string, startup?: Table[string]) {
   let closing = false;
+  let removed: Pick<Installation, "home" | "backupFolder"> | undefined;
   const pending = new Set<Promise<unknown>>();
   const allowed: Table = {
     ...sources, "app.status": inventory["app.status"], "app.locations": inventory["app.locations"], "app.reveal": reveal,
+    "app.logs": trials["app.logs"],
   };
   if (!development) Object.assign(allowed, trials, {
     "app.candidate": maintenance["app.candidate"], "app.apply": maintenance["app.apply"], "app.rollback": maintenance["app.rollback"],
+    "app.uninstall": maintenance["app.uninstall"],
   });
+  if (startup) allowed["app.startup"] = startup;
   if (development || rehearsal) allowed["source.change"] = editSource;
   if (rehearsal) allowed["app.rehearse"] = rehearsal;
   const controls: Table = {};
@@ -83,16 +87,25 @@ function scopedControls(id: string, rehearsal?: Rehearsal, development?: string)
       ...action, who: ["operator"],
       async run(ctx, input) {
         if (closing) throw new RpcError("busy", "The dashboard is closing.");
+        if (removed && ctx.caller.kind !== "owner") throw new RpcError("not_found", "This trial was uninstalled. Close the dashboard.");
         const target = name === "source.change" ? input.request.id : input.id;
         if (ctx.caller.kind !== "owner" && target !== id) throw new RpcError("forbidden", "This dashboard manages only the selected app.");
         const operation = Promise.resolve(action.run(ctx, input));
         pending.add(operation);
-        try { return await operation; } finally { pending.delete(operation); }
+        try {
+          const result = await operation;
+          if (name === "app.uninstall" && target === id) {
+            const { home, backupFolder } = Installation.parse(result);
+            removed = { home, backupFolder };
+          }
+          return result;
+        } finally { pending.delete(operation); }
       },
     };
   }
   return {
     controls,
+    get removed() { return removed; },
     async finish() {
       closing = true;
       await Promise.allSettled(pending);
@@ -107,7 +120,8 @@ type Dashboard = { demo: Table; trial?: never; rehearsal?: never; development?: 
 export async function launchDashboard(def: AppDef, home: string, { demo, trial, rehearsal, development }: Dashboard = {}) {
   if (trial !== undefined && !rehearsal) await withTrial(home, trial, async row => row);
   const selected = trial ?? development;
-  const management = selected ? scopedControls(selected, rehearsal, development) : undefined;
+  const startup = trial && !rehearsal && process.platform === "win32" ? def.methods["app.startup"] : undefined;
+  const management = selected ? scopedControls(selected, rehearsal, development, startup) : undefined;
   let server: Running | undefined;
   let sessions: BrowserSessions | undefined;
   async function close() {
@@ -121,15 +135,17 @@ export async function launchDashboard(def: AppDef, home: string, { demo, trial, 
     let pending = digest(key);
     const expires = Date.now() + 5 * 60_000;
     let origin = "";
-    const reads = Object.fromEntries(Object.entries(inventory).map(([name, m]) => [name, { ...m, who: ["operator"] }]));
+    const reads = Object.fromEntries(Object.entries({ ...inventory, "app.logs": trials["app.logs"] }).map(([name, m]) => [name, { ...m, who: ["operator"] }]));
     const pageMethods = management?.controls ?? { ...reads, "app.reveal": reveal };
     const info = method({
       about: "Show this Base home and whether it is disposable.", who: ["operator"],
       output: z.object({ home: Folder, preview: z.boolean(), trial: InstallationId.optional(), development: InstallationId.optional(),
-        rehearsal: z.enum(["ready", "installed"]).optional() }),
+        windowsStartup: z.literal(true).optional(), removed: Installation.pick({ home: true, backupFolder: true }).optional(),
+        rehearsal: z.enum(["ready", "installed", "uninstalled"]).optional() }),
       async run() {
-        const state = rehearsal ? (await readRegistry(home)).length ? "installed" : "ready" : undefined;
-        return { home, preview: !!demo, trial, development, rehearsal: state } as const;
+        const removed = management?.removed;
+        const state = !rehearsal ? undefined : removed ? "uninstalled" : (await readRegistry(home)).length ? "installed" : "ready";
+        return { home, preview: !!demo, trial, development, rehearsal: state, windowsStartup: startup ? true : undefined, removed } as const;
       },
     });
     server = await start({

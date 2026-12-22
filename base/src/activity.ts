@@ -12,7 +12,8 @@ export type Action = z.infer<typeof Action>;
 const Failure = z.enum(["start_failed", "stop_failed", "incompatible_backup", "invalid_state", "unsupported", "busy", "failed",
   "migration_required", "insufficient_space", "recovered", "recovery_required", "startup_failed", "changed"]);
 export const Activity = z.object({
-  at: z.iso.datetime(), action: Action.or(z.enum(["startup", "update", "rollback", "uninstall"])),
+  at: z.iso.datetime(), action: Action.or(z.enum(["install", "startup", "update", "rollback", "uninstall",
+    "connect", "fetch", "pull", "create", "remove", "delete"])),
   result: Failure.or(z.enum(["healthy", "unhealthy", "stopped", "completed"])),
 });
 export type Activity = z.infer<typeof Activity>;
@@ -32,8 +33,8 @@ function record(ctx: Ctx, id: string, action: Activity["action"], result: Activi
   }
 }
 
-export async function track(ctx: Ctx, id: string, action: Activity["action"], perform: () => Promise<Installation>) {
-  let row: Installation;
+export async function track<T extends Installation | boolean>(ctx: Ctx, id: string, action: Activity["action"], perform: () => Promise<T>) {
+  let row: T;
   try {
     row = await perform();
   } catch (error) {
@@ -42,7 +43,7 @@ export async function track(ctx: Ctx, id: string, action: Activity["action"], pe
     record(ctx, id, action, failure ?? "failed");
     throw error;
   }
-  record(ctx, id, action, action === "health" ? row.runtime?.health ?? "stopped" : "completed");
+  record(ctx, id, action, action === "health" && typeof row !== "boolean" ? row.runtime?.health ?? "stopped" : "completed");
   return row;
 }
 

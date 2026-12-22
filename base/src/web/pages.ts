@@ -3,35 +3,67 @@ import { call, CallError } from "../../../src/web/client.ts";
 import type { Activity } from "../activity.ts";
 import type { Locations } from "../locations.ts";
 import type { Installation } from "../registry.ts";
-import { detail, locationGroups } from "./locations.ts";
+import { buildGroup, detail, locationGroups } from "./locations.ts";
 import { type Filters, issuesPage, sourcePage, sourceSummary } from "./source.ts";
 import { button, chip, load, node, table } from "./ui.ts";
 
 export type Summary = Pick<Installation, "id" | "name" | "snapshot" | "runtime" | "sourceOnly">;
 const title = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
-function activity(id: string) {
+type Area = "Installation" | "Development" | "Backups";
+const sourceActions: Partial<Record<Activity["action"], string>> = {
+  connect: "Connect checkout", fetch: "Fetch", pull: "Pull", create: "Create worktree",
+  remove: "Remove worktree", delete: "Delete branch",
+};
+
+function activity(id: string, area?: Area) {
   return load(async () => {
     const events = await call<Activity[]>("app.logs", { id });
-    const rows = events.map(({ at, action, result }) => {
-      const row = detail(title(action), new Date(at).toLocaleString());
+    const rows = events.flatMap(({ at, action, result }) => {
+      const source = sourceActions[action];
+      const section = source ? "Development" : action === "backup" || action === "restore" ? "Backups" : "Installation";
+      if (area && area !== section) return [];
+      const row = detail(source ?? title(action), new Date(at).toLocaleString(), { status: area ? undefined : section });
       row.append(chip(result.replaceAll("_", " "), ["healthy", "completed", "stopped"].includes(result) ? "muted" : "danger"));
-      return row;
+      return [row];
     });
-    return [settingsGroup("Recent Base operations", rows, events.length ? "Newest first. Base keeps the last 50 operations." : "No activity yet.")];
+    const group = settingsGroup(area ? `${area} activity` : "All activity", rows,
+      rows.length ? "Newest first. Base keeps the last 50 operations across this app." : "No recent activity.");
+    group.classList.add("activity");
+    return [group];
   });
 }
 
-function recorded(row: Summary, frame: Frame) {
-  const go = (kind: string) => frame.push({ kind, about: row.id });
-  return settingsGroup("On this computer", [
-    detail(row.sourceOnly ? "Source ID" : "Installation", row.id),
-    detail("Installed build", build(row)),
-    detail("Last observation", row.runtime ? `${row.runtime.state} · ${new Date(row.runtime.observedAt).toLocaleString()}` : "Not checked"),
-    pageRow({ name: "Source", icon: "code", sub: "Clone, branches and worktrees" }, () => go("source")),
-    pageRow({ name: "Issues", icon: "inbox", sub: "Search this app's GitHub issues" }, () => go("issues")),
-    pageRow({ name: "Locations & versions", icon: "folder" }, () => go("locations")),
-  ], row.sourceOnly ? "This checkout is connected without an installation." : "Use Manage to control a local trial.");
+function navigation(app: Installation, frame: Frame) {
+  const go = (kind: string) => frame.push({ kind, about: app.id });
+  const groups = [];
+  if (!app.sourceOnly) groups.push(settingsGroup("On this computer", [
+    pageRow({ name: "Installation", icon: "server", sub: "Code, app home, updates and rollback" }, () => go("installation")),
+    pageRow({ name: "Backups", icon: "archive", sub: "Save or restore app data", value: app.backups?.length.toString() }, () => go("backups")),
+  ]));
+  if (app.source) groups.push(settingsGroup("Development", [
+    pageRow({ name: "Source", icon: "code", sub: "Main clone, worktrees and GitHub" }, () => go("source")),
+    pageRow({ name: "Issues", icon: "inbox", sub: "Search and filter GitHub issues" }, () => go("issues")),
+  ]));
+  groups.push(settingsGroup(`Across ${title(app.name)}`, [
+    pageRow({ name: "Locations", icon: "folder", sub: "All app paths in one place" }, () => go("locations")),
+    pageRow({ name: "Activity", icon: "activity", sub: "Changes across the app" }, () => go("activity")),
+  ]));
+  return groups;
+}
+
+function historyGroup(app: Installation) {
+  const rows = (app.history ?? []).map(({ at, version, commit, kind, action }, index) => {
+    const current = index === 0 && app.snapshot?.commit === commit;
+    const status = current ? "Current" : app.previous?.commit === commit ? "Rollback available" : "History only";
+    return detail(`v${version} · ${commit.slice(0, 12)}`, `${title(kind)} · ${title(action)} · ${new Date(at).toLocaleString()}`,
+      { copy: commit, status, tone: current ? "ok" : "muted" });
+  });
+  const group = settingsGroup("Installation history", rows, rows.length
+    ? "Up to 50 completed installations, updates and rollbacks. Only the previous build is retained for rollback."
+    : "No build changes recorded yet. Older installations may predate history.");
+  group.classList.add("activity");
+  return group;
 }
 
 function build({ snapshot }: Summary) {
@@ -39,30 +71,60 @@ function build({ snapshot }: Summary) {
     .filter(Boolean).join(" · ") || "Not installed";
 }
 
-export function workspace(initial: Summary[], controls: (app: Installation, frame: Frame) => HTMLElement, rehearsal: boolean, development?: string) {
+type Controls = {
+  overview: (app: Installation, editable: boolean) => HTMLElement;
+  backups: (app: Installation, editable: boolean) => HTMLElement;
+  installation: (app: Installation, editable: boolean) => { actions: HTMLElement; settings: HTMLElement };
+};
+
+export function workspace(initial: Summary[], controls: Controls, rehearsal: boolean, development?: string) {
   const home = document.getElementById("home")!;
   const inventory = document.getElementById("inventory")!;
   const rows = new Map(initial.map(row => [row.id, row]));
   const filters = new Map<string, Filters>();
+  const remote = new Set<string>();
   let selected: Installation | undefined;
+  function refresh(id: string) {
+    const affected = (ref: PageRef) => ref.about === id && ref.kind !== "issues";
+    desk.redraw(affected);
+    if (drawer.frame?.top && affected(drawer.frame.top)) drawer.redraw();
+  }
   const pages: PageLookup = ({ kind, about }) => {
     if (kind === "apps") return { title: "Apps", icon: "home", draw: () => home };
     const row = about && rows.get(about);
     if (!row) return null;
     const { id, name } = row;
     const label = title(name);
-    if (kind === "app") return { title: label, icon: "server", draw: frame =>
-      selected?.id === id ? controls(selected, frame) : recorded(row, frame) };
+    const editable = selected?.id === id;
+    const status = () => selected?.id === id ? selected : call<Installation>("app.status", { id });
+    const paths = () => call<Locations>("app.locations", { id });
+    if (kind === "app") return { title: label, icon: "server", draw: frame => load(async () => {
+      const app = await status();
+      return [controls.overview(app, editable), ...navigation(app, frame)];
+    }) };
+    if (kind === "installation" && !row.sourceOnly) return { title: `${label} · Installation`, icon: "server", draw: () => load(async () => {
+      const [app, report] = await Promise.all([status(), paths()]);
+      const { actions, settings } = controls.installation(app, editable);
+      return [buildGroup(report), actions, ...locationGroups(report, "installation"), settings,
+        ...(app.snapshot?.kind === "preview" ? [] : [historyGroup(app)]), activity(id, "Installation"), ...locationGroups(report, "base")];
+    }) };
+    if (kind === "backups" && !row.sourceOnly) return { title: `${label} · Backups`, icon: "archive", draw: () => load(async () => {
+      const [app, report] = await Promise.all([status(), paths()]);
+      return [...locationGroups(report, "backups"), controls.backups(app, editable), activity(id, "Backups")];
+    }) };
     if (kind === "source") return { title: `${label} · Source`, icon: "code",
-      draw: frame => sourcePage(id, frame, rehearsal, development === id || rehearsal) };
+      draw: frame => [
+        sourcePage(id, frame, development === id || rehearsal, remote, () => refresh(id)),
+        activity(id, "Development"),
+      ] };
     if (kind === "issues") return { title: `${label} · Issues`, icon: "inbox", draw(frame) {
       const saved = filters.get(id) ?? { query: "", state: "OPEN", label: "", page: 1 };
       filters.set(id, saved);
       return issuesPage(id, frame, rehearsal, saved);
     } };
-    if (kind === "locations") return { title: `${label} · Locations & versions`, icon: "folder",
-      draw: () => load(async () => locationGroups(await call<Locations>("app.locations", { id }))) };
-    if (kind === "activity" && selected?.id === id) return { title: `${label} · Activity`, icon: "activity", draw: () => activity(id) };
+    if (kind === "locations") return { title: `${label} · Locations`, icon: "folder",
+      draw: () => load(async () => locationGroups(await paths())) };
+    if (kind === "activity") return { title: `${label} · Activity`, icon: "activity", draw: () => activity(id) };
     return null;
   };
   const desk = new Desk({ element: document.getElementById("desk")!, pages, fixed: { kind: "apps" }, key: "base.desk" });
@@ -79,7 +141,7 @@ export function workspace(initial: Summary[], controls: (app: Installation, fram
       inventory.textContent = rehearsal ? "" : "No apps recorded in this Base home.";
       return;
     }
-    const list = table("Apps", ["App", "Installed build", "Last seen", "Source", "Pages"]);
+    const list = table("Apps", ["App", "Installed build", "Last seen", "Source"]);
     const checks: (() => Promise<void>)[] = [];
     for (const [name, entries] of apps) {
       const choose = node("select", "t-select");
@@ -99,12 +161,6 @@ export function workspace(initial: Summary[], controls: (app: Installation, fram
           runtime?.health === "healthy" ? "ok" : runtime?.health === "unhealthy" ? "danger" : "muted"));
         const status = line.insertCell();
         status.textContent = row.snapshot?.kind === "preview" ? "Generated preview" : "Not checked";
-        const actions = node("div", "t-cluster");
-        if (row.snapshot?.kind !== "preview") {
-          actions.append(button("Source", () => go("source")), button("Issues", () => go("issues")));
-        }
-        actions.append(button("Locations & versions", () => go("locations")));
-        line.insertCell().append(actions);
         return async () => {
           if (row.snapshot?.kind === "preview") return;
           try { status.replaceChildren(...await sourceSummary(id)); }
@@ -129,15 +185,13 @@ export function workspace(initial: Summary[], controls: (app: Installation, fram
     inventory.replaceChildren(bar, list);
   }
   draw();
-  if (development) open({ kind: "source", about: development });
+  if (development) drawer.open([{ kind: "app", about: development }, { kind: "source", about: development }]);
   return {
     update(app: Installation, show: boolean) {
       rows.set(app.id, app);
       selected = app;
       draw();
-      const affected = (ref: PageRef) => ref.about === app.id && ref.kind !== "issues";
-      desk.redraw(affected);
-      if (drawer.frame?.top && affected(drawer.frame.top)) drawer.redraw();
+      refresh(app.id);
       if (show) open({ kind: "app", about: app.id });
     },
   };

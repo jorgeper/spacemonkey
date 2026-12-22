@@ -2,13 +2,13 @@ import { lstat } from "node:fs/promises";
 import { dirname, join, normalize, relative } from "node:path";
 import { z } from "zod";
 import { method, paths, RpcError } from "../../src/index.ts";
-import { Version } from "./inspect.ts";
+import { inspectManifest, Version } from "./inspect.ts";
 import { Commit, Folder, Installation, InstallationId } from "./registry.ts";
 import { git } from "./snapshot.ts";
 
 const Place = z.object({
   label: z.string(), path: Folder, state: z.enum(["present", "missing", "unavailable", "unexpected type"]),
-  branch: z.string().optional(), commit: Commit.optional(),
+  branch: z.string().optional(), commit: Commit.optional(), version: Version.optional(),
 });
 const Locations = Installation.pick({ id: true, source: true, snapshot: true, runtime: true, previous: true }).extend({
   development: z.array(Place),
@@ -68,23 +68,37 @@ export function releaseTags(output: string, commit?: string | null) {
   return { latest, installedTags };
 }
 
-async function development({ source, snapshot }: Installation) {
+// Only the committed manifest describes the build a trial update would copy.
+async function committedVersion(root: string, commit: string, name: string) {
+  try {
+    const entry = (await git(root, ["--git-dir=.git", "ls-tree", "-l", commit, "--", "package.json"])).toString();
+    const blob = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)\tpackage\.json\n$/.exec(entry);
+    if (!blob || Number(blob[2]) > 1024 * 1024) return;
+    const report = inspectManifest((await git(root, ["--git-dir=.git", "cat-file", "blob", blob[1]!])).toString());
+    if (report.name === name) return report.declaredVersion;
+  } catch (error) {
+    if (!(error instanceof RpcError || (error instanceof Error && "code" in error))) throw error;
+  }
+}
+
+async function development({ name, source, snapshot, sourceOnly }: Installation) {
   const places: Locations["development"] = [];
   if (!source) return { development: places, releases: null };
   const root = source.main ?? source.folder;
   const trees = await worktrees(root);
   for (const { path, main, branch, commit } of trees) {
     const label = main ? "Main clone" : "Worktree";
-    const from = relative(path, source.folder) === "";
+    const from = !sourceOnly && relative(path, source.folder) === "";
     const entry = await place(from ? `${label} / install source` : label, path);
-    places.push({ ...entry, branch, commit });
+    const version = from && commit ? await committedVersion(root, commit, name) : undefined;
+    places.push({ ...entry, branch, commit, version });
   }
   if (!trees.length && source.main) {
-    const same = relative(source.main, source.folder) === "";
+    const same = !sourceOnly && relative(source.main, source.folder) === "";
     places.push(await place(same ? "Main clone / install source" : "Main clone", source.main));
   }
   if (!places.some(entry => relative(entry.path, source.folder) === "")) {
-    places.push(await place("Install source", source.folder));
+    places.push(await place(sourceOnly ? "Main clone" : "Install source", source.folder));
   }
   let releases = null;
   if (trees.length) {
@@ -131,7 +145,7 @@ export const locations = method({
       `Local tags on installed commit: ${tags ? tags.join(", ") || "none" : "unknown"}`,
       ...(previous ? [`Rollback: ${previous.version} ${previous.commit}`] : []),
       ...[...report.development, ...report.files].map(p =>
-        `${p.label}: ${p.path} (${[p.state, p.branch, p.commit].filter(Boolean).join(", ")})`),
+        `${p.label}: ${p.path} (${[p.state, p.branch, p.version, p.commit].filter(Boolean).join(", ")})`),
     ].join("\n");
   },
 });
@@ -150,7 +164,7 @@ export const reveal = method({
     // Rebuild the list on every click. Never treat a browser-supplied path as a launch target.
     const report = Locations.parse(await ctx.call("app.locations", { id }));
     const entry = [...report.files, ...report.development].find(p => p.path === path && p.state === "present");
-    if (!entry) throw new RpcError("unavailable", "That location is unavailable. Reopen Locations & versions to refresh it.");
+    if (!entry) throw new RpcError("unavailable", "That location is unavailable. Reopen Locations to refresh it.");
     try {
       const info = await lstat(entry.path);
       if (!info.isDirectory() && !info.isFile()) throw new RpcError("unavailable", "The location has changed.");

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { lstat, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { paths, RpcError } from "../../src/index.ts";
+import { type Ctx, paths, RpcError } from "../../src/index.ts";
 import { envName } from "../../src/home.ts";
 import { lockHolder } from "../../src/lock.ts";
 import { lifecycle, operate } from "./lifecycle.ts";
@@ -94,6 +94,11 @@ export async function trialProcess(base: string, row: Installation) {
 }
 
 export type TrialProcess = Awaited<ReturnType<typeof trialProcess>>;
+
+export function checkSelection(ctx: Ctx, installed: string | undefined, app: TrialProcess) {
+  if (installed === undefined && ctx.caller.kind === "owner") return;
+  if (installed !== app.commit) throw new RpcError("changed", "The installed build changed. Review Installation again.");
+}
 
 export function withTrial(base: string, id: string,
   change: (row: Installation, save: () => Promise<void>, app: TrialProcess, rows: Installation[]) => Promise<Installation>) {

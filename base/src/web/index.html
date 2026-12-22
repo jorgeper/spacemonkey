@@ -53,10 +53,6 @@
               <button id="stop" class="t-btn">Stop</button>
               <div class="t-spacer"></div>
               <button id="health" class="t-btn quiet"><tofu-icon name="refresh"></tofu-icon> Check health</button>
-              <button id="source" class="t-btn quiet"><tofu-icon name="code"></tofu-icon> Source</button>
-              <button id="issues" class="t-btn quiet"><tofu-icon name="inbox"></tofu-icon> Issues</button>
-              <button id="locations" class="t-btn quiet"><tofu-icon name="folder"></tofu-icon> Locations &amp; versions</button>
-              <button id="activity" class="t-btn quiet" aria-haspopup="dialog"><tofu-icon name="activity"></tofu-icon> Activity</button>
             </div>
             <dl class="connection">
               <div><dt>Network</dt><dd id="network"></dd></div>
@@ -74,25 +70,16 @@
             </dl>
             <div id="diagnostics"></div>
           </div>
-          <section id="builds" aria-labelledby="build-title" hidden>
-            <div class="t-cluster heading">
-              <h2 id="build-title">Trial builds</h2>
-              <div class="t-spacer"></div>
-              <button id="update" class="t-btn">Check local update</button>
-              <button id="rollback" class="t-btn" hidden>Roll back</button>
-            </div>
-            <p class="t-page-sub" id="build-note"></p>
-          </section>
+        </section>
+      </template>
+      <template id="backup-controls">
+        <section class="controls" aria-label="Backups">
           <div class="t-cluster heading">
             <h2 id="backup-title">Backups</h2>
             <div class="t-spacer"></div>
             <button id="backup" class="t-btn"><tofu-icon name="archive"></tofu-icon> Back up now</button>
           </div>
           <p class="t-page-sub">Base pauses the app to copy its data. Restoring also saves the data it replaces.</p>
-          <div id="location" class="t-copy">
-            <span class="t-copy-value" id="folder"></span>
-            <button class="t-btn quiet icon" data-copy aria-label="Copy backup folder"><tofu-icon name="copy"></tofu-icon></button>
-          </div>
           <p class="t-muted" id="empty">No backups yet.</p>
           <ul class="t-list" id="backups" aria-labelledby="backup-title"></ul>
           <template id="backup-row">

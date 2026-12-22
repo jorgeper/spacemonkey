@@ -61,21 +61,21 @@ async function changes(path: string) {
 }
 
 async function checkout(ctx: Ctx, input: z.infer<typeof target>) {
-  const { source, snapshot } = Installation.parse(await ctx.call("app.status", input));
+  const { source, snapshot, sourceOnly } = Installation.parse(await ctx.call("app.status", input));
   if (!source) throw new RpcError("unavailable", "No source checkout is recorded for this app.");
   const trees = await worktrees(source.main ?? source.folder);
   const root = trees[0]?.path;
   if (!root || !trees[0]?.main || (source.main ? relative(root, source.main) !== "" : !trees.some(t => !relative(t.path, source.folder)))) {
-    throw new RpcError("unavailable", "Main clone unavailable. Check the recorded folder in Locations & versions.");
+    throw new RpcError("unavailable", "Main clone unavailable. Check the recorded folder in Locations.");
   }
   const remotes = await local(root, "remote");
   const repository = remotes.split(/\r?\n/).includes("origin")
     ? githubName(await local(root, "remote", "get-url", "origin")) : null;
-  return { root, trees, repository, source, installed: snapshot?.commit ?? null };
+  return { root, trees, repository, source, sourceOnly, installed: snapshot?.commit ?? null };
 }
 
 async function inspect(ctx: Ctx, input: z.infer<typeof target>): Promise<Source> {
-  const { root, trees, repository, source, installed } = await checkout(ctx, input);
+  const { root, trees, repository, source, sourceOnly, installed } = await checkout(ctx, input);
   const format = ["refname:lstrip=2", "objectname", "committerdate:iso-strict", "upstream:short", "upstream:track,nobracket", "subject"]
     .map(field => `%(${field})`).join("%00");
   const output = await local(root, "for-each-ref", "--sort=-committerdate", `--format=${format}`, "refs/heads/");
@@ -98,7 +98,7 @@ async function inspect(ctx: Ctx, input: z.infer<typeof target>): Promise<Source>
   }));
   const checkouts = [];
   for (const tree of trees) {
-    checkouts.push({ ...tree, installedFrom: relative(tree.path, source.folder) === "", changes: await changes(tree.path) });
+    checkouts.push({ ...tree, installedFrom: !sourceOnly && relative(tree.path, source.folder) === "", changes: await changes(tree.path) });
   }
   return { root, repository, installed, base, branches, trees: checkouts };
 }

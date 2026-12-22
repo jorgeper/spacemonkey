@@ -2,6 +2,7 @@ import { lstat, realpath } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { z } from "zod";
 import { method, RpcError } from "../../src/index.ts";
+import { track } from "./activity.ts";
 import { checkoutSource } from "./install.ts";
 import { Commit, Folder, Installation, InstallationId, withRegistry } from "./registry.ts";
 import { checkoutHead, git } from "./snapshot.ts";
@@ -15,7 +16,7 @@ export const connect = method({
     const { source, name } = await checkoutSource(ctx.home, folder);
     if (!source.main || relative(source.main, source.folder)) throw new RpcError("invalid", "Choose the app's main Git clone.");
     await checkoutHead(source.main);
-    return withRegistry(ctx.home, async (rows, save) => {
+    return track(ctx, id, "connect", () => withRegistry(ctx.home, async (rows, save) => {
       const existing = rows.find(row => row.id === id);
       if (existing) {
         if (existing.sourceOnly && existing.source?.folder === source.folder && existing.name === name) return existing;
@@ -25,7 +26,7 @@ export const connect = method({
       rows.push(row);
       await save();
       return row;
-    });
+    }));
   },
   show: row => `Connected ${row.id}. Nothing was installed.`,
 });
@@ -49,7 +50,7 @@ export const editSource = method({
   changes: true, input: z.object({ request: change }), output: z.boolean(),
   async run(ctx, { request }) {
     const { id, root, commit, action } = request;
-    return withRegistry(ctx.home, async rows => {
+    return track(ctx, id, action, () => withRegistry(ctx.home, async rows => {
       const source = Source.parse(await ctx.call("app.source", { id }));
       const main = source.trees[0];
       if (!main?.main || root !== source.root || commit !== main.commit || main.branch !== source.base ||
@@ -115,6 +116,6 @@ export const editSource = method({
         await run("worktree", "remove", "--", path);
       }
       return true;
-    });
+    }));
   },
 });

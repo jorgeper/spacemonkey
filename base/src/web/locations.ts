@@ -58,10 +58,11 @@ export function detail(label: string, value: string, options: Detail = {}) {
 }
 
 function build(version?: string | null, commit?: string | null) {
-  return [version ? `v${version}` : "Version unknown", commit].filter(Boolean).join(" / ");
+  return [version ? `v${version}` : "Version unknown", commit?.slice(0, 12)].filter(Boolean).join(" / ");
 }
 
 const descriptions: Record<string, string> = {
+  "Root folder": "The paths below start here. Copy always uses the full path.",
   "Main clone": "This is the primary Git checkout, not the copy Base runs.",
   "Worktree": "This separate checkout lets you develop a change without altering the main clone.",
   "Install source": "Base copied the installed commit from this checkout.",
@@ -77,12 +78,14 @@ const descriptions: Record<string, string> = {
   "Registry": "This file records the installations that Base knows about on this computer.",
 };
 
-function pathRow({ label, path, state, branch, commit }: Locations["files"][number], report: Locations) {
+function pathRow({ label, path, state, branch, commit }: Locations["files"][number], report: Locations, root?: string) {
   const { id, fileManager } = report;
-  const row = detail(label, path, {
+  const row = detail(label, compactPath(path, root), {
     copy: path, help: descriptions[label.split(" / ")[0]!], status: state,
     tone: state === "present" ? "ok" : state === "missing" ? "muted" : "warn",
   });
+  row.querySelector<HTMLElement>(".value")!.title = path;
+  row.querySelector<HTMLElement>("[data-copy]")!.title = `Copy full path: ${path}`;
   if (branch || commit) {
     const git = document.createElement("span");
     git.className = "t-row-sub";
@@ -114,8 +117,52 @@ function pathRow({ label, path, state, branch, commit }: Locations["files"][numb
   return row;
 }
 
-export function locationGroups(report: Locations) {
-  const { snapshot, runtime, previous, source, releases, development, files } = report;
+export function compactPath(path: string, root?: string) {
+  if (!root) return path;
+  const prefix = root + (root.startsWith("/") ? "/" : "\\");
+  return path.startsWith(prefix) ? "." + path.slice(root.length) : path;
+}
+
+function sharedRoot(paths: string[]) {
+  const first = paths[0];
+  if (!first || paths.length < 2) return;
+  const sep = first.startsWith("/") ? "/" : "\\";
+  const parts = first.split(sep);
+  parts.pop();
+  while (parts.length > 1) {
+    const root = parts.join(sep);
+    if (paths.every(path => path.startsWith(root + sep))) return root;
+    parts.pop();
+  }
+}
+
+type Section = "installation" | "backups" | "development" | "base" | "all";
+export function locationGroups(report: Locations, section: Section = "all", badge?: (path: string) => HTMLElement | undefined) {
+  const groups: HTMLElement[] = [];
+  function add(title: string, places: Locations["files"], compact = true) {
+    if (!places.length) return;
+    const root = compact ? sharedRoot(places.map(p => p.path)) : undefined;
+    const rows = places.map(place => {
+      const row = pathRow(place, report, root);
+      const status = badge?.(place.path);
+      if (status) row.querySelector(".t-cluster")!.append(status);
+      return row;
+    });
+    if (root) rows.unshift(detail("Root folder", root, { copy: root, help: descriptions["Root folder"] }));
+    groups.push(settingsGroup(title, rows));
+  }
+  const base = (p: Locations["files"][number]) => p.label === "Base home" || p.label === "Registry";
+  if (section === "all" || section === "installation" || section === "backups") {
+    const files = report.files.filter(p => !base(p) && (section === "all" || (p.label === "Backups") === (section === "backups")));
+    add(section === "all" ? "Installation & backups" : section === "backups" ? "App data" : "Code & app home", files);
+  }
+  if (section === "all" || section === "development") add("Main clone & worktrees", report.development);
+  if (section === "all" || section === "base") add("Base", report.files.filter(base), false);
+  return groups;
+}
+
+export function buildGroup(report: Locations) {
+  const { snapshot, runtime, previous, source, releases, development } = report;
   const preview = snapshot?.kind === "preview";
   const builds = [detail("Installed copy", preview ? "Not installed in this preview" :
     snapshot ? build(snapshot.version, snapshot.commit) : "Not recorded", {
@@ -130,6 +177,16 @@ export function locationGroups(report: Locations) {
     if (snapshot.generatorCommit) builds.push(detail("Generator HEAD", snapshot.generatorCommit, {
       copy: snapshot.generatorCommit, help: "This is the Space Monkey checkout's commit when it generated the preview, not an app commit.",
     }));
+  }
+  if (source) {
+    const entry = development.find(p => p.path === source.folder || p.label.endsWith(" / install source"));
+    const available = entry?.state === "present" && entry.commit ? entry : undefined;
+    builds.push(detail(entry?.label.startsWith("Main clone") ? "Available from main clone" : "Recorded checkout",
+      available ? build(available.version, available.commit) : "Unavailable", {
+        copy: available?.commit,
+        status: available && snapshot?.commit ? available.commit === snapshot.commit ? "Same commit" : "Different commit" : undefined,
+        help: "This is the committed code at the install source, not uncommitted edits or a published release.",
+      }));
   }
   builds.push(detail("Last observed", runtime ? [
     runtime.state === "running" && build(runtime.version, runtime.commit), new Date(runtime.observedAt).toLocaleString(),
@@ -148,20 +205,8 @@ export function locationGroups(report: Locations) {
       detail("Latest local stable tag", releases ? releases.latest ?? "None" : "Unknown",
         { help: "This is the highest stable version in the clone, without checking online." }));
   }
-  const code = development.map(entry => pathRow(entry, report));
-  if (!code.length) code.push(detail("Source", preview ? "Generated here, without a clone or worktrees." : "Not recorded",
-    { help: "The source is the development checkout that supplied the app's code." }));
-  if (source) code.push(detail("Source version at install", build(source.declaredVersion),
+  if (source) builds.push(detail("Source version at install", build(source.declaredVersion),
     { help: "The checkout's manifest can differ from the committed version Base installed." }));
-  if (source && !development.some(p => p.commit)) code.push(detail("Git", "Checkout information unavailable",
-    { help: "Base could not read the local branches and commits for this source." }));
-  return [
-    settingsGroup("Builds", builds, preview ? "This preview is not an installation or a release." :
-      "A release tag names a commit. Publishing it does not change this computer. A trial stays a trial even if its commit has a tag."),
-    settingsGroup("Development", code, preview ? undefined :
-      "Branches and commits are local Git records. Editing a checkout does not change the installed copy."),
-    settingsGroup("On this computer", files.map(entry => pathRow(entry, report)), preview
-      ? "Closing the preview from its terminal removes all of these paths."
-      : "Updating replaces code, not the app home. The backup folder is created on the first backup."),
-  ];
+  return settingsGroup("Builds", builds, preview ? "This preview is not an installation or a release." :
+    "Editing a checkout or publishing a release does not update this computer. A trial stays a trial even if its commit has a tag.");
 }

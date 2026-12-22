@@ -91,7 +91,8 @@ test("the management page controls just one trial and applies only the checkout 
   } finally {
     core.stop();
   }
-  const page = await launchDashboard({ ...def, port: 0 }, home, { trial: id });
+  const startup = startupMethod(async () => {});
+  const page = await launchDashboard({ ...def, port: 0, methods: { ...def.methods, "app.startup": startup } }, home, { trial: id });
   const { origin, hash } = new URL(page.url);
   let cookie = "";
   const rpc = (method: string, params = {}) => fetch(`${origin}/rpc`, {
@@ -105,15 +106,30 @@ test("the management page controls just one trial and applies only the checkout 
     });
     cookie = signIn.headers.get("set-cookie")!.split(";")[0]!;
     expect((await rpc("base.info")).result).toMatchObject({ trial: id, preview: false });
-    for (const command of ["app.list", "app.install.trial", "app.update", "app.startup", "app.uninstall", "source.inspect", "source.connect", "source.change"]) {
+    for (const command of ["app.list", "app.install.trial", "app.update", "source.inspect", "source.connect", "source.change"]) {
       expect((await rpc(command)).error?.code).toBe("forbidden");
     }
+    const installed = { installed: original, confirm: true };
+    expect((await rpc("app.uninstall", { ...installed, id: "other" })).error?.code).toBe("forbidden");
+    expect((await rpc("app.uninstall", { installed: original })).error?.code).toBe("invalid");
+    expect((await rpc("app.uninstall", { confirm: true })).error?.code).toBe("changed");
+    const schedule = { ...installed, mode: "scheduled-task" };
+    if (process.platform === "win32") {
+      expect((await rpc("app.startup", { ...schedule, id: "other" })).error?.code).toBe("forbidden");
+      expect((await rpc("app.startup", { ...schedule, confirm: false })).error?.code).toBe("invalid");
+      expect((await rpc("app.startup", schedule)).result).toMatchObject({ startup: "scheduled-task" });
+      expect((await rpc("app.uninstall", installed)).error?.code).toBe("invalid");
+      expect((await rpc("app.startup", { ...installed, mode: "manual" })).result).toMatchObject({ startup: "manual" });
+    } else expect((await rpc("app.startup", schedule)).error?.code).toBe("forbidden");
     for (const command of ["app.start", "app.status", "app.candidate", "app.locations", "app.logs", "app.source"]) {
       expect((await rpc(command, { id: "other" })).error?.code).toBe("forbidden");
     }
     expect((await rpc("app.health")).result).toMatchObject({ runtime: { state: "stopped" } });
     expect((await rpc("app.start")).result).toMatchObject({ runtime: { health: "healthy" } });
     const first = nextBuild(`about: "first candidate"`);
+    expect((await rpc("app.locations")).result).toMatchObject({
+      development: [{ version: "1.0.0", commit: first }], source: { declaredVersion: "1.1.0" },
+    });
     const confirmed = { installed: original, folder, commit: first, confirm: true };
     expect((await rpc("app.candidate")).result).toEqual({ installed: original, folder, commit: first });
     expect((await rpc("app.apply", { ...confirmed, confirm: false })).error?.code).toBe("invalid");
@@ -124,6 +140,7 @@ test("the management page controls just one trial and applies only the checkout 
     const updated = Installation.parse((await rpc("app.apply", { ...confirmed, commit })).result);
     expect(updated.runtime).toMatchObject({ commit, health: "healthy" });
     expect(updated.previous?.commit).toBe(original);
+    expect((await rpc("app.uninstall", installed)).error?.code).toBe("changed");
     const backup = updated.backups![0]!.id;
     expect((await rpc("app.restore", { backup, confirm: true })).error?.code).toBe("incompatible_backup");
     expect((await rpc("app.rollback", { commit: original, confirm: true })).result).toMatchObject({
@@ -162,7 +179,9 @@ test("trial updates preserve data, recover a failed build and uninstall only the
     expect(updated.runtime).toMatchObject({ health: "healthy", commit });
     expect(updated.previous?.commit).toBe(original);
     expect(updated.backups![0]).toMatchObject({ reason: "before-update", commit: original });
-    expect((await update()).backups).toHaveLength(1);
+    const repeated = await update();
+    expect(repeated.backups).toHaveLength(1);
+    expect(repeated.history).toHaveLength(2);
     writeFileSync(state, "after");
     nextBuild(`migrations: ["CREATE TABLE changes(id INTEGER)"]`);
     await expect(update()).rejects.toMatchObject({ code: "migration_required" });
@@ -173,6 +192,11 @@ test("trial updates preserve data, recover a failed build and uninstall only the
     expect((await action("health")).runtime).toMatchObject({ commit, health: "healthy" });
     rmSync(folder, { recursive: true });
     const reverted = await action("rollback", { commit: original });
+    expect(reverted.history).toMatchObject([
+      { action: "rollback", kind: "trial", commit: original },
+      { action: "update", kind: "trial", commit },
+      { action: "install", kind: "trial", commit: original },
+    ]);
     expect(reverted.runtime).toMatchObject({ commit: original, health: "healthy" });
     expect(reverted.backups![0]?.reason).toBe("before-rollback");
     expect(reverted.pagePort).toBe(installed.pagePort);
@@ -280,6 +304,7 @@ test("a managed trial outlives Base and restores only its own state after reconn
       { action: "start", result: "start_failed" },
       { action: "stop", result: "busy" },
       { action: "backup", result: "unsupported" },
+      { action: "install", result: "completed" },
     ]);
     expect((await action("health")).runtime).toMatchObject({ state: "running", version: "1.0.0", commit, health: "healthy" });
     const status = () => call(app, "status", {}, target);
@@ -397,6 +422,8 @@ test("source-only changes are scoped, reviewed and never discard ignored files o
     await expect(core.call(AGENT, "source.connect", { id, folder })).rejects.toMatchObject({ code: "forbidden" });
     const connected = await core.call(OWNER, "source.connect", { id, folder });
     expect(connected).toMatchObject({ sourceOnly: true, snapshot: null, home: null });
+    expect(await core.call(OWNER, "app.locations", { id })).toMatchObject({ development: [{ label: "Main clone", path: folder }] });
+    expect(await core.call(OWNER, "app.source", { id })).toMatchObject({ trees: [{ installedFrom: false }] });
     expect(await core.call(OWNER, "app.diagnostics", {})).toEqual([]);
   } finally { core.stop(); }
   const page = await launchDashboard({ ...def, port: 0 }, home, { development: id });
@@ -412,7 +439,7 @@ test("source-only changes are scoped, reviewed and never discard ignored files o
     const change = (action: string, extra = {}) => rpc("source.change", {
       request: { id, action, commit, root: folder, confirm: true, ...extra },
     });
-    for (const method of ["app.start", "app.list", "source.connect", "app.update"]) {
+    for (const method of ["app.start", "app.list", "source.connect", "app.update", "app.startup", "app.uninstall"]) {
       expect((await rpc(method, { id })).error?.code).toBe("forbidden");
     }
     const slug = "15-notes";
@@ -422,6 +449,8 @@ test("source-only changes are scoped, reviewed and never discard ignored files o
     expect((await change("create", { slug: "../somewhere" })).error?.code).toBe("invalid");
     expect((await change("create", { slug, commit: "a".repeat(40) })).error?.code).toBe("changed");
     expect(await change("create", { slug })).toMatchObject({ result: true });
+    expect((await rpc("app.logs", { id })).result).toContainEqual({ action: "create", result: "completed", at: expect.any(String) });
+    expect((await rpc("app.logs", { id: "other" })).error?.code).toBe("forbidden");
     expect(existsSync(join(path, "src", "app.ts"))).toBe(true);
     expect((await change("delete", target)).error?.code).toBe("busy");
     git("config", "status.showUntrackedFiles", "no");

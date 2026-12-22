@@ -42,6 +42,10 @@ export async function inspectSource(folder: string): Promise<z.infer<typeof Sour
     throw new RpcError("unreadable", "Cannot read package.json in that checkout.");
   }
 
+  return inspectManifest(contents);
+}
+
+export function inspectManifest(contents: string): z.infer<typeof SourceReport> {
   let manifest: unknown;
   try {
     manifest = JSON.parse(contents);

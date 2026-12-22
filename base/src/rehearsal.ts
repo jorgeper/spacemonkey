@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import { method, RpcError } from "../../src/index.ts";
 import { scaffold } from "../../src/new.ts";
+import { track } from "./activity.ts";
 import { installLocalTrial } from "./install.ts";
 import { Installation } from "./registry.ts";
 import { checkoutHead, copyCommit } from "./snapshot.ts";
@@ -59,7 +60,7 @@ export async function rehearsalInstall(home: string) {
     about: "Install the generated trial in this temporary Base home.",
     changes: true, input: z.strictObject({ id: z.literal("notes"), confirm: z.literal(true) }), output: Installation,
     async run(ctx, { id }) {
-      const row = await installLocalTrial(ctx.home, ctx.clock, { id, folder, ...ports() }, commit);
+      const row = await track(ctx, id, "install", () => installLocalTrial(ctx.home, ctx.clock, { id, folder, ...ports() }, commit));
       git(folder, "switch", "main");
       return row;
     },

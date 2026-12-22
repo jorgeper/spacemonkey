@@ -2,6 +2,7 @@ import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { type Clock, method, RpcError } from "../../src/index.ts";
+import { track } from "./activity.ts";
 import { inspectSource } from "./inspect.ts";
 import { diagnostics } from "./inventory.ts";
 import { checkPort, prepareHome } from "./local.ts";
@@ -66,7 +67,9 @@ async function installTrial(base: string, clock: Clock, input: z.infer<typeof Tr
         id, name: app.name, version: app.declaredVersion, commit, corePort, pagePort,
       }), { flag: "wx", mode: 0o600 });
       record.snapshot = { folder: target, kind: "trial", version: app.declaredVersion, commit };
-      record.runtime = { state: "stopped", observedAt: new Date(clock.now()).toISOString(), version: null, commit: null, health: null };
+      const at = new Date(clock.now()).toISOString();
+      record.runtime = { state: "stopped", observedAt: at, version: null, commit: null, health: null };
+      record.history = [{ at, action: "install", kind: "trial", version: app.declaredVersion, commit }];
       await save();
       return record;
     } catch (error) {
@@ -91,6 +94,6 @@ export const install = method({
   changes: true,
   input: Trial,
   output: Installation,
-  run: ({ home, clock }, input) => installLocalTrial(home, clock, input),
+  run: (ctx, input) => track(ctx, input.id, "install", () => installLocalTrial(ctx.home, ctx.clock, input)),
   show: (row: Installation) => `Installed ${row.id} at ${row.snapshot?.commit} as a local trial. It is stopped.`,
 });

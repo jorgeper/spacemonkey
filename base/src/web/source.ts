@@ -1,7 +1,8 @@
-import { ask, askText, drawPager, type Frame, pageRow, settingsGroup, toast } from "tofu";
+import { ask, askText, drawPager, type Frame, icon, settingsGroup, toast } from "tofu";
 import { call, CallError } from "../../../src/web/client.ts";
+import type { Locations } from "../locations.ts";
 import type { Issue, Live, Source } from "../source.ts";
-import { detail } from "./locations.ts";
+import { detail, locationGroups } from "./locations.ts";
 import { button, chip, load, node, table } from "./ui.ts";
 
 function link(title: string, repository: string, path = "") {
@@ -9,6 +10,8 @@ function link(title: string, repository: string, path = "") {
   a.href = `https://github.com/${repository}${path}`;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
+  a.title = "Open on GitHub in a new tab";
+  a.append(icon("external-link", 14));
   return a;
 }
 
@@ -76,7 +79,7 @@ function comparison(id: string, s: Source) {
   return row;
 }
 
-function sourceActions(id: string, frame: Frame, s: Source) {
+function sourceActions(id: string, refresh: () => void, s: Source, github: boolean) {
   const main = s.trees[0]!;
   const base = current(s);
   const group = node("section", "t-stack");
@@ -94,7 +97,7 @@ function sourceActions(id: string, frame: Frame, s: Source) {
     try {
       await call("source.change", { request: { ...request, id, root: s.root, commit: base.commit, confirm: true } });
       toast(result);
-      frame.redraw();
+      refresh();
     } catch (error) {
       message.textContent = error instanceof CallError ? error.message : "Git could not complete the operation.";
     } finally {
@@ -102,7 +105,7 @@ function sourceActions(id: string, frame: Frame, s: Source) {
       buttons.forEach(b => b.disabled = false);
     }
   };
-  if (s.repository && base.upstream === `origin/${base.name}`) {
+  if (github && s.repository && base.upstream === `origin/${base.name}`) {
     const repository = s.repository;
     const fetch = button("Fetch", async () => {
       if (await ask({ title: `Fetch ${base.name} from ${repository}?`, body: `Refresh the tracking branch in ${s.root}. This does not change your files.`, ok: "Fetch" })) {
@@ -118,6 +121,10 @@ function sourceActions(id: string, frame: Frame, s: Source) {
     pull.disabled = main.changes !== 0 || !base.upstreamCommit || !base.comparison?.behind || !!base.comparison.ahead;
     actions.append(fetch, pull);
     group.append(node("small", "t-muted", "Fetch first. Pull is available for a clean main clone that is only behind."));
+  }
+  if (github) {
+    if (actions.childElementCount) group.append(actions, message);
+    return group;
   }
   const create = button("New worktree", async () => {
     const slug = await askText({ title: "New worktree", placeholder: "12-search", required: true,
@@ -146,26 +153,36 @@ function sourceActions(id: string, frame: Frame, s: Source) {
   return group;
 }
 
-export function sourcePage(id: string, frame: Frame, rehearsal: boolean, editable: boolean) {
+export function sourcePage(id: string, frame: Frame, editable: boolean, remote: Set<string>, refresh: () => void) {
   return load(async () => {
-    const s = await call<Source>("app.source", { id });
+    const [s, report] = await Promise.all([call<Source>("app.source", { id }), call<Locations>("app.locations", { id })]);
     const branch = current(s);
     const main = s.trees[0]!;
     const bar = node("div", "t-cluster heading");
-    bar.append(node("strong", "", totals(s)), node("div", "t-spacer"), button("Refresh", () => frame.redraw()));
-    const clone = detail("Main clone", s.root, { copy: s.root });
+    const tabs = node("div", "t-seg");
+    const github = remote.has(id);
+    for (const [name, online] of [["On this computer", false], ["GitHub", true]] as const) {
+      const tab = button(name, () => {
+        if (online) remote.add(id);
+        else remote.delete(id);
+        frame.redraw();
+      });
+      tab.setAttribute("aria-pressed", String(online === github));
+      tabs.append(tab);
+    }
+    bar.append(tabs, node("div", "t-spacer"), button("Refresh", refresh));
+    const actions = editable ? sourceActions(id, refresh, s, github)
+      : node("small", "t-muted", "To change this checkout, open Source.cmd and select its ID.");
+    if (github) return [bar, settingsGroup("Repository", [comparison(id, s)],
+      "Local tracking uses the last fetch. Checking GitHub does not pull code or update your installation."), actions];
     const latest = detail(branch?.subject || "Latest commit", [
       branch && new Date(branch.date).toLocaleString(),
       main.commit && `Commit ${main.commit.slice(0, 10)}`,
     ].filter(Boolean).join(" · "), { copy: main.commit, help: "A commit ID identifies a revision of the source, not an app version." });
     const head = detail("Checked-out branch", main.branch ?? "Unknown");
     head.append(edits(main.changes));
-    const summary = settingsGroup("Source on this computer", [clone, head, latest, comparison(id, s),
-      pageRow({ name: "Issues", sub: rehearsal ? "Sample issues for this rehearsal" : "Search and filter GitHub issues", icon: "inbox" },
-        () => frame.push({ kind: "issues", about: id })),
-      pageRow({ name: "Locations & versions", icon: "folder", sub: "Open folders and compare installed code" },
-        () => frame.push({ kind: "locations", about: id })),
-    ], "Local tracking uses the last fetched Git data. Checking GitHub does not pull code or update the installed app.");
+    const summary = settingsGroup(totals(s), [head, latest],
+      "Local tracking uses the last fetch. Editing a checkout does not change the installed copy.");
     const branches = table("Local branches", ["Branch", "Latest commit", "Status"]);
     for (const b of s.branches) {
       const row = branches.tBodies[0]!.insertRow();
@@ -182,17 +199,13 @@ export function sourcePage(id: string, frame: Frame, rehearsal: boolean, editabl
       else state.append(chip("No upstream"));
       row.insertCell().append(state);
     }
-    const trees = s.trees.filter(t => !t.main).map(t => {
-      const path = detail(t.branch ?? "Worktree", t.path, { copy: t.path });
-      path.append(edits(t.changes));
-      if (t.installedFrom) path.append(chip("Install source"));
-      return path;
-    });
     const review = s.branches.filter(b => b.merged && b.commit !== branch?.commit && !s.trees.some(t =>
       t.branch === b.name && (t.main || t.installedFrom || t.changes !== 0)));
-    const actions = editable ? sourceActions(id, frame, s) : node("small", "t-muted", "To change this checkout, open Source.cmd and select its ID.");
-    const sections = [bar, summary, node("h3", "t-section-title", "Local branches"), branches,
-      settingsGroup("Additional worktrees", trees, trees.length ? "Clean means no local edits, not that work is finished." : "No additional worktrees.")];
+    const locations = locationGroups(report, "development", path => {
+      const tree = s.trees.find(t => !t.main && t.path === path);
+      return tree && edits(tree.changes);
+    });
+    const sections = [bar, summary, node("h3", "t-section-title", "Local branches"), branches, ...locations];
     if (!editable) sections.push(settingsGroup("Cleanup review", review.map(b => detail(b.name, `Merged into local ${s.base}`)),
       review.length ? "Review these branches before removing anything. No files or branches have been deleted." : "No merged branches to review."));
     sections.push(node("h3", "t-section-title", "Source controls"), actions);

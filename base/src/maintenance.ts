@@ -11,7 +11,7 @@ import { summary } from "./inventory.ts";
 import { observe } from "./lifecycle.ts";
 import { Folder, Installation, InstallationId } from "./registry.ts";
 import { checkoutHead, installDependencies, snapshot } from "./snapshot.ts";
-import { type TrialProcess, trialProcess, withTrial } from "./trial.ts";
+import { checkSelection, type TrialProcess, trialProcess, withTrial } from "./trial.ts";
 
 const target = z.object({ id: InstallationId, confirm: z.literal(true) });
 const FullCommit = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
@@ -93,7 +93,7 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
   const receipt = join(app.root, "started.json");
   const oldTrial = await readFile(trial);
   const oldReceipt = await readFile(receipt);
-  const original = { source: row.source, snapshot: row.snapshot, previous: row.previous };
+  const original = { source: row.source, snapshot: row.snapshot, previous: row.previous, history: row.history };
   await app.stop();
   const undo: (() => Promise<void>)[] = [];
   let replacement: TrialProcess | undefined;
@@ -130,6 +130,10 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
       await replacement.stop();
       await observe(row, null);
     }
+    row.history = [{
+      at: new Date().toISOString(), action: rollback ? "rollback" : "update", kind: "trial",
+      version: next.version, commit: next.commit,
+    }, ...(row.history ?? []).slice(0, 49)];
     await save();
   } catch (error) {
     try {
@@ -222,8 +226,9 @@ export const maintenance = {
   }),
   "app.uninstall": method({
     about: "Stop and remove a manual trial's builds. Keep its home and backups.",
-    input: target, output: Installation, changes: true,
-    run: (ctx, { id }) => track(ctx, id, "uninstall", () => withTrial(ctx.home, id, async (row, save, app, rows) => {
+    input: target.extend({ installed: FullCommit.optional() }), output: Installation, changes: true,
+    run: (ctx, { id, installed }) => track(ctx, id, "uninstall", () => withTrial(ctx.home, id, async (row, save, app, rows) => {
+      checkSelection(ctx, installed, app);
       if (row.startup !== "manual") throw new RpcError("invalid", "Switch startup to manual before uninstalling.");
       const wasRunning = await app.current();
       await app.stop();
