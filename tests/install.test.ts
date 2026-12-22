@@ -154,6 +154,28 @@ test(
     expect(await cli(repo, "start")).toBe(0);
     expect(said.at(-1)).toBe(`crates is running: main at ${first.slice(0, 7)}.`);
     expect(await cli(repo, "stop")).toBe(0);
+
+    // Where nothing ran before, a build that cannot start leaves nothing a later install could go back to.
+    const empty = join(tmpEmptyDir(), "home");
+    expect(await run(def(tree), ["install"], io, { home: empty }, realSys(empty, "crates"))).toBe(1);
+    expect(existsSync(join(empty, "app"))).toBe(false);
+    expect(readInstalled(empty, "crates")).toBeNull();
+
+    // Going back to a copy that does not start leaves the app on the build it was on, with its data.
+    git(tree, "commit", "-qam", "broken");
+    git(repo, "merge", "-q", "--ff-only", "work/7-weights");
+    write(tree, port, 1);
+    expect(await cli(tree, "install")).toBe(0);
+    await cli(tree, "crate", "count", "--json");
+    const count = said.at(-1);
+    // The copy kept is the good `main` from before; break it where it lies, as a copy gone bad would be.
+    writeFileSync(join(home, "app.previous", "src", "main.ts"), "throw new Error('gone bad');");
+    expect(await cli(tree, "rollback")).toBe(1);
+    expect(said.join("\n")).toContain("is still on Worktree 7-weights");
+    expect(readInstalled(home, "crates")).toMatchObject({ build: { kind: "worktree" } });
+    await cli(tree, "crate", "count", "--json");
+    expect(said.at(-1)).toBe(count);
+    expect(await cli(tree, "stop")).toBe(0);
   },
   180_000,
 );

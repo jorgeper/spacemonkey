@@ -22,6 +22,8 @@ export type Installed = {
   previous: Build | null;
   /** The folder in `backups` with the data as it was before this build was installed, when it was saved. */
   backup: string | null;
+  /** The store's file, when this build keeps it outside the state folder: what a backup of it holds besides. */
+  store?: string | null;
 };
 
 export function readInstalled(home: string, name: string): Installed | null {
@@ -337,6 +339,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
     saved = saveData(home, def.name, store, "before-install");
     io.out(`The data's tables change with this build: the data as it is now is saved in ${saved}.`);
   }
+  const configBefore = existsSync(p.config) ? readFileSync(p.config, "utf8") : null;
   const free = freePorts(def, home, sys);
   if (free.moved || first) {
     setConfig(home, "core", "port", free.core);
@@ -366,14 +369,19 @@ export async function install(def: AppDef, home: string, args: readonly string[]
       rmSync(p.next, { recursive: true, force: true });
       if (saved !== null) await putBack(home, def.name, sys, saved, store);
       if (running) await startApp(def, home, sys).catch(() => {});
+    } else {
+      // Nothing ran here before: the copy that does not start is not left to be taken for one that did.
+      rmSync(p.app, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
+    // Ports moved for this build go back with it.
+    if (free.moved && configBefore !== null) writeFileSync(p.config, configBefore, { mode: 0o600 });
     io.err(`${buildWords(build)} did not start${first ? "" : `, so ${def.name} is back on ${buildWords(before?.build ?? readBuild(p.app))}${running ? " and running" : ""}`}.`);
     io.err(e instanceof Error ? e.message : String(e));
     return 1;
   }
   rmSync(p.previous + ".old", { recursive: true, force: true });
   const previous = first ? null : (before?.build ?? readBuild(p.previous));
-  writeFileSync(p.installed, `${JSON.stringify({ source: at.main, origin: at.origin, build, previous, backup: saved } satisfies Installed, null, 2)}\n`);
+  writeFileSync(p.installed, `${JSON.stringify({ source: at.main, origin: at.origin, build, previous, backup: saved, store } satisfies Installed, null, 2)}\n`);
 
   io.out(`${def.name} runs ${buildWords(build)}.${previous === null ? "" : ` Before it: ${buildWords(previous)}; \`${def.name} rollback\` goes back.`}`);
   const command = writeCommand(def, home, sys);
@@ -405,30 +413,46 @@ export async function rollback(def: AppDef, home: string, args: readonly string[
   const restore = before?.backup != null && existsSync(before.backup) && !args.includes("--keep-data") ? before.backup : null;
   // Code that is older than the data cannot open it: going back then needs the data from before, too.
   const knows = factsOf(def, home, sys, p.previous);
-  const had = applied(def.store ?? p.db);
+  // The store is where the build that runs keeps it, as installing wrote down; the build gone back to may say otherwise.
+  const store = before?.store ?? def.store ?? null;
+  const had = applied(store ?? p.db);
   if (restore === null && knows !== null && had !== null && knows.migrations < had) {
     throw new CliError(`${buildWords(to)} cannot read the data as it is now (its tables were changed since), and no copy of the data from before was kept${before?.backup != null && args.includes("--keep-data") ? ": leave out --keep-data to go back to the copy saved at the install" : ""}.`, "rollback");
   }
   const running = await stopApp(def, home, sys);
   // Going forward again to a build that changes the tables: the data is saved first, as an install does.
-  const saved = restore === null && knows !== null && had !== null && knows.migrations > had ? saveData(home, def.name, def.store ?? null, "before-install") : null;
+  const saved = restore === null && knows !== null && had !== null && knows.migrations > had ? saveData(home, def.name, store, "before-install") : null;
   if (saved !== null) io.out(`The data's tables change with ${buildWords(to)}: the data as it is now is saved in ${saved}.`);
   // The two copies change places, so the same command goes forward again.
   rmSync(p.next, { recursive: true, force: true });
   await move(sys, p.app, p.next);
   await move(sys, p.previous, p.app);
   await move(sys, p.next, p.previous);
+  let replaced: string | null = null;
   if (restore !== null) {
-    const replaced = await putBack(home, def.name, sys, restore, def.store ?? null);
+    replaced = await putBack(home, def.name, sys, restore, store);
     io.out(`The data is as it was before ${buildWords(from)} was installed. What was there since is kept in ${replaced}.`);
   }
-  writeFileSync(p.installed, `${JSON.stringify({ source: before?.source ?? null, origin: before?.origin ?? null, build: to, previous: from, backup: saved } satisfies Installed, null, 2)}\n`);
-  writeCommand(def, home, sys);
-  if (startupState(def, home, sys)) setStartup(def, home, sys, true);
-  if (running || before !== null) {
+  // Going back is an install of the copy before: it is started and asked, whether or not the app was running.
+  try {
     const about = await startApp(def, home, sys);
     if (!sameBuild(about.build, to)) throw new CliError(`What answers is ${JSON.stringify(about.build)}, not ${buildWords(to)}.`, "rollback");
+  } catch (e) {
+    // It does not start: the two copies and the data go back to how they were a moment ago.
+    await stopApp(def, home, sys).catch(() => {});
+    await move(sys, p.app, p.next);
+    await move(sys, p.previous, p.app);
+    await move(sys, p.next, p.previous);
+    const undo = replaced ?? saved;
+    if (undo !== null) await putBack(home, def.name, sys, undo, store);
+    if (running) await startApp(def, home, sys).catch(() => {});
+    io.err(`${buildWords(to)} did not start, so ${def.name} is still on ${buildWords(from)}${running ? " and running" : ""}.`);
+    io.err(e instanceof Error ? e.message : String(e));
+    return 1;
   }
+  writeFileSync(p.installed, `${JSON.stringify({ source: before?.source ?? null, origin: before?.origin ?? null, build: to, previous: from, backup: saved, store: knows?.store ?? store } satisfies Installed, null, 2)}\n`);
+  writeCommand(def, home, sys);
+  if (startupState(def, home, sys)) setStartup(def, home, sys, true);
   io.out(`${def.name} is back on ${buildWords(to)}. \`${def.name} rollback\` again returns to ${buildWords(from)}${restore !== null ? ", without the data that was replaced" : ""}.`);
   return 0;
 }
