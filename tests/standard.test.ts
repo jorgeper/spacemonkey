@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { z } from "zod";
 import { buildWords, KIT_VERSION, lookVersion, readBuild } from "../src/build.ts";
 import { run } from "../src/cli.ts";
-import type { AppDef } from "../src/core.ts";
-import { adminLogin, ensureToken, installation, network } from "../src/home.ts";
+import { type AppDef, Core } from "../src/core.ts";
+import { adminLogin, ensureToken, installation, installer, network } from "../src/home.ts";
 import { type Caller, method } from "../src/methods.ts";
 import { open, start } from "../src/serve.ts";
-import { installer, makeLink } from "../src/signin.ts";
+import { makeLink } from "../src/signin.ts";
 import { OWNER, tmpEmptyDir, tmpHome } from "./helpers.ts";
 
 /** A made-up app that says nothing about who its people are, or what they may do beyond its methods. */
@@ -25,6 +25,9 @@ const notes = (more: Partial<AppDef> = {}): AppDef => ({
   },
   ...more,
 });
+
+/** Permissions that name no address, administrator or provider: the installation's are used. */
+const permissions = { actions: [{ id: "read", label: "Read notes", resource: "book" }], resources: () => [{ id: "notes", label: "Notes", type: "book" }], facts: () => ({ member: true }) };
 
 const LOCAL = "http://127.0.0.1:4901";
 const rpc = (address: string, name: string, headers: Record<string, string> = {}) =>
@@ -344,7 +347,6 @@ test("an app is told where its installation is and who administers it, by the ru
 });
 
 test("an app with permissions that names no address, administrator or provider has the installation's", async () => {
-  const permissions = { actions: [{ id: "read", label: "Read notes", resource: "book" }], resources: () => [{ id: "notes", label: "Notes", type: "book" }], facts: () => ({ member: true }) };
   const host = "https://notes.example.ts.net";
   const as = { "tailscale-user-login": "ada@example.net", host: "notes.example.ts.net" };
   const app = await open(notes({ permissions }), tmpHome('[network]\nmode = "tailscale"\nhost = "notes.example.ts.net"\n[admin]\nlogin = "ada@example.net"\n'));
@@ -378,15 +380,60 @@ test("an app with permissions that names no address, administrator or provider h
   }
 });
 
-test("on this computer alone, the address is the port the page really listens on", async () => {
+test("the core's address is the same from the moment it is built, and is the page's port when whoever builds it knows that", async () => {
+  const seen: (string | null)[] = [];
+  const def = notes({ port: 4900, permissions, started: (core) => void seen.push(core.address) });
+  // An app's tests open it with nothing listening: on this computer alone it has no address to give out.
+  const opened = await open(def, tmpHome());
+  expect([...seen, opened.core.address, opened.core.access.origin]).toEqual([null, null, undefined]);
+  opened.stop();
+  // Served, it is the port it is about to listen on, and one the system picks is none to give out.
+  const built = (page?: number) => {
+    const core = new Core(def, tmpHome(), undefined, undefined, page);
+    core.stop();
+    return core.address;
+  };
+  expect([built(4950), built(0), built()]).toEqual(["http://127.0.0.1:4950", null, "http://127.0.0.1:4901"]);
   const home = tmpHome();
   ensureToken(home, "notes");
-  const permissions = { actions: [{ id: "read", label: "Read notes", resource: "book" }], resources: () => [{ id: "notes", label: "Notes", type: "book" }], facts: () => ({ member: true }) };
-  const app = await start(notes({ permissions }), home);
+  const running = await start(def, home, { port: 0 });
   try {
-    const address = `http://127.0.0.1:${app.pagePort}`;
-    expect(app.core.address).toBe(address);
-    expect((await (await fetch(`${address}/.well-known/oauth-authorization-server`)).json()).issuer).toBe(address);
+    expect([seen.at(-1), running.core.address]).toEqual([null, null]);
+  } finally {
+    running.stop();
+  }
+});
+
+test("an app that signs people in itself is reached in a way the kit does not know, and keeps what it had", async () => {
+  // Behind a proxy of its own, with permissions and no address named: Administration answers under any name,
+  // and there are no connected apps, as before the kit could fill an address in.
+  const app = await open(notes({ identify: () => ({ id: "root", role: "member" }), permissions: { ...permissions, admin: "root" } }), tmpHome('[network]\nmode = "tailscale"\nhost = "notes.example.ts.net"\n'));
+  try {
+    expect(app.core.access.origin).toBeUndefined();
+    expect(app.core.access.spec.provider).toBe("The app's own sign-in");
+    expect((await app.fetch(new Request("https://notes.example.net/admin"))).status).toBe(200);
+    expect((await app.fetch(new Request("https://notes.example.net/.well-known/oauth-authorization-server"))).status).toBe(404);
+  } finally {
+    app.stop();
+  }
+});
+
+test("an app's resources and facts are handed where it is and who administers it", async () => {
+  const handed: unknown[] = [];
+  const app = await open(
+    notes({
+      permissions: {
+        ...permissions,
+        resources: (_, at) => [{ id: "notes", label: "Notes", type: "book", members: [at.administrator] }],
+        facts: (_db, _caller, _resource, _action, at) => (handed.push(at), { member: true }),
+      },
+    }),
+    tmpHome('[network]\nmode = "tailscale"\nhost = "notes.example.ts.net"\n[admin]\nlogin = "ada@example.net"\n'),
+  );
+  try {
+    expect(app.core.access.resources()).toEqual([{ id: "notes", label: "Notes", type: "book", members: ["ada@example.net"] }]);
+    app.core.allowed({ kind: "person", person: { id: "ada@example.net", role: "member" } }, "read", "notes");
+    expect(handed).toEqual([{ address: "https://notes.example.ts.net", administrator: "ada@example.net" }]);
   } finally {
     app.stop();
   }

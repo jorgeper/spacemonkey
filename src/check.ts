@@ -161,6 +161,12 @@ const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[
     fix: "Remove it, and use `<app> network tailscale` or `<app> network dev-tunnel`.",
   },
   {
+    id: "own-address",
+    pattern: /\b(config|values)\s*(\.|\[\s*["'`])(network|admin)\b/,
+    says: "works out its address or its administrator itself, from the kit's sections of config.toml",
+    fix: "Remove it, and ask `installation()` from `spacemonkey`; an app with `permissions` leaves `admin`, `origin` and `provider` out.",
+  },
+  {
     id: "linux",
     pattern: /\bsystemctl\b|\bsystemd\b|\[Unit\]/,
     says: "has a Linux install",

@@ -214,11 +214,8 @@ export class Core {
   readonly access: Access;
   /** How the page is reached, as config.toml says. */
   readonly network: Network;
-  /**
-   * The page's address as people open it (see `installation`), or null when there is none to say: a port left
-   * to the system that nothing listens on yet. Once the page port listens, it is that port's.
-   */
-  address: string | null;
+  /** The page's address as people open it (see `installation`), or null when there is none to give out. */
+  readonly address: string | null;
   /** The administrator's login, or "" when there is none yet. */
   readonly administrator: string;
   allowed(caller:Caller,action:string,id:string) {
@@ -244,6 +241,8 @@ export class Core {
     readonly home: string,
     readonly log: Log = () => {},
     private readonly clock: Clock = realClock,
+    /** The page's port, when whoever builds the core knows it better than config.toml does; null for none. */
+    page?: number | null,
   ) {
     checkDef(def);
     this.hub = new Hub(def.personOf);
@@ -252,13 +251,16 @@ export class Core {
     this.tokens = new Tokens(this.db, clock);
     this.table = { ...builtins(this, this.tokens), ...administration(), ...def.methods };
     // Where the app is and who administers it, by the one rule an app is also given (`installation`).
-    const here = installationFrom(def, this.config);
+    const here = installationFrom(def, this.config, page);
     this.network = here.network;
     this.address = here.address;
     const admin = (this.administrator = here.administrator ?? "");
     if (def.permissions && !admin) throw Error("Configure a trusted administrator");
     const provider = here.provider ?? "The app's own sign-in";
-    this.access = new Access(this, def.permissions ? { ...def.permissions, admin, provider: def.permissions.provider ?? provider } : { actions: [], resources: () => [], facts: () => null, admin, provider });
+    // Where the kit signs people in, its address is where connected apps are approved, unless the app names
+    // another. An app that signs people in itself is reached in a way the kit does not know, and names its own.
+    const origin = def.permissions?.origin ?? (def.identify === undefined ? this.address ?? undefined : undefined);
+    this.access = new Access(this, def.permissions ? { ...def.permissions, admin, provider: def.permissions.provider ?? provider, origin } : { actions: [], resources: () => [], facts: () => null, admin, provider });
     this.started = clock.now();
   }
 

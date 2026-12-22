@@ -42,13 +42,12 @@ export type Opened = {
  * no lock is taken. A request for a WebSocket is refused, there being no connection to turn into one.
  */
 export async function open(def: AppDef, home: string, opts: { as?: string; clock?: Clock; log?: Log } = {}): Promise<Opened> {
-  const core = new Core(def, home, opts.log, opts.clock);
+  // Nothing listens, so on this computer alone the app has no address; a name on a network is still its address.
+  const core = new Core(def, home, opts.log, opts.clock, null);
   let ended: void | (() => void);
   try {
     ended = await def.started?.(core, () => {});
     const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
-    // Nothing listens, so on this computer alone the app has no address; a name on a network is still its address.
-    if (core.network.host === null) core.address = null;
     const who = people(core, home, def.pagePort ?? 0, opts.as);
     const route = pageRoute(core, page, { origins: origins(core.config), as: opts.as, ...who });
     return {
@@ -98,11 +97,12 @@ export async function start(
     releaseLock(p.lock);
   };
   try {
-    core = new Core(def, home, log, opts.clock);
-    ended = await def.started?.(core, opts.say ?? (() => {}));
     // Ports given here win over the environment and config.toml: a test asks for 0, any free one.
-    const found = ports(def.name, core.config, { port: def.port, pagePort: def.pagePort, env: def.env });
+    const found = ports(def.name, loadConfig(home).values, { port: def.port, pagePort: def.pagePort, env: def.env });
     const want = { core: opts.port ?? found.core, page: opts.pagePort ?? (opts.port === 0 ? 0 : found.page) };
+    // The core is told the page's port from the start, so its address is the same whenever it is read.
+    core = new Core(def, home, log, opts.clock, want.page);
+    ended = await def.started?.(core, opts.say ?? (() => {}));
     const coreFront = listenOn(want.core, (port) => serveCore(core!, token, port, log));
     fronts.push(coreFront);
     // Every app has a page port: its own page, or at least Administration.
@@ -111,8 +111,6 @@ export async function start(
     signIn = who.signIn;
     const pageFront = listenOn(want.page, (port) => servePage(core!, page, port, { origins: origins(core!.config), as: opts.as, log, ...who }));
     fronts.push(pageFront);
-    // On this computer alone the address is the port that was really taken, which may not be the one asked for.
-    if (core.network.host === null) core.address = `http://127.0.0.1:${pageFront.port}`;
     return { core, port: coreFront.port, pagePort: pageFront.port, stop };
   } catch (e) {
     log("core could not start", { error: e });

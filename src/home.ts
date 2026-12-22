@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
+import type { AppDef } from "./core.ts";
 
 /** An app's name as the start of its environment variables: `photo-box` is `PHOTO_BOX`. */
 export const envName = (name: string): string => name.toUpperCase().replaceAll("-", "_");
@@ -223,22 +224,18 @@ export function adminLogin(config: Record<string, unknown>): string | null {
 /** The person who installed the app, as the kit's sign-in link names them: the account this runs under. */
 export const installer = (): string => userInfo().username.toLowerCase();
 
-/** What of an app's definition says where it is and who administers it. */
-type Placed = {
-  name: string;
-  port: number;
-  pagePort?: number;
-  env?: { port?: string; pagePort?: string };
-  /** Given when the app says who is looking itself: the kit's sign-in link, and its installer, are then not used. */
-  identify?: unknown;
-  permissions?: { admin?: string };
-};
+/**
+ * The part of an app's definition that says where it is and who administers it. The whole definition is one;
+ * an app that asks before it has built its own gives the same of these as its definition will have.
+ */
+type Installed = Pick<AppDef, "name" | "port" | "pagePort" | "env" | "identify"> & { permissions?: { admin?: string } };
 
 /** Where an installed app is and who administers it, as the kit works them out from the app's home. */
 export type Installation = {
   /**
    * The page's address as people open it, with no slash at its end: the app's name on the tailnet or through
-   * the tunnel, else this computer's own with the page's port. Null when that port is left to the system.
+   * the tunnel, else this computer's own with the page's port. Null when there is none to give out: the
+   * port is left to the system, or (in an app's tests) nothing listens.
    */
   address: string | null;
   /**
@@ -252,14 +249,18 @@ export type Installation = {
   ports: { core: number; page: number };
 };
 
-/** The same, from a config already read. */
-export function installationFrom(def: Placed, config: Record<string, unknown>): Installation {
+/**
+ * The same, from a config already read. `page` is the page's port when whoever asks knows it better than
+ * `config.toml` does: the one it is about to be served on, or null when it is served on none.
+ */
+export function installationFrom(def: Installed, config: Record<string, unknown>, page?: number | null): Installation {
   const net = network(config);
   const at = ports(def.name, config, def);
+  const port = page === undefined ? at.page : page;
   // Only the person who installed the app can ask for the kit's sign-in link, so there they administer it.
   const linked = def.identify === undefined && net.mode !== "tailscale";
   return {
-    address: net.host !== null ? `https://${net.host}` : at.page === 0 ? null : `http://127.0.0.1:${at.page}`,
+    address: net.host !== null ? `https://${net.host}` : port ? `http://127.0.0.1:${port}` : null,
     administrator: def.permissions?.admin || adminLogin(config) || (linked ? installer() : null),
     provider: def.identify !== undefined ? null : net.mode === "tailscale" ? "Tailscale" : "Sign-in link",
     network: net,
@@ -268,10 +269,11 @@ export function installationFrom(def: Placed, config: Record<string, unknown>): 
 }
 
 /**
- * Where the app installed in `home` is and who administers it: `installation({ name: "photos", port: 4900 })`.
- * An app asks this wherever it needs its own address or its administrator, in its definition or in a command,
- * and never reads the kit's sections of `config.toml` itself.
+ * Where the app installed in `home` is and who administers it: `installation(def)`. An app asks this
+ * wherever it needs its own address or its administrator, in a command or while it builds its definition,
+ * and never reads the kit's sections of `config.toml` itself. It answers for the definition it is given: one
+ * that leaves out `pagePort`, `env`, `identify` or `permissions.admin` is answered as an app without them.
  */
-export function installation(def: Placed, home: string = homeDir(def.name)): Installation {
+export function installation(def: Installed, home: string = homeDir(def.name)): Installation {
   return installationFrom(def, loadConfig(home).values);
 }

@@ -166,6 +166,17 @@ test("a word that is only named is passed over on a line the app marks, and the 
   expect(ids(dir)).toEqual(["own-network", "linux"]);
 });
 
+test("an app that reads the kit's sections of config.toml for its address or its administrator is found", () => {
+  const dir = fresh();
+  put(dir, "src/where.ts", 'import { loadConfig } from "spacemonkey";\nexport const host = (home: string) => (loadConfig(home).values.network as { host?: string } | undefined)?.host;\n');
+  expect(ids(dir)).toEqual(["own-address"]);
+  put(dir, "src/where.ts", 'export const admin = (config: Record<string, { login?: string }>) => config["admin"]?.login;\n');
+  expect(ids(dir)).toEqual(["own-address"]);
+  // Its own section is its own to read, and so is a network of its own making.
+  put(dir, "src/where.ts", "export const colour = (config: Record<string, { colour?: string }>) => config.photos?.colour;\nexport const network = { admin: true };\n");
+  expect(ids(dir)).toEqual([]);
+});
+
 test("the command says it in words or as JSON, and ends with 1 when something departs", () => {
   const dir = fresh();
   const said: string[] = [];

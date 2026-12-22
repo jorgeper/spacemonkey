@@ -47,8 +47,8 @@ is changed in the kit, released, and the app's pin is moved.
 | Start at sign-in | `<app> startup on` and `off` | none: no scheduled task of its own |
 | The network | `<app> network local`, `tailscale` or `dev-tunnel` | none: no Tailscale or tunnel set-up of its own |
 | Sign-in | Tailscale's word on a tailnet, else a one-time link (`<app> web link`) and a browser session. Someone not signed in is shown how at any page, and the app's `routes` are not asked about them | none: no `identify`, unless the app sits behind a sign-in proxy of its own. An address anyone may ask for is named in `anyone` |
-| Administration | `/admin`, for whoever installed the app | `permissions`, only when it has roles, people or connected apps; its `admin`, `origin` and `provider` are left out |
-| Its address and its administrator | `installation()` from `spacemonkey`, and `core.address` and `core.administrator` | none: it never reads `[network]`, `[admin]` or the ports from `config.toml` |
+| Administration | `/admin`, for whoever installed the app | `permissions`, only when it has roles, people or connected apps; its `admin`, `origin` and `provider` are left out, unless the app signs people in itself |
+| Its address and its administrator | `installation()` from `spacemonkey`, `core.address` and `core.administrator`, and what `resources` and `facts` are handed | none: it never reads `[network]`, `[admin]` or the ports from `config.toml` |
 | Versions and the build | the `about` method, shown in Settings and in Administration | the version, in `package.json` alone |
 | Settings | `settings()` from `spacemonkey/settings` | its own pages, in `groups` |
 | Ports | given from the name when the app is made, moved at install when taken | none: no port written anywhere else |

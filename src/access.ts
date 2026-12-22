@@ -28,9 +28,10 @@ export type Permissions = {
   /** The single audience for delegated calls. Defaults to remote MCP. */
   resourcePath?: "/mcp" | typeof RPC_RESOURCE;
   accessSeconds?: number;
-  resources(db:Database): Resource[];
+  /** `at` is where the app is and who administers it, for a resource that names either. */
+  resources(db:Database, at:At): Resource[];
   // Called only for real resources. A missing fact always refuses the call.
-  facts(db:Database, caller:Caller, resource:Resource, action:string): {member:boolean; legacy?:boolean} | null;
+  facts(db:Database, caller:Caller, resource:Resource, action:string, at:At): {member:boolean; legacy?:boolean} | null;
   person?(db:Database, id:string): Person | null;
   event?(core:Core, caller:Caller, event:object): boolean;
   routes?: {path:string; action?:string; restriction?:string}[];
@@ -65,6 +66,9 @@ export function validateBindings(actions:Action[], table:Core["table"]) {
     }
   }
 }
+
+/** Where an app with permissions is and who administers it, as its permissions have them once the kit has filled what was left out. */
+export type At = { address: string | null; administrator: string };
 
 export class Access {
   readonly db:Database;
@@ -103,7 +107,7 @@ export class Access {
     return c.kind==="owner" || (c.kind==="person" && !c.grant && c.person.role==="member" && !!this.spec.admin && c.person.id===this.spec.admin);
   }
   resources() {
-    const rows=this.spec.resources(this.db);
+    const rows=this.spec.resources(this.db,this.at);
     if(new Set(rows.map(r=>r.id)).size!==rows.length || rows.some(r=>!r.id)) throw Error("Ambiguous resources");
     return rows;
   }
@@ -127,8 +131,8 @@ export class Access {
   // All checks, including those made later by the core, must see the same
   // issuer. Never change the shared spec while another request is in flight.
   private readonly issuer = new AsyncLocalStorage<string>();
-  // An app that declares permissions and names no address has the one its installation is reached at.
-  get origin() { return this.issuer.getStore() ?? this.spec.origin ?? (this.core.def.permissions ? this.core.address ?? undefined : undefined); }
+  get origin() { return this.issuer.getStore() ?? this.spec.origin; }
+  private get at():At { return { address: this.spec.origin ?? this.core.address, administrator: this.spec.admin }; }
   /** What every address of Administration and of connected apps starts with: the path of the app's own address, with no slash at its end. */
   get prefix() { return this.origin ? new URL(this.origin).pathname.replace(/\/$/, "") : ""; }
   async onPage(req: Request, serve: () => Promise<Response | undefined>) {
@@ -158,7 +162,7 @@ export class Access {
   check(c:Caller,action:string,id:string,record=true) {
     const def=this.spec.actions.find(a=>a.id===action);
     const r=def && this.resources().find(x=>x.type===def.resource && x.id===id);
-    const facts=r && this.spec.facts(this.db,c,r,action);
+    const facts=r && this.spec.facts(this.db,c,r,action,this.at);
     const delegated=c.kind==="person" && !!c.grant;
     const grant=delegated && this.grant(c);
     const withinGrant=!!grant && grant.actions.includes(action) && grant.resources.includes(id);

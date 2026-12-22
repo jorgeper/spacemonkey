@@ -53,7 +53,7 @@ It reads the folder's files and runs none of them. It says where the app departs
 sentence with what puts it right, and ends with 1 when anything does: a kit or Tofu that is not pinned to a
 release, is behind or is patched; a missing `AGENTS.md`, README, changelog, icon or manifest; a page without
 the kit's settings; and whatever the app does for itself that the kit does for every app (installing, the
-network, start at sign-in, sign-in, a theme choice, a Linux install). As JSON it gives the same as
+network, start at sign-in, sign-in, its own address or administrator, a theme choice, a Linux install). As JSON it gives the same as
 `{ app, folder, kit, look, findings: [{ id, says, fix }], marked: [{ id, file, line }] }`. Comments are left out
 before the code is read, and `marked` is what was passed over on a line the app marks as looked at
 (`// spacemonkey check: not linux. Why.`; see `RULES.md`).
@@ -264,11 +264,14 @@ computer.
   names, and with none named only the owner, on the command line. An app that declares `permissions` gets
   roles, people and connected apps besides, at the same address and with the same administrator unless it
   names others. See `ADMIN.md`.
-- **Where it is and who administers it**, for the app's own code: `installation({ name: "photos", port: 4900 })`
-  gives `address` (the name on the tailnet or the tunnel, else `http://127.0.0.1:<the page's port>`),
-  `administrator`, `provider`, `network` and `ports`, by the rule the kit itself goes by. An app asks it for a
-  link it prints or a member it names, in its definition or in a command, and never reads the kit's sections
-  of `config.toml`. In a running core they are `core.address` and `core.administrator`.
+- **Where it is and who administers it**, for the app's own code: `installation(def)` gives `address` (the
+  name on the tailnet or the tunnel, else `http://127.0.0.1:<the page's port>`; null when there is none to give
+  out), `administrator` (null when there is none yet), `provider`, `network` and `ports`, by the rule the kit
+  itself goes by. An app asks it for a link it prints or a member it names, in a command or while it builds
+  its definition, and never reads the kit's sections of `config.toml`. It answers for the definition it is
+  given: an app that asks before its definition is built gives the same `name`, `port`, `pagePort`, `env`,
+  `identify` and `permissions.admin` that definition will have. In a running core they are `core.address` and
+  `core.administrator`, and an app's `resources` and `facts` are handed both.
 - **`about`**, a method anyone let in may call: the app's version, the Space Monkey and Tofu versions, and
   the build it runs. The build is what installing wrote in `build.json` beside the code: a release, `main` at
   a commit, or a worktree by name, marked when it had uncommitted changes. With no such file the app is run

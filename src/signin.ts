@@ -13,9 +13,6 @@ const KEY = /^[a-f0-9]{64}$/;
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const linkFile = (home: string) => join(home, "state", "link");
 
-// The one person such a sign-in ever makes is the installer: the account the app runs under.
-export { installer };
-
 /** Where a request reached the page, and whose sessions count there; null for one that came another way. */
 type Via = { address: string; owner: string };
 

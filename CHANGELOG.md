@@ -7,20 +7,22 @@
 - `anyone` in an app's definition names the requests its `routes` also answer for someone who is not signed in: a page that is public, a webhook.
 - `me` tells the administrator where Administration is (`administration`), for a page that links to it.
 - An app marks a line that only names a word the check looks for, in a message or a list: `// spacemonkey check: not linux. Why.`, on that line or the one above. The check passes over it and says that it did, in words and in `marked` as JSON.
-- `installation()` tells an app where it is and who administers it (`address`, `administrator`, `provider`, `network`, `ports`), by the rule the kit itself goes by, so an app no longer reads `[network]`, `[admin]` or the ports from `config.toml`. A running core has them as `core.address` and `core.administrator`.
+- `installation()` tells an app where it is and who administers it (`address`, `administrator`, `provider`, `network`, `ports`), by the rule the kit itself goes by, so an app no longer reads `[network]`, `[admin]` or the ports from `config.toml`. A running core has them as `core.address` and `core.administrator`, and an app's `resources` and `facts` are handed both. `spacemonkey check` finds an app that still reads those sections itself (`own-address`).
+- An app that declares `permissions` may leave out `admin` and `provider`: they are then the installation's.
 
 ### Changed
 
-- An app that declares `permissions` may leave out `admin`, `origin` and `provider`: they are then the installation's. With `origin` left out, connected apps are approved at the address of the network the app is set up on, and Administration answers at that address only, as it already does for an app that names one.
 - Where the kit signs people in, a browser that is not signed in is shown how at any page it asks for, not only at `/`, and is taken back to that page once a link has signed it in. On a tailnet, a request Tailscale names no one for is told why nothing is shown.
 
 ### Fixed
 
 - The settings' link to Administration works from every page of an app, not only from one at the top of the site.
 - `spacemonkey check` no longer takes what is said in a comment for something the app does: comments are left out before the code is read, in TypeScript, JavaScript, HTML and scripts alike. A product named in a sentence ("Tailscale Funnel") is not taken for the command either, and a bar named in an HTML comment is not read as the bar.
+- Administration no longer says that an app which signs people in itself uses the kit's sign-in link or Tailscale: it says "The app's own sign-in", unless the app names a provider.
 
 ### Breaking
 
+- Where the kit signs people in, an app that declares `permissions` and names no `origin` now has the address of the network it is set up on, so it has connected apps there: `/authorize`, `/token`, `/revoke`, `/mcp` and `/.well-known/*` are the kit's at that address, and Administration answers at that address only (on this computer alone `http://127.0.0.1:<the page's port>`, not `localhost`), as it already did for an app that names one. An app with routes of its own at those paths moves them. An app that signs people in itself (`identify`) is not changed: it still names its own `origin`.
 - Where the kit signs people in, an app's `routes` are no longer asked about a request from someone who is not signed in, and such a request gets none of the app's pages: only the page's other files. An app whose `routes` answered an address for anyone (a public page, a webhook, an icon it serves itself) names those requests in `anyone: (req) => …`, or they are refused. An app with its own `identify` is asked about every request, as before.
 
 ## 0.11.0 - 2026-12-22
