@@ -192,7 +192,8 @@ photos install main                # anywhere, once installed: `main` of the fol
 photos install release             # the newest release (the highest `vX.Y.Z` tag where the code is published)
 photos install release 1.4.0
 photos install main --plan         # what it would do, as JSON, and nothing done
-photos rollback                    # back to the build before
+photos rollback                    # back to the build before, and to the data saved when it was replaced
+photos rollback --keep-data        # back to the build before, with the data as it is now
 ```
 
 - The copy before is kept (`app.previous`), and `rollback` changes the two over: run again, it goes forward.

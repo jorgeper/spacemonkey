@@ -22,8 +22,8 @@ here reaches an app only when that app's tag is bumped.
 - **Four dependencies: zod, Cedar, OAuth 2 Server and Tofu.** Anything else needs a reason written in the commit.
 - **For app pages, use Tofu's patterns first.** Check the installed version for settings, lists, copy controls
   and progress. Mark the active `.t-btn` with `aria-busy="true"` so its spinner keeps the layout steady.
-- **`template/` is what `spacemonkey new` writes.** It is not run in place: `__name__` and `__Name__` are
-  put in when it is copied. After changing it, make an app from it and run that app's tests.
+- **`template/` is what `spacemonkey new` writes.** It is not run in place: `__name__`, `__Name__` and
+  `__port__` are put in when it is copied. After changing it, make an app from it and run that app's tests.
 - Comments say what a thing is for, in plain sentences, as the rest of the code does.
 
 ## Checks

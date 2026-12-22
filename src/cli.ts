@@ -108,7 +108,7 @@ function usage(name: string, m: Method): string {
 const OWN: [string, string][] = [
   ["setup", "Make this app's folder and the owner's token."],
   ["install", "Install it on this computer and start it: this worktree or `main` from the folder its code is in, or `release [<version>]`. `--plan` only says what would happen."],
-  ["rollback", "Go back to the build before the last install, with the data saved then."],
+  ["rollback", "Go back to the build before the last install, with the data saved then. `--keep-data` leaves the data as it is."],
   ["start", "Start the installed app in the background. Also `stop` and `restart`."],
   ["startup", "Whether it starts when you sign in to this computer; `startup on` and `startup off` change it."],
   ["network", "How the page is reached: `network local`, `network tailscale` or `network dev-tunnel` sets it up; alone, it says how it is."],
