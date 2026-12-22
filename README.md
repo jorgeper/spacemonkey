@@ -266,7 +266,8 @@ is stopped:
   the folder the kit writes in, `photos` still runs the old code. Installing names the file and its folder.
 - **A start at sign-in**: a shortcut or script in the Startup folder, or a task in Task Scheduler outside
   `Space Monkey`. It would start the old code beside the installed copy, or in its place.
-- **A program it kept running beside it**, such as a Tailscale node of its own, started the same way.
+- **A program it kept running beside it**, such as a Tailscale node of its own, started the same way. The
+  app can go on as that device: see `network tailscale --from`, below.
 
 ## How the page is reached
 
@@ -274,6 +275,7 @@ is stopped:
 photos network                 # how it is now
 photos network local           # this computer only
 photos network tailscale       # https://photos.<your tailnet>.ts.net, for the people of your tailnet
+photos network tailscale --from <folder>   # the same, as the device the app already has, kept in that folder
 photos network dev-tunnel      # https://<tunnel>.devtunnels.ms, for the account that made the tunnel
 ```
 
@@ -285,6 +287,12 @@ computer.
 - **Tailscale.** The app gets a device of its own on your tailnet, under its own name: a second Tailscale
   that runs beside the app, in the app's home, with no network adapter and no administrator rights. Tailscale
   says who is looking, and the login that set it up is written as the app's administrator (`[admin] login`).
+  An app that already had a device, from an installer of its own, goes on as that one: stop the Tailscale
+  daemon that runs on the device's folder and take away what starts it at sign-in, then give the folder with
+  `--from`. What the device is, is copied into the app's home, so its name and address stay as they were and
+  nobody signs in again; nothing is copied while a daemon still runs there, as two must never run as one
+  device. A device that was signed in before is never named again: it keeps the name it has on the tailnet,
+  whether or not that is the app's.
 - **Dev Tunnel.** The app gets a tunnel of its own, which only the account that made it can open, and the
   tunnel's host runs beside the app. In the browser, `photos web link` then signs you in to the app itself.
 

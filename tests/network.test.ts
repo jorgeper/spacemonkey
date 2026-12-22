@@ -132,3 +132,67 @@ test("through a tunnel that leaves the request's host as it was, the sign-in lin
     app.stop();
   }
 });
+
+test("tailscale --from goes on as the device the app already has, and never while a daemon still runs on it", async () => {
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpEmptyDir } = await import("./helpers.ts");
+  const home = tmpHome();
+  const { lines, io } = said();
+  // The device from before: what it is, and what it keeps beside that.
+  const old = join(tmpEmptyDir(), "Tailscale-Notes");
+  mkdirSync(join(old, "certs"), { recursive: true });
+  writeFileSync(join(old, "tailscaled.state"), JSON.stringify({ _machinekey: "a", "profile-ab12": "b" }));
+  writeFileSync(join(old, "certs", "notes-win.example.ts.net.crt"), "c");
+  const daemon = (pid: number, folder: string) => `${pid} "C:\\Program Files\\Tailscale\\tailscaled.exe" --tun=userspace-networking --statedir=${folder} --socket=\\\\.\\pipe\\notes`;
+  const computer = (listing: Partial<Ran>, statuses: object[]) => {
+    let asked = 0;
+    return fakeSys((argv) => {
+      if (argv[0] === "powershell.exe") return listing;
+      if (argv.includes("serve")) return { stdout: "{}" };
+      if (argv.includes("status")) return { stdout: JSON.stringify(statuses[Math.min(asked++, statuses.length - 1)]) };
+    });
+  };
+  const running = { BackendState: "Running", HaveNodeKey: true, Self: { DNSName: "notes-win.example.ts.net.", HostName: "notes-win", UserID: 7 }, User: { "7": { LoginName: "ada@example.net" } } };
+
+  // A daemon still runs on the folder: nothing is copied, as two must never run as one device.
+  const busy = computer({ stdout: `${daemon(4100, old)}\r\n` }, [running]);
+  expect(await run(notes, ["network", "tailscale", "--from", old], io, { home }, busy.sys)).toBe(1);
+  expect(lines.at(-1)).toContain("still runs on");
+  expect(lines.at(-1)).toContain("process 4100");
+  expect(existsSync(join(home, "tailnet"))).toBe(false);
+  // It could not be asked: nothing is copied on a guess.
+  expect(await run(notes, ["network", "tailscale", "--from", old], io, { home }, computer({ code: 1 }, [running]).sys)).toBe(1);
+  expect(lines.at(-1)).toContain("could not be told");
+  expect(existsSync(join(home, "tailnet"))).toBe(false);
+  // A folder that holds no device.
+  expect(await run(notes, ["network", "tailscale", "--from", tmpEmptyDir()], io, { home }, busy.sys)).toBe(1);
+  expect(lines.at(-1)).toContain("holds no Tailscale device");
+  // The option belongs to tailscale, with a folder.
+  expect(await run(notes, ["network", "tailscale", "--from"], io, { home }, busy.sys)).toBe(2);
+  expect(await run(notes, ["network", "local", "--from", old], io, { home }, busy.sys)).toBe(2);
+
+  // None runs there (another device's daemon does, in a folder whose name begins the same, and the computer's
+  // own, whose command line is not shown): the device is copied, and waited for while it starts. It is not
+  // signed in again and keeps its name, which is not the app's.
+  const free = computer({ stdout: `${daemon(4200, `${old}-Old`)}\r\n4300 \r\n` }, [{ BackendState: "NoState" }, { BackendState: "Starting" }, running]);
+  expect(await run(notes, ["network", "tailscale", "--from", old], io, { home }, free.sys)).toBe(0);
+  expect(readFileSync(join(home, "tailnet", "certs", "notes-win.example.ts.net.crt"), "utf8")).toBe("c");
+  expect(free.started).toEqual([]);
+  expect(free.ran.some((line) => line.includes(" up "))).toBe(false);
+  expect(lines).toContain("This device keeps the name it has on the tailnet: notes-win.");
+  expect(loadConfig(home).values.network).toEqual({ mode: "tailscale", host: "notes-win.example.ts.net" });
+  // The folder it came from is left as it was, and the person is told never to start it again.
+  expect(existsSync(join(old, "tailscaled.state"))).toBe(true);
+  expect(lines.some((line) => line.includes("Never start a Tailscale daemon on"))).toBe(true);
+
+  // The app has its device now: another is not copied over it.
+  expect(await run(notes, ["network", "tailscale", "--from", old], io, { home }, free.sys)).toBe(1);
+  expect(lines.at(-1)).toContain("already has a device of its own");
+
+  // A device whose sign-in ran out is signed in again under the name it has, not the app's.
+  const expired = computer({}, [{ BackendState: "NeedsLogin", HaveNodeKey: true, Self: { DNSName: "notes-win.example.ts.net." } }, { BackendState: "NeedsLogin", AuthURL: "https://login.tailscale.com/a/5678", Self: { DNSName: "notes-win.example.ts.net." } }]);
+  expect(await run(notes, ["network", "tailscale"], io, { home }, expired.sys)).toBe(WAITING);
+  expect(expired.started).toEqual([expect.stringContaining("up --hostname=notes-win --unattended=true")]);
+  expect(lines.at(-1)).toContain('again, as the device "notes-win"');
+});
