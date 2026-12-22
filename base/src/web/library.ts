@@ -1,5 +1,5 @@
 import { ask, type Frame, pageRow, settingsGroup, toast } from "tofu";
-import { call, CallError } from "./client.ts";
+import { call, CallError, computer as peer, forget, hostCall, type Peer, remember } from "./client.ts";
 import type { Setup, Status } from "../computer.ts";
 import type { Listing } from "../library.ts";
 import type { Installation } from "../registry.ts";
@@ -47,16 +47,9 @@ export function libraryPage(frame: Frame) {
   });
 }
 
-function pairingCommand(instruction: string, command: string) {
-  return detail(instruction, `"${command}"`, { copy: command });
-}
-
-export function peersPage(frame: Frame, station: string) {
+export function thisComputerPage(frame: Frame, station: string) {
   return load(frame, async () => {
-    const [status, peers] = await Promise.all([
-      call<Status>("computer.status", { check: true }),
-      call<{ computer: string; address: string }[]>("computer.list"),
-    ]);
+    const status = await call<Status>("computer.status", { check: true });
     const checks: HTMLElement[] = [detail(station, "Base engine", { status: "Running", tone: "ok" })];
     if (status.install === "ready") {
       checks.push(statusRow({ name: "Install apps", icon: "download", sub: "Open Library" }, chip("Ready", "ok"),
@@ -79,60 +72,55 @@ export function peersPage(frame: Frame, station: string) {
       checks.push(statusRow({ name: "Development", icon: "code", sub }, ready ? chip("Ready", "ok") : chip("Not set up", "warn"),
         () => frame.push({ kind: "computer" })));
     }
-    const rows = peers.map(({ computer, address }) => {
-      const row = detail(computer, address);
-      const open = node("a", "t-btn small", "View apps");
-      open.href = `/?computer=${encodeURIComponent(computer)}`;
-      row.append(open, action("Disconnect", async () => {
-        if (!await ask({ title: `Disconnect ${computer}?`, body: `Base will lose access. Apps and data stay on ${computer}.`, ok: "Disconnect" })) return;
-        await call("computer.unpair", { computer, address, confirm: true });
-        frame.redraw();
-      }));
-      return row;
-    });
-    return [
-      settingsGroup("Computer status", checks),
-      button("Check again", () => frame.redraw()),
-      ...(rows.length ? [settingsGroup("Connected computers", rows)] : []),
-      settingsGroup("Advanced", [
-        pageRow({ name: "Manual setup", icon: "monitor", sub: "Connect an additional Windows PC" }, () => frame.push({ kind: "add-computer" })),
-      ]),
-    ];
+    const groups = [settingsGroup("Computer status", checks), button("Check again", () => frame.redraw())];
+    if (location.protocol === "https:") {
+      const browser = detail("This browser", `Opens apps on ${station}. Forgetting this choice leaves apps and connections in place.`);
+      browser.append(button("Forget", forget));
+      const rows = [browser];
+      if (peer) {
+        const connection = detail("Base connection", peer.address);
+        connection.append(action("Disconnect", async () => {
+          if (!await ask({ title: `Disconnect ${station}?`, body: `Base will lose access from every browser. Apps and data stay on ${station}.`, ok: "Disconnect" })) return;
+          await hostCall("computer.unpair", { ...peer, confirm: true });
+          forget();
+        }));
+        rows.push(connection);
+      }
+      groups.push(settingsGroup("Advanced", rows));
+    }
+    return groups;
   });
 }
 
-export function addComputerPage(frame: Frame, station: string) {
-  const id = field("Computer ID", "", "A unique nickname you choose in Base, not a Windows ID. Start with a lowercase letter. Use only lowercase letters, digits and hyphens (64 characters max).");
-  id.input.placeholder = "e.g. office-laptop";
-  const invitation = field("Invitation", "", "A private, single-use link from the PC you want to add. It lets Base install and update apps on that PC. It expires in five minutes.");
-  invitation.input.placeholder = "Paste the full invitation link";
-  invitation.input.type = "password";
-  invitation.input.autocomplete = "off";
-  const pair = action("Connect PC", async () => {
-    const [address, code] = invitation.input.value.trim().split("/#pair=");
-    invitation.input.value = "";
-    if (!address || !code) { toast("Paste the full invitation link from the PC you want to add, not its sign-in link."); return; }
-    const computer = id.input.value.trim();
-    if (!await ask({ title: `Connect ${computer} to Base?`, body: `Connect to ${address}. Base operators and authorized automation will be able to install and run code there.`, ok: "Connect" })) return;
-    await call("computer.pair", { computer, address, code, confirm: true });
-    if (frame.top?.kind !== "add-computer") return;
-    if (frame.stack.length > 1) frame.back();
-    else frame.reset([{ kind: "peers" }]);
-  });
-  const page = node("div", "t-stack");
-  page.append(
-    settingsGroup("1. On the Windows PC you want to add", [
-      node("div", "t-row", `On the new PC, not ${station}, sign in to the same Tailscale network. Open PowerShell in the Base folder containing base.cmd. Copy the commands without the quotes.`),
-      pairingCommand("First time only: set up Base on that PC.", ".\\base.cmd setup"),
-      pairingCommand("If Base isn't running on Tailscale, start it and leave this window open.", ".\\base.cmd host tailscale"),
-      pairingCommand("Open a second PowerShell window in the same folder and create an invitation.", ".\\base.cmd computer invite --confirm"),
-    ], "Copy the invitation link from the last command, not the sign-in link."),
-    settingsGroup("2. Back on this page", [
-      node("div", "t-row", "Choose a name for the new PC, paste its invitation within five minutes and select Connect PC."),
-      id.row, invitation.row,
-    ]), pair,
-  );
-  return page;
+export function firstComputer() {
+  if (/Mac/i.test(navigator.platform)) {
+    return settingsGroup("This Mac", [detail("Base engine", "The Mac installer isn't available yet. No apps will be installed on another computer.",
+      { status: "Not available", tone: "warn" })]);
+  }
+  return settingsGroup("This PC", [
+    detail("Base engine", "Already installed? Choose Open Base from the engine in the Windows notification area.",
+      { status: "Not connected", tone: "warn" }),
+    detail("1. Install the engine", "Run Space Monkey Base Setup.exe on this PC. Sign in to Tailscale and GitHub CLI."),
+    detail("2. Paste this address into Base Engine", location.origin, { copy: location.origin }),
+    detail("3. Choose Open Base", "The engine opens this page for this PC. Confirm the connection once in your browser."),
+  ], "The engine runs under your Windows account at sign-in. No Git clone required.");
+}
+
+export async function connectEngine(handoff: string) {
+  const [address, code] = handoff.split("/#pair=");
+  if (!address || (code !== undefined && !/^[a-f0-9]{64}$/.test(code))) {
+    throw new CallError("invalid", "Choose Open Base in the engine to get a new connection.");
+  }
+  const [known] = await hostCall<Peer[]>("computer.list", { address });
+  if (!known && !code) throw new CallError("unavailable", "This PC is connected to a different Base. Check the address in the engine.");
+  if (!await ask({ title: "Use this PC?", body: `Confirm that ${address} is the address shown in your engine. ` +
+    (known ? "This browser will open its apps." : "Base operators and authorized automation will be able to install and run code on this PC."), ok: "Use this PC" })) return false;
+  if (known) remember(known);
+  else {
+    const computer = `pc-${new URL(address).hostname.split(".")[0]}`.slice(0, 64);
+    remember(await hostCall<Peer>("computer.pair", { computer, address, code, confirm: true }));
+  }
+  return true;
 }
 
 export function packagePage(frame: Frame, repository: string, home: string, installed: (app: Installation) => void) {

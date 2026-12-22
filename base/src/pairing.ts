@@ -66,15 +66,19 @@ export function pairing(table: Table, origin: () => string) {
   const methods = {
     "computer.list": method({
       about: "List the computers this Base can manage.", who: ["operator", "agent"], output: z.array(Computer),
-      run(ctx) { checkAgent(ctx); return list(ctx); },
+      input: z.object({ address: Address.optional() }),
+      run(ctx, { address }) { checkAgent(ctx); return list(ctx).filter(row => !address || row.address === address); },
     }),
     "computer.invite": method({
-      about: "Allow another Base to manage this computer. Pair within five minutes.", changes: true,
-      input: z.object({ confirm: z.literal(true) }), output: z.string(),
-      run(ctx) {
+      about: "Allow another Base to manage this computer. Pair within five minutes. With --resume return just the address if already connected.", changes: true,
+      input: z.object({ confirm: z.literal(true), resume: z.boolean().optional() }), output: z.string(),
+      run(ctx, { resume }) {
         const address = Address.safeParse(origin());
         if (!address.success) throw new RpcError("unsupported", "Start the computer's Base host on Tailscale first.");
-        if (ctx.db.query("SELECT 1 FROM spacemonkey_meta WHERE key = ?").get(controller)) throw new RpcError("taken", "Revoke the existing controller first.");
+        if (ctx.db.query("SELECT 1 FROM spacemonkey_meta WHERE key = ?").get(controller)) {
+          if (resume) return address.data;
+          throw new RpcError("taken", "Revoke the existing controller first.");
+        }
         const code = token();
         invitation = { proof: hash(code), expires: Date.now() + 300_000 };
         return `${address.data}/#pair=${code}`;
@@ -132,10 +136,11 @@ export function pairing(table: Table, origin: () => string) {
     }),
     "computer.call": method({
       about: "Call a management method on a paired computer using its ID, method and parameters.", who: ["operator", "agent"], changes: true,
-      input: z.object({ computer: InstallationId, method: z.string(), params: z.record(z.string(), z.unknown()) }),
-      async run(ctx, { computer, method, params }) {
+      input: z.object({ computer: InstallationId, address: Address.optional(), method: z.string(), params: z.record(z.string(), z.unknown()) }),
+      async run(ctx, { computer, address, method, params }) {
         checkAgent(ctx);
         const peer = list(ctx).find(row => row.computer === computer);
+        if (address && address !== peer?.address) throw denied();
         const operation = Object.hasOwn(table, method) && table[method];
         if (!peer || !operation || !operation.who?.includes("paired") || method === "computer.revoke" || !operation.output ||
             (ctx.caller.kind === "agent" && !operation.who.includes("agent"))) throw denied();

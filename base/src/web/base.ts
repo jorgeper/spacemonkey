@@ -1,11 +1,12 @@
 import { ask, getMotion, getTheme, setMotion, setTheme, Settings, settingsGroup, toast } from "tofu";
 import { version } from "../../package.json";
-import { call, CallError, computer } from "./client.ts";
+import { call, CallError, computer, forget, remember, selectComputer } from "./client.ts";
 import type { Candidate } from "../maintenance.ts";
 import type { Network } from "../network.ts";
 import type { Installation } from "../registry.ts";
 import type { Source } from "../source.ts";
 import { compactPath, detail } from "./locations.ts";
+import { connectEngine, firstComputer } from "./library.ts";
 import { type Summary, workspace } from "./pages.ts";
 import { button, node, placeholders } from "./ui.ts";
 
@@ -46,7 +47,7 @@ const settings = new Settings({
       name: "About Base", icon: "info", value: `v${version}`,
       draw: () => {
         const rows = [detail("Address", location.origin, { copy: location.origin })];
-        if (info) rows.push(detail("Base home", info.home, { copy: info.home }));
+        if (desk) rows.push(detail("Base home", info.home, { copy: info.home }));
         return settingsGroup(`Space Monkey Base v${version}`, rows, el("intro").textContent ?? "");
       },
     },
@@ -304,12 +305,52 @@ const loading = setTimeout(() => {
 }, 150);
 try {
   const key = location.hash.slice(1);
-  if (key) {
-    history.replaceState(null, "", location.pathname + location.search);
+  const handoff = key.startsWith("engine=") ? key.slice(7) : undefined;
+  const url = new URL(location.href);
+  const here = url.searchParams.has("here");
+  url.searchParams.delete("here");
+  url.searchParams.delete("computer");
+  history.replaceState(null, "", url.pathname + url.search);
+  if (key && handoff === undefined) {
     const login = await fetch("/signin", { method: "POST", headers: { authorization: `Bearer ${key}` } });
     if (!login.ok) throw new CallError("signed_out", "Sign-in failed.");
   }
   info = await call<typeof info>("base.info");
+  let connected = true;
+  if (info.station && location.protocol === "https:") {
+    if (handoff !== undefined) connected = (!!handoff && selectComputer(info.station, handoff)) || await connectEngine(handoff);
+    else if (here && key) remember(info.station);
+    else connected = selectComputer(info.station);
+  }
+  if (!connected) {
+    el("home").querySelector(".t-page-title")!.textContent = "Set up this computer";
+    el("inventory").append(firstComputer());
+  } else {
+    if (computer) info = await call<typeof info>("base.info");
+    await show();
+  }
+} catch (error) {
+  errorMessage(error);
+  if (computer) el("inventory").append(button("Try again", () => location.reload()), button("Forget this computer", forget));
+  if (error instanceof CallError && error.code === "signed_out" && location.protocol === "https:") {
+    el("home").querySelector(".t-page-title")!.textContent = "Set up this computer";
+    message.textContent = "";
+    el("inventory").append(firstComputer());
+    if (!/Mac/i.test(navigator.platform)) {
+      const extra = node("details");
+      extra.append(node("summary", "", "Signing in on a second PC?"), settingsGroup("Sign in to Base", [
+        detail("On the PC hosting Base, open PowerShell in the Base program folder.", '".\\base.cmd station link"', { copy: ".\\base.cmd station link" }),
+      ], "Open the private link in this browser within five minutes, then choose Open Base in the engine again."));
+      el("inventory").append(extra);
+    }
+  }
+} finally {
+  clearTimeout(loading);
+  el("loading").remove();
+  el("inventory").hidden = false;
+}
+
+async function show() {
   el("mode").textContent = info.station ?? (info.development ? "Source" : info.rehearsal ? "Rehearsal" : info.preview ? "Preview" : info.trial ? "Manage" : "Read only");
   el("mode").hidden = false;
   if (info.removed) {
@@ -325,12 +366,6 @@ try {
     }));
     el("inventory").append(settingsGroup("Retained locations", kept));
   } else await connect();
-} catch (error) {
-  errorMessage(error);
-} finally {
-  clearTimeout(loading);
-  el("loading").remove();
-  el("inventory").hidden = false;
 }
 
 async function connect() {
@@ -340,11 +375,6 @@ async function connect() {
     info.station ? { name: info.station, home: info.home } : undefined);
   if (info.station) {
     el("intro").textContent = "Install from GitHub or choose an app to manage.";
-    if (computer) {
-      const back = node("a", "t-btn quiet small", "Back to Base");
-      back.href = "/";
-      el("intro").append(back);
-    }
     return;
   }
   if (info.preview || info.trial) {

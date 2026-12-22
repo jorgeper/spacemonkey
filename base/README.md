@@ -3,7 +3,38 @@
 Base is a Space Monkey app. Its host runs on each computer you manage. Each
 home owns its own settings, authorization, data, installation registry and backups.
 
-## Run the Windows host
+## Windows Base Engine
+
+1. Sign in to Tailscale. Run **Space Monkey Base Setup.exe**. It installs for
+   your Windows account, adds a Start menu entry and starts the tray app at
+   sign-in. No administrator account, Git clone or separate Bun install is needed.
+2. Wait for **Running**. On the PC that hosts Base choose **This PC hosts Base**.
+   Otherwise paste the same private Base HTTPS address you use on the host.
+   Only enter an address you trust to install and run code on this PC.
+3. Choose **Open Base**. On the host this signs you in. On another PC, sign in
+   once in your default browser with a `station link` from the host, then choose
+   **Open Base** again and confirm the engine address. Sign in to GitHub CLI on
+   this PC to install apps. Git is needed only for development.
+
+Base Engine starts the same Windows host described below if it isn't already
+running. Closing the status window leaves the tray and engine running. Exit
+tray closes the controls but not the host. To remove this first build, exit the
+tray, stop the host if you started it here, and remove the **Space Monkey Base
+Engine** shortcuts in `shell:startup` and `shell:programs` and the program folder
+`%LOCALAPPDATA%\Programs\SpaceMonkeyBaseEngine`. Setup never replaces an existing
+installation. The separate private home and any existing scheduled task remain.
+
+To build the installer from a committed checkout with dependencies cached,
+run `bun .\base\src\installer.ts ".\Space Monkey Base Setup.exe"` on Windows.
+This packages the same-architecture runtime and uses Windows' .NET Framework
+compiler for the tray and setup programs. Keep the unsigned build private.
+
+**Distribution plan.** Base Engine is an app, separate from the library's
+tag-only releases. Its GitHub Releases will carry versioned Windows tray and
+macOS menu bar installers. Both use the same Base address and browser handoff.
+Only the Windows local trial is built today.
+
+## Run the Windows host manually
 
 From the kit root, use `bun .\base\src\main.ts` in place of `.\base.cmd` below.
 To prepare a private folder for a machine without a checkout, run
@@ -38,13 +69,16 @@ Point its private HTTPS route at the loopback page (default port 4891), never
 the core. Verify the address before opening a link. Remove the setting and
 restart to return to automatic machine Serve.
 
-**Computers.** On another computer run setup and `host tailscale` as above.
-In a second terminal run `.\base.cmd computer invite --confirm`. Paste the
-invitation directly into Computers on the controlling Base. This authorizes
+**One address, one computer per browser.** Use **Open Base** in the Windows
+engine to identify this PC. A browser alone cannot detect a local service.
+The Mac installer isn't available yet. The first connection uses a five-minute
+invitation and requires approval in the signed-in browser. This authorizes
 one controller, not the whole tailnet. The controller stores its client
 credential in its private `.env`; the target stores a hash bound to the
-controller's Tailscale login. Manage uses the target's own GitHub account and
-folders. Unpair while online or run `computer revoke --confirm` on the target
+controller's Tailscale login. Base uses the target's own GitHub account and
+folders. The destination is a browser preference, not an access restriction.
+**This computer → Forget** resets the preference without disconnecting the PC.
+**Disconnect** unpairs it for all browsers. Disconnect while online or run `computer revoke --confirm` on the target
 and `computer unpair --forget` with matching details on the controller.
 Pairing requires Tailscale HTTPS; independent local and Dev Tunnel hosts do not
 need to pair. Keep home and work separate.

@@ -1,11 +1,11 @@
 import { Desk, Drawer, type Frame, pageRow, type PageLookup, type PageRef, settingsGroup } from "tofu";
-import { call, CallError, computer } from "./client.ts";
+import { call, CallError, computer as peer } from "./client.ts";
 import type { Activity } from "../activity.ts";
 import type { Locations } from "../locations.ts";
 import type { Network } from "../network.ts";
 import type { Installation } from "../registry.ts";
 import { buildGroup, detail, locationGroups } from "./locations.ts";
-import { addComputerPage, computerPage, libraryPage, packagePage, peersPage, setupPage } from "./library.ts";
+import { computerPage, libraryPage, packagePage, setupPage, thisComputerPage } from "./library.ts";
 import { admin, type Perform, releasePage } from "./management.ts";
 import { networkPage } from "./network.ts";
 import { type Filters, issuesPage, sourcePage, sourceSummary } from "./source.ts";
@@ -105,8 +105,7 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
     if (kind === "apps") return { title: "Apps", icon: "home", draw: () => home };
     if (stationHome && kind === "library") return { title: "Library", icon: "download", draw: libraryPage };
     if (stationHome && kind === "computer") return { title: "Development", icon: "code", draw: computerPage };
-    if (station && !computer && kind === "peers") return { title: "Computers", icon: "monitor", draw: frame => peersPage(frame, station.name) };
-    if (station && !computer && kind === "add-computer") return { title: "Add a Windows PC", icon: "monitor", draw: frame => addComputerPage(frame, station.name) };
+    if (station && kind === "peers") return { title: "This computer", icon: "monitor", draw: frame => thisComputerPage(frame, station.name) };
     if (stationHome && kind === "package" && about) return { title: about, icon: "download",
       draw: frame => packagePage(frame, about, stationHome, app => {
         rows.set(app.id, app);
@@ -185,7 +184,7 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
       }) };
     return null;
   };
-  const desk = new Desk({ element: document.getElementById("desk")!, pages, fixed: { kind: "apps" }, key: computer ? `base.desk.${computer}` : "base.desk" });
+  const desk = new Desk({ element: document.getElementById("desk")!, pages, fixed: { kind: "apps" }, key: peer ? `base.desk.${peer.computer}` : "base.desk" });
   const drawer = new Drawer({ pages, desk });
   document.getElementById("arrange")!.append(desk.arrangeButton());
   function open(ref: PageRef) {
@@ -195,8 +194,8 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
   }
   if (station) {
     home.querySelector(".t-page-title")!.textContent = `Apps on ${station.name}`;
-    inventory.before(settingsGroup(computer ?? "Base", [
-      ...(!computer ? [pageRow({ name: "Computers", icon: "monitor", sub: `Check setup for ${station.name}` }, () => open({ kind: "peers" }))] : []),
+    inventory.before(settingsGroup("Base", [
+      pageRow({ name: "This computer", icon: "monitor", sub: `Check setup for ${station.name}` }, () => open({ kind: "peers" })),
       pageRow({ name: "Library", icon: "download", sub: "Find and install apps from GitHub" }, () => open({ kind: "library" })),
       pageRow({ name: "Development", icon: "code", sub: "Source folder and new projects" }, () => open({ kind: "computer" })),
     ]));

@@ -192,7 +192,14 @@ test("a private host binds HTTPS sessions to the chosen origin and Tailscale ide
         await expect(invoke("app.list")).rejects.toMatchObject({ code: "forbidden" });
         await hub.server.core.call(OWNER, "computer.pair", { ...target, code });
         expect(await hub.server.core.call(OWNER, "computer.list", {})).toEqual([{ computer: "desk", address }]);
+        expect(await hub.server.core.call(OWNER, "computer.list", { address: "https://other.example.ts.net" })).toEqual([]);
+        expect(await page.server.core.call(OWNER, "computer.invite", { confirm: true, resume: true })).toBe(address);
+        await expect(page.server.core.call(OWNER, "computer.invite", { confirm: true })).rejects.toMatchObject({ code: "taken" });
         expect(await invoke("base.info")).toMatchObject({ home, address });
+        const browser = { computer: "desk", method: "computer.status", params: { check: false } };
+        await expect(hub.server.core.call(OWNER, "computer.call", { ...browser, address })).resolves.toMatchObject({ root: null });
+        await expect(hub.server.core.call(OWNER, "computer.call", { ...browser, address: "https://old.example.ts.net" }))
+          .rejects.toMatchObject({ code: "forbidden" });
         await expect(invoke("station.link")).rejects.toMatchObject({ code: "forbidden" });
         await hub.server.core.call(OWNER, "computer.unpair", target);
         await expect(hub.server.core.call(OWNER, "computer.pair", { ...target, code })).rejects.toMatchObject({ code: "forbidden" });

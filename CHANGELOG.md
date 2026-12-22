@@ -6,7 +6,7 @@
 
 - Base shows tool installation, computer readiness and connection status in labeled pills.
 - Base supports a dedicated tailnet name for its private Windows page.
-- Run Base as a Windows host and manage installations from the browser, CLI or authorized MCP tools. Computers checks whether the named PC is ready to install apps and create projects, with manual setup for additional PCs under Advanced.
+- Install Base Engine for your Windows account and choose Open Base from the notification area. At one private HTTPS address, each browser remembers this PC and shows just its apps and development setup.
 - Set up development clones and new projects separately from installed code. Pairing, installation and development forms show labels above their inputs so they stay readable in narrow panels.
 - Base can discover apps by GitHub topic and install a release with its dependencies, without a checkout. Reinstall the same bundle to reconnect retained data and backups.
 - Apps can opt in to temporary, independent Tailscale Serve and authenticated Dev Tunnel routes in Base. Network keeps the local page available and links to the app's own access controls.
