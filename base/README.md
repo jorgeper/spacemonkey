@@ -5,6 +5,12 @@ home owns its own settings, authorization, data, installation registry and backu
 
 ## Windows Base Engine
 
+**Trial without Setup.** Run **Space Monkey Base Engine.exe** from the prepared
+Base folder and start at step 2 below. Keep it beside `bun.exe` and `base`.
+This does not add a shortcut or register the tray for sign-in. To prepare the
+folder from a committed Windows checkout with dependencies cached, run
+`bun .\base\src\installer.ts --folder C:\Tools\BaseTrial` with a new destination.
+
 1. Sign in to Tailscale. Run **Space Monkey Base Setup.exe**. It installs for
    your Windows account, adds a Start menu entry and starts the tray app at
    sign-in. No administrator account, Git clone or separate Bun install is needed.

@@ -98,12 +98,13 @@ export function firstComputer() {
       { status: "Not available", tone: "warn" })]);
   }
   return settingsGroup("This PC", [
-    detail("Base engine", "Already installed? Choose Open Base from the engine in the Windows notification area.",
+    detail("Base engine", "This browser isn't connected yet. If the engine is in the Windows notification area, skip to step 3.",
       { status: "Not connected", tone: "warn" }),
-    detail("1. Install the engine", "Run Space Monkey Base Setup.exe on this PC. Sign in to Tailscale and GitHub CLI."),
-    detail("2. Paste this address into Base Engine", location.origin, { copy: location.origin }),
-    detail("3. Choose Open Base", "The engine opens this page for this PC. Confirm the connection once in your browser."),
-  ], "The engine runs under your Windows account at sign-in. No Git clone required.");
+    detail("1. Start Base Engine", "Run Space Monkey Base Engine.exe in your Base folder. If you don't have it, run Space Monkey Base Setup.exe first."),
+    detail("2. Set the Base address", "On the host, choose This PC hosts Base. Otherwise paste the address below into the engine."),
+    detail("Base address", location.origin, { copy: location.origin }),
+    detail("3. Choose Open Base", "The engine opens Base in your default browser. Confirm this PC if prompted."),
+  ], "Sign in to Tailscale on this PC. To install apps, sign in to GitHub CLI too.");
 }
 
 export async function connectEngine(handoff: string) {

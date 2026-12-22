@@ -6,7 +6,7 @@
 
 - Base shows tool installation, computer readiness and connection status in labeled pills.
 - Base supports a dedicated tailnet name for its private Windows page.
-- Install Base Engine for your Windows account and choose Open Base from the notification area. At one private HTTPS address, each browser remembers this PC and shows just its apps and development setup.
+- Run Base Engine directly from its Windows folder or install it for your account. Choose Open Base from the notification area to see just this PC's apps and development setup at one private HTTPS address.
 - Set up development clones and new projects separately from installed code. Pairing, installation and development forms show labels above their inputs so they stay readable in narrow panels.
 - Base can discover apps by GitHub topic and install a release with its dependencies, without a checkout. Reinstall the same bundle to reconnect retained data and backups.
 - Apps can opt in to temporary, independent Tailscale Serve and authenticated Dev Tunnel routes in Base. Network keeps the local page available and links to the app's own access controls.
