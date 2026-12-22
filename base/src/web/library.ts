@@ -5,7 +5,7 @@ import type { Listing } from "../library.ts";
 import type { Installation } from "../registry.ts";
 import { addHelp, detail } from "./locations.ts";
 import { external, type Perform } from "./management.ts";
-import { button, load, node } from "./ui.ts";
+import { button, chip, load, node, statusRow } from "./ui.ts";
 
 function field(label: string, value = "", help?: string) {
   const row = node("div", "t-row");
@@ -59,7 +59,7 @@ export function peersPage(frame: Frame, station: string) {
     ]);
     const checks: HTMLElement[] = [detail(station, "Base engine", { status: "Running", tone: "ok" })];
     if (status.install === "ready") {
-      checks.push(pageRow({ name: "Install apps", icon: "download", value: "Ready", sub: "Open Library" },
+      checks.push(statusRow({ name: "Install apps", icon: "download", sub: "Open Library" }, chip("Ready", "ok"),
         () => frame.push({ kind: "library" })));
     } else {
       const reason = status.install === "unsupported" ? "No app packages support this platform."
@@ -76,7 +76,7 @@ export function peersPage(frame: Frame, station: string) {
     } else {
       const ready = status.development === "ready" && status.root;
       const sub = ready || (status.development === "check-folder" ? "Choose an accessible source folder." : "Choose a source folder to create projects.");
-      checks.push(pageRow({ name: "Development", icon: "code", sub, value: ready ? "Ready" : "Set up" },
+      checks.push(statusRow({ name: "Development", icon: "code", sub }, ready ? chip("Ready", "ok") : chip("Not set up", "warn"),
         () => frame.push({ kind: "computer" })));
     }
     const rows = peers.map(({ computer, address }) => {
@@ -140,7 +140,8 @@ export function packagePage(frame: Frame, repository: string, home: string, inst
     const { name, machine, builds, retained } = await call<Listing>("library.releases", { repository });
     const target = field("Installation ID", name);
     const rows = builds.map(({ version, digest, download, prerelease }) => {
-      const row = detail(`v${version}${prerelease ? " · Pre-release" : ""}`, digest && download ? digest : "No compatible bundle");
+      const row = detail(`v${version}${prerelease ? " · Pre-release" : ""}`, digest && download ? digest : "",
+        { status: digest && download ? undefined : "No compatible bundle" });
       if (!digest || !download) return row;
       row.append(action("Review", async () => {
         const id = target.input.value.trim();
@@ -188,6 +189,13 @@ export async function setupPage(frame: Frame, app: Installation, perform: Perfor
     () => frame.push({ kind: "computer" }))]), button("Manage app", () => go("app"))];
 }
 
+function toolRow(name: string, installed: boolean, help?: string) {
+  return detail(name, "", {
+    status: installed ? "Installed" : "Not found", tone: installed ? "ok" : "warn",
+    help: installed ? help : undefined,
+  });
+}
+
 export function computerPage(frame: Frame) {
   return load(frame, async () => {
     const setup = await call<Setup>("computer.status");
@@ -197,8 +205,8 @@ export function computerPage(frame: Frame) {
       await call("computer.development", { root: root.input.value, confirm: true });
       frame.redraw();
     });
-    const groups = [settingsGroup("Tools", [detail("Git", setup.git ? "Installed" : "Not found"),
-      detail("GitHub CLI", setup.github ? "Installed · sign in with gh auth login" : "Not found")]),
+    const groups = [settingsGroup("Tools", [toolRow("Git", setup.git),
+      toolRow("GitHub CLI", setup.github, 'To sign in to GitHub, run "gh auth login".')]),
     settingsGroup("Development on this computer", [root.row], "Choose a folder directly under your user folder."), save];
     if (!setup.root) return groups;
     const project = field("App name");

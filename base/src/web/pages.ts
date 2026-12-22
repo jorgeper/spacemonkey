@@ -78,7 +78,7 @@ function historyGroup(app: Installation) {
 
 function build({ snapshot }: Summary) {
   return [snapshot?.kind, snapshot?.version && `v${snapshot.version}`, snapshot?.commit && `Commit ${snapshot.commit.slice(0, 10)}`]
-    .filter(Boolean).join(" · ") || "Not installed";
+    .filter(Boolean).join(" · ");
 }
 
 type Controls = {
@@ -222,11 +222,11 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
         app.append(button(title(name), () => go("app"), "quiet"));
         if (entries.length > 1) app.append(choose);
         else if (id !== name) app.append(node("small", "t-muted", id));
-        line.insertCell().textContent = build(row);
+        line.insertCell().append(build(row) || chip("Not installed"));
         line.insertCell().append(chip(row.sourceOnly ? "Source only" : runtime?.health ?? runtime?.state ?? "Unknown",
           runtime?.health === "healthy" ? "ok" : runtime?.health === "unhealthy" ? "danger" : "muted"));
         const status = line.insertCell();
-        status.textContent = row.snapshot?.kind === "preview" ? "Generated preview" : "Not checked";
+        status.append(chip(row.snapshot?.kind === "preview" ? "Generated preview" : "Not checked"));
         return async () => {
           if (row.snapshot?.kind === "preview") return;
           status.setAttribute("aria-busy", "true");

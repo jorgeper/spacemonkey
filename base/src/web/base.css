@@ -25,6 +25,7 @@ tofu-shell { display: flex; flex-direction: column; height: 100dvh; }
 .filters .t-select { max-width: 100%; }
 .problem { color: var(--t-danger); }
 .t-row .t-row-main > .t-cluster { margin-block: var(--t-1); }
+.t-row-main .t-chip { max-width: 100%; white-space: normal; text-align: center; }
 .controls { container-type: inline-size; }
 .controls #version { display: block; }
 .controls .actions { gap: var(--t-1); }

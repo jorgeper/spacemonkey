@@ -1,4 +1,4 @@
-import { type Frame, type PageRef, sameRef, settingsGroup } from "tofu";
+import { type Frame, pageRow, type PageRef, sameRef, settingsGroup, type SettingsPage } from "tofu";
 import { CallError } from "../../../src/web/client.ts";
 
 export function node<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string) {
@@ -15,6 +15,14 @@ export function button(text: string, click: () => void, style = "") {
 }
 
 export const chip = (text: string, tone = "muted") => node("span", `t-chip ${tone}`, text);
+
+export function statusRow(page: Omit<SettingsPage, "draw">, status: HTMLSpanElement, go: () => void) {
+  const row = pageRow(page, go);
+  const heading = row.querySelector(".t-row-main > :first-child")!;
+  heading.classList.add("t-cluster");
+  heading.append(status);
+  return row;
+}
 
 export function table(label: string, columns: string[]) {
   const list = node("table", "records");

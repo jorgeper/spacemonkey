@@ -4,6 +4,7 @@
 
 ### Added
 
+- Tool installation, computer readiness and connection status use labeled pills, separate from paths and instructions.
 - Base can use an existing dedicated Tailscale node's HTTPS name without changing this computer's Serve routes.
 - Run an operator page locally or through a private provider, optionally at Windows sign-in. Computers checks GitHub access and development setup on the named PC. Advanced keeps the manual commands and field help for connecting another Windows PC.
 - Install from Library, choose development worktrees and provision new projects. Pairing, installation and development forms show labels above their inputs so they stay readable in narrow panels. Base skills use the same permission-checked operations.

@@ -1,6 +1,7 @@
 import { type IconName, settingsGroup } from "tofu";
 import { call, CallError, computer } from "./client.ts";
 import type { Locations } from "../locations.ts";
+import { chip } from "./ui.ts";
 
 function iconButton(name: IconName, title: string) {
   const button = document.createElement("button");
@@ -43,16 +44,13 @@ export function detail(label: string, value: string, options: Detail = {}) {
   heading.textContent = label;
   main.append(heading);
   if (options.help) addHelp(heading, main, options.help);
-  if (options.status) {
-    const chip = document.createElement("span");
-    chip.className = `t-chip ${options.tone ?? "muted"}`;
-    chip.textContent = options.status;
-    heading.append(chip);
+  if (options.status) heading.append(chip(options.status, options.tone));
+  if (value) {
+    const sub = document.createElement("span");
+    sub.className = "t-row-sub value";
+    sub.textContent = value;
+    main.append(sub);
   }
-  const sub = document.createElement("span");
-  sub.className = "t-row-sub value";
-  sub.textContent = value;
-  main.append(sub);
   row.append(main);
   if (options.copy) {
     const button = iconButton("copy", `Copy ${label}`);
@@ -169,9 +167,8 @@ export function locationGroups(report: Locations, section: Section = "all", badg
 export function buildGroup(report: Locations) {
   const { snapshot, runtime, previous, source, releases, development } = report;
   const preview = snapshot?.kind === "preview";
-  const builds = [detail("Installed copy", preview ? "Not installed in this preview" :
-    snapshot ? build(snapshot.version, snapshot.commit) : "Not recorded", {
-    copy: preview ? undefined : snapshot?.commit ?? undefined, status: preview ? undefined : snapshot?.kind ?? undefined,
+  const builds = [detail("Installed copy", snapshot && !preview ? build(snapshot.version, snapshot.commit) : "", {
+    copy: preview ? undefined : snapshot?.commit ?? undefined, status: preview ? "Not installed" : snapshot?.kind ?? "Not recorded",
     help: "This is the build installed on this computer, even when the app is stopped.",
   })];
   if (preview) {
@@ -187,16 +184,16 @@ export function buildGroup(report: Locations) {
     const entry = development.find(p => p.path === source.folder || p.label.endsWith(" / install source"));
     const available = entry?.state === "present" && entry.commit ? entry : undefined;
     builds.push(detail(entry?.label.startsWith("Main clone") ? "Available from main clone" : "Recorded checkout",
-      available ? build(available.version, available.commit) : "Unavailable", {
+      available ? build(available.version, available.commit) : "", {
         copy: available?.commit,
-        status: available && snapshot?.commit ? available.commit === snapshot.commit ? "Same commit" : "Different commit" : undefined,
+        status: !available ? "Unavailable" : !snapshot?.commit ? undefined : available.commit === snapshot.commit ? "Same commit" : "Different commit",
         help: "This is the committed code at the install source, not uncommitted edits or a published release.",
       }));
   }
   builds.push(detail("Last observed", runtime ? [
     runtime.state === "running" && build(runtime.version, runtime.commit), new Date(runtime.observedAt).toLocaleString(),
-  ].filter(Boolean).join(" / ") : "Not checked", {
-    status: runtime ? [runtime.state, runtime.health].filter(Boolean).join(" / ") : undefined,
+  ].filter(Boolean).join(" / ") : "", {
+    status: runtime ? [runtime.state, runtime.health].filter(Boolean).join(" / ") : "Not checked",
     tone: runtime?.health === "healthy" ? "ok" : runtime?.health === "unhealthy" ? "danger" : "muted",
     help: "This is what Base found the last time it checked the app, not a live reading.",
   }));

@@ -1,11 +1,11 @@
-import { ask, type Frame, pageRow, settingsGroup } from "tofu";
+import { ask, type Frame, settingsGroup } from "tofu";
 import type { Network } from "../network.ts";
 import type { Provider } from "../page-bridge.ts";
 import type { Installation } from "../registry.ts";
 import { computer } from "./client.ts";
 import { detail } from "./locations.ts";
 import { admin, external, type Perform } from "./management.ts";
-import { button, node } from "./ui.ts";
+import { button, chip, node, statusRow } from "./ui.ts";
 
 const names = { tailscale: "Tailscale", "dev-tunnel": "Dev Tunnel" };
 const states = {
@@ -27,14 +27,15 @@ export function networkPage(app: Installation, network: Network, frame: Frame, k
   const links = admin(app, "people", "roles", "connected-apps");
   const refresh = button("Refresh network", () => frame.redraw());
   if (kind === "network") {
-    const rows = [pageRow({ name: "Local", icon: "monitor", value: runtime?.health ?? runtime?.state ?? "Unknown",
-      sub: local ?? "This computer" }, () => go("local"))];
+    const rows = [statusRow({ name: "Local", icon: "monitor", sub: local ?? "This computer" },
+      chip(runtime?.health ?? runtime?.state ?? "Unknown", healthy ? "ok" : runtime?.health === "unhealthy" ? "danger" : "muted"),
+      () => go("local"))];
     for (const key of ["tailscale", "dev-tunnel"] as const) {
-      const { state, address } = network[key];
-      rows.push(pageRow({ name: names[key], icon: key === "tailscale" ? "link" : "cloud",
-        sub: address && state !== "ready" ? `${states[state]} · ${address}` : states[state],
+      const { state, address, supported } = network[key];
+      rows.push(statusRow({ name: names[key], icon: key === "tailscale" ? "link" : "cloud",
+        sub: state !== "ready" ? address : undefined,
         value: ["active", "recorded", "external"].includes(state) ? "Manage" : "Details" },
-      () => go(key)));
+      chip(states[state], state === "active" && supported ? "ok" : "muted"), () => go(key)));
     }
     return [settingsGroup("How to reach the app", rows,
       "Local stays available while the app runs. Tailscale and Dev Tunnel are independent. Neither grants app permissions."), refresh, links];

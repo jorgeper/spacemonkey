@@ -4,6 +4,7 @@
 
 ### Added
 
+- Base shows tool installation, computer readiness and connection status in labeled pills.
 - Base supports a dedicated tailnet name for its private Windows page.
 - Run Base as a Windows host and manage installations from the browser, CLI or authorized MCP tools. Computers checks whether the named PC is ready to install apps and create projects, with manual setup for additional PCs under Advanced.
 - Set up development clones and new projects separately from installed code. Pairing, installation and development forms show labels above their inputs so they stay readable in narrow panels.
