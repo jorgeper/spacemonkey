@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 
 /** An app's name as the start of its environment variables: `photo-box` is `PHOTO_BOX`. */
@@ -218,4 +218,60 @@ export function network(config: Record<string, unknown>): Network {
 export function adminLogin(config: Record<string, unknown>): string | null {
   const said = typeof config.admin === "object" && config.admin !== null ? (config.admin as Record<string, unknown>).login : undefined;
   return typeof said === "string" && said.trim() !== "" ? said.trim().toLowerCase() : null;
+}
+
+/** The person who installed the app, as the kit's sign-in link names them: the account this runs under. */
+export const installer = (): string => userInfo().username.toLowerCase();
+
+/** What of an app's definition says where it is and who administers it. */
+type Placed = {
+  name: string;
+  port: number;
+  pagePort?: number;
+  env?: { port?: string; pagePort?: string };
+  /** Given when the app says who is looking itself: the kit's sign-in link, and its installer, are then not used. */
+  identify?: unknown;
+  permissions?: { admin?: string };
+};
+
+/** Where an installed app is and who administers it, as the kit works them out from the app's home. */
+export type Installation = {
+  /**
+   * The page's address as people open it, with no slash at its end: the app's name on the tailnet or through
+   * the tunnel, else this computer's own with the page's port. Null when that port is left to the system.
+   */
+  address: string | null;
+  /**
+   * The administrator's login: the one the app names, else the one `config.toml` gives, else, where the
+   * kit's link signs people in, the person who installed the app. Null when there is none yet.
+   */
+  administrator: string | null;
+  /** How people are signed in, as Administration says it; null when the app does that itself. */
+  provider: "Tailscale" | "Sign-in link" | null;
+  network: Network;
+  ports: { core: number; page: number };
+};
+
+/** The same, from a config already read. */
+export function installationFrom(def: Placed, config: Record<string, unknown>): Installation {
+  const net = network(config);
+  const at = ports(def.name, config, def);
+  // Only the person who installed the app can ask for the kit's sign-in link, so there they administer it.
+  const linked = def.identify === undefined && net.mode !== "tailscale";
+  return {
+    address: net.host !== null ? `https://${net.host}` : at.page === 0 ? null : `http://127.0.0.1:${at.page}`,
+    administrator: def.permissions?.admin || adminLogin(config) || (linked ? installer() : null),
+    provider: def.identify !== undefined ? null : net.mode === "tailscale" ? "Tailscale" : "Sign-in link",
+    network: net,
+    ports: at,
+  };
+}
+
+/**
+ * Where the app installed in `home` is and who administers it: `installation({ name: "photos", port: 4900 })`.
+ * An app asks this wherever it needs its own address or its administrator, in its definition or in a command,
+ * and never reads the kit's sections of `config.toml` itself.
+ */
+export function installation(def: Placed, home: string = homeDir(def.name)): Installation {
+  return installationFrom(def, loadConfig(home).values);
 }

@@ -6,8 +6,7 @@ import { type Clock, realClock } from "./clock.ts";
 import { RpcError } from "./errors.ts";
 import { Hub } from "./hub.ts";
 import { appRoot, buildWords, KIT_VERSION, lookVersion, readBuild } from "./build.ts";
-import { adminLogin, loadConfig, network, type Network, paths } from "./home.ts";
-import { installer } from "./signin.ts";
+import { installationFrom, loadConfig, type Network, paths } from "./home.ts";
 import type { Target } from "./client.ts";
 import type { Log } from "./log.ts";
 import { type Caller, checked, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
@@ -215,6 +214,13 @@ export class Core {
   readonly access: Access;
   /** How the page is reached, as config.toml says. */
   readonly network: Network;
+  /**
+   * The page's address as people open it (see `installation`), or null when there is none to say: a port left
+   * to the system that nothing listens on yet. Once the page port listens, it is that port's.
+   */
+  address: string | null;
+  /** The administrator's login, or "" when there is none yet. */
+  readonly administrator: string;
   allowed(caller:Caller,action:string,id:string) {
     return this.access.check(caller,action,id).allowed;
   }
@@ -245,14 +251,14 @@ export class Core {
     this.db = openStore(def.store ?? paths(home, def.name).db, def.migrations);
     this.tokens = new Tokens(this.db, clock);
     this.table = { ...builtins(this, this.tokens), ...administration(), ...def.methods };
-    this.network = network(this.config);
-    // The administrator: the one the app names, else the login config.toml gives, else (with the kit's own
-    // sign-in link, which only the person who installed the app can ask for) that person.
-    const linked = def.identify === undefined && this.network.mode !== "tailscale";
-    const admin = def.permissions?.admin || adminLogin(this.config) || (linked ? installer() : "");
+    // Where the app is and who administers it, by the one rule an app is also given (`installation`).
+    const here = installationFrom(def, this.config);
+    this.network = here.network;
+    this.address = here.address;
+    const admin = (this.administrator = here.administrator ?? "");
     if (def.permissions && !admin) throw Error("Configure a trusted administrator");
-    const provider = this.network.mode === "tailscale" ? "Tailscale" : "Sign-in link";
-    this.access = new Access(this, def.permissions ? { ...def.permissions, admin } : { actions: [], resources: () => [], facts: () => null, admin, provider });
+    const provider = here.provider ?? "The app's own sign-in";
+    this.access = new Access(this, def.permissions ? { ...def.permissions, admin, provider: def.permissions.provider ?? provider } : { actions: [], resources: () => [], facts: () => null, admin, provider });
     this.started = clock.now();
   }
 

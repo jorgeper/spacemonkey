@@ -7,9 +7,9 @@ import { z } from "zod";
 import { buildWords, KIT_VERSION, lookVersion, readBuild } from "../src/build.ts";
 import { run } from "../src/cli.ts";
 import type { AppDef } from "../src/core.ts";
-import { adminLogin, network } from "../src/home.ts";
+import { adminLogin, ensureToken, installation, network } from "../src/home.ts";
 import { type Caller, method } from "../src/methods.ts";
-import { open } from "../src/serve.ts";
+import { open, start } from "../src/serve.ts";
 import { installer, makeLink } from "../src/signin.ts";
 import { OWNER, tmpEmptyDir, tmpHome } from "./helpers.ts";
 
@@ -318,4 +318,76 @@ test("the settings a page imports build for a browser, with the kit's pages in t
   expect(built.success).toBe(true);
   const code = await built.outputs[0]!.text();
   for (const words of ["Appearance", "Space Monkey", "Open Administration", "Sign out", "/_logout"]) expect(code).toContain(words);
+});
+
+test("an app is told where its installation is and who administers it, by the rule the kit itself goes by", () => {
+  const photos = { name: "photos", port: 4900 };
+  expect(installation(photos, tmpHome())).toEqual({
+    address: "http://127.0.0.1:4901",
+    administrator: installer(),
+    provider: "Sign-in link",
+    network: { mode: "local", host: null },
+    ports: { core: 4900, page: 4901 },
+  });
+  // On a tailnet it has the name it was given there, and the administrator the network command wrote.
+  const tailnet = tmpHome('[page]\nport = 4950\n[network]\nmode = "tailscale"\nhost = "photos.example.ts.net"\n[admin]\nlogin = "Ada@Example.net"\n');
+  expect(installation(photos, tailnet)).toMatchObject({ address: "https://photos.example.ts.net", administrator: "ada@example.net", provider: "Tailscale", ports: { core: 4900, page: 4950 } });
+  // A tailnet that is not set up yet has no name and nobody to administer it: the installer has no login there.
+  expect(installation(photos, tmpHome('[network]\nmode = "tailscale"\n'))).toMatchObject({ address: "http://127.0.0.1:4901", administrator: null });
+  // Through a tunnel the address is the tunnel's, and the link still signs in the person who installed the app.
+  expect(installation(photos, tmpHome('[network]\nmode = "dev-tunnel"\nhost = "photos.example.net"\n'))).toMatchObject({ address: "https://photos.example.net", administrator: installer(), provider: "Sign-in link" });
+  // An app that says who is looking itself has no installer to fall back on, and names its own administrator.
+  expect(installation({ ...photos, identify: () => null }, tmpHome())).toMatchObject({ administrator: null, provider: null });
+  expect(installation({ ...photos, identify: () => null, permissions: { admin: "root" } }, tmpHome())).toMatchObject({ administrator: "root" });
+  // A port left to the system is no address to give out.
+  expect(installation({ name: "photos", port: 0 }, tmpHome()).address).toBeNull();
+});
+
+test("an app with permissions that names no address, administrator or provider has the installation's", async () => {
+  const permissions = { actions: [{ id: "read", label: "Read notes", resource: "book" }], resources: () => [{ id: "notes", label: "Notes", type: "book" }], facts: () => ({ member: true }) };
+  const host = "https://notes.example.ts.net";
+  const as = { "tailscale-user-login": "ada@example.net", host: "notes.example.ts.net" };
+  const app = await open(notes({ permissions }), tmpHome('[network]\nmode = "tailscale"\nhost = "notes.example.ts.net"\n[admin]\nlogin = "ada@example.net"\n'));
+  try {
+    expect(app.core.address).toBe(host);
+    expect(app.core.administrator).toBe("ada@example.net");
+    const seen = await (await app.fetch(rpc(host, "admin.inspect", as))).json();
+    expect(seen.result).toMatchObject({ provider: "Tailscale", administrator: "ada@example.net", origin: host });
+    // Connected apps are approved at that address, and Administration answers there and nowhere else.
+    const said = await (await app.fetch(new Request(`${host}/.well-known/oauth-authorization-server`, { headers: as }))).json();
+    expect(said.issuer).toBe(host);
+    expect((await app.fetch(new Request(`${host}/admin`, { headers: as }))).status).toBe(200);
+    expect((await app.fetch(new Request("https://other.example.net/admin", { headers: { ...as, host: "other.example.net" } }))).status).toBe(403);
+  } finally {
+    app.stop();
+  }
+  // What the app names itself is kept.
+  const named = await open(notes({ identify: () => ({ id: "root", role: "member" }), permissions: { ...permissions, admin: "root", provider: "Trusted proxy", origin: "https://notes.example.net/notes" } }), tmpHome());
+  try {
+    expect(named.core.access.origin).toBe("https://notes.example.net/notes");
+    expect(named.core.access.spec).toMatchObject({ admin: "root", provider: "Trusted proxy" });
+  } finally {
+    named.stop();
+  }
+  // An app that declares no permissions has no connected apps, wherever it is.
+  const plain = await open(notes(), tmpHome('[network]\nmode = "tailscale"\nhost = "notes.example.ts.net"\n[admin]\nlogin = "ada@example.net"\n'));
+  try {
+    expect(plain.core.access.origin).toBeUndefined();
+  } finally {
+    plain.stop();
+  }
+});
+
+test("on this computer alone, the address is the port the page really listens on", async () => {
+  const home = tmpHome();
+  ensureToken(home, "notes");
+  const permissions = { actions: [{ id: "read", label: "Read notes", resource: "book" }], resources: () => [{ id: "notes", label: "Notes", type: "book" }], facts: () => ({ member: true }) };
+  const app = await start(notes({ permissions }), home);
+  try {
+    const address = `http://127.0.0.1:${app.pagePort}`;
+    expect(app.core.address).toBe(address);
+    expect((await (await fetch(`${address}/.well-known/oauth-authorization-server`)).json()).issuer).toBe(address);
+  } finally {
+    app.stop();
+  }
 });

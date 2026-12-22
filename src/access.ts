@@ -14,8 +14,14 @@ export const RPC_RESOURCE = "/rpc";
 export type Permissions = {
   actions: Action[];
   roles?: Record<string,string[]>;
-  admin: string;
-  provider: string;
+  /** The administrator's login. Left out, the one the kit works out for the installation (`installation()`). */
+  admin?: string;
+  /** How people are signed in, as Administration says it. Left out where the kit signs them in, the kit says it. */
+  provider?: string;
+  /**
+   * The page's address, which connected apps are approved at and Administration answers under. Left out, the
+   * address of the network the app is set up on (`installation()`); an app behind a proxy of its own gives it.
+   */
   origin?: string;
   /** Optional second HTTPS issuer behind an app-validated, host-preserving proxy. */
   rpcProxyOrigin?: string;
@@ -63,7 +69,7 @@ export function validateBindings(actions:Action[], table:Core["table"]) {
 export class Access {
   readonly db:Database;
   private decide;
-  constructor(readonly core:Core, readonly spec:Permissions) {
+  constructor(readonly core:Core, readonly spec:Permissions & { admin: string; provider: string }) {
     this.db = core.db;
     this.decide = engine(spec.actions.map(a=>a.id));
     if(spec.origin) {
@@ -121,7 +127,8 @@ export class Access {
   // All checks, including those made later by the core, must see the same
   // issuer. Never change the shared spec while another request is in flight.
   private readonly issuer = new AsyncLocalStorage<string>();
-  get origin() { return this.issuer.getStore() ?? this.spec.origin; }
+  // An app that declares permissions and names no address has the one its installation is reached at.
+  get origin() { return this.issuer.getStore() ?? this.spec.origin ?? (this.core.def.permissions ? this.core.address ?? undefined : undefined); }
   /** What every address of Administration and of connected apps starts with: the path of the app's own address, with no slash at its end. */
   get prefix() { return this.origin ? new URL(this.origin).pathname.replace(/\/$/, "") : ""; }
   async onPage(req: Request, serve: () => Promise<Response | undefined>) {

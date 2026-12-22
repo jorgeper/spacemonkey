@@ -3,19 +3,18 @@
 // for a link, good once and for five minutes; the browser that opens it is signed in from then on.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { userInfo } from "node:os";
 import { join } from "node:path";
 import { BrowserSessions } from "./browser-sessions.ts";
 import type { Identify } from "./core.ts";
-import type { Network } from "./home.ts";
+import { installer, type Network } from "./home.ts";
 
 const LINK_MS = 5 * 60 * 1000;
 const KEY = /^[a-f0-9]{64}$/;
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const linkFile = (home: string) => join(home, "state", "link");
 
-/** The one person such a sign-in ever makes: the account the app runs under. */
-export const installer = (): string => userInfo().username.toLowerCase();
+// The one person such a sign-in ever makes is the installer: the account the app runs under.
+export { installer };
 
 /** Where a request reached the page, and whose sessions count there; null for one that came another way. */
 type Via = { address: string; owner: string };

@@ -47,6 +47,8 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
   try {
     ended = await def.started?.(core, () => {});
     const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
+    // Nothing listens, so on this computer alone the app has no address; a name on a network is still its address.
+    if (core.network.host === null) core.address = null;
     const who = people(core, home, def.pagePort ?? 0, opts.as);
     const route = pageRoute(core, page, { origins: origins(core.config), as: opts.as, ...who });
     return {
@@ -109,6 +111,8 @@ export async function start(
     signIn = who.signIn;
     const pageFront = listenOn(want.page, (port) => servePage(core!, page, port, { origins: origins(core!.config), as: opts.as, log, ...who }));
     fronts.push(pageFront);
+    // On this computer alone the address is the port that was really taken, which may not be the one asked for.
+    if (core.network.host === null) core.address = `http://127.0.0.1:${pageFront.port}`;
     return { core, port: coreFront.port, pagePort: pageFront.port, stop };
   } catch (e) {
     log("core could not start", { error: e });

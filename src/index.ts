@@ -6,7 +6,7 @@ export { inert, safeJson } from "./inert.ts";
 export { type Clock, FakeClock, realClock } from "./clock.ts";
 export { type AppDef, type CommandIo, Core, type Identify, type Route, type RouteCtx } from "./core.ts";
 export { RpcError } from "./errors.ts";
-export { ensureHome, ensureToken, homeDir, loadConfig, paths, readEnv, setEnv } from "./home.ts";
+export { ensureHome, ensureToken, homeDir, type Installation, installation, loadConfig, type Network, paths, readEnv, setEnv } from "./home.ts";
 export { headerWords, type IdentityOptions, proxyIdentity, tailscaleIdentity } from "./identity.ts";
 export { jsonLogger, type Log } from "./log.ts";
 export { type Caller, type Ctx, type Match, type Method, method, type Person, roleOf, type Table, type To } from "./methods.ts";

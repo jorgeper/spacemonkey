@@ -2,8 +2,11 @@
 
 Generate a project with `bun bin/spacemonkey new notes`. For local development use
 `--kit file:<path-to-kit>` and install there. A new app declares no `permissions`. To get roles,
-people and connected apps, declare them in the app's definition, with a fixed member login as
-`admin` and the canonical page URL, without a trailing slash, as `origin`. For Notes:
+people and connected apps, declare them in the app's definition. Left out, `admin`, `origin` and
+`provider` are the installation's: the administrator the kit already has, the address of the network the app
+is set up on, and the way the kit signs people in there. An app that signs people in itself, behind a proxy
+of its own, gives all three: a fixed member login as `admin`, the canonical page URL, without a trailing
+slash, as `origin`, and what signs people in as `provider`. For Notes:
 
 ```ts
 export const def: AppDef = {

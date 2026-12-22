@@ -7,9 +7,11 @@
 - `anyone` in an app's definition names the requests its `routes` also answer for someone who is not signed in: a page that is public, a webhook.
 - `me` tells the administrator where Administration is (`administration`), for a page that links to it.
 - An app marks a line that only names a word the check looks for, in a message or a list: `// spacemonkey check: not linux. Why.`, on that line or the one above. The check passes over it and says that it did, in words and in `marked` as JSON.
+- `installation()` tells an app where it is and who administers it (`address`, `administrator`, `provider`, `network`, `ports`), by the rule the kit itself goes by, so an app no longer reads `[network]`, `[admin]` or the ports from `config.toml`. A running core has them as `core.address` and `core.administrator`.
 
 ### Changed
 
+- An app that declares `permissions` may leave out `admin`, `origin` and `provider`: they are then the installation's. With `origin` left out, connected apps are approved at the address of the network the app is set up on, and Administration answers at that address only, as it already does for an app that names one.
 - Where the kit signs people in, a browser that is not signed in is shown how at any page it asks for, not only at `/`, and is taken back to that page once a link has signed it in. On a tailnet, a request Tailscale names no one for is told why nothing is shown.
 
 ### Fixed

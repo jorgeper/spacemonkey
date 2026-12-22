@@ -261,8 +261,14 @@ computer.
 
 - **Administration**, at `/admin` on the page port, for its administrator: the person who installed it. With
   the sign-in link that is whoever signs in; on a tailnet it is the login `[admin] login` in config.toml
-  names, and with none named only the owner, on the command line. An app that declares `permissions` names
-  its administrator there, and gets roles, people and connected apps besides. See `ADMIN.md`.
+  names, and with none named only the owner, on the command line. An app that declares `permissions` gets
+  roles, people and connected apps besides, at the same address and with the same administrator unless it
+  names others. See `ADMIN.md`.
+- **Where it is and who administers it**, for the app's own code: `installation({ name: "photos", port: 4900 })`
+  gives `address` (the name on the tailnet or the tunnel, else `http://127.0.0.1:<the page's port>`),
+  `administrator`, `provider`, `network` and `ports`, by the rule the kit itself goes by. An app asks it for a
+  link it prints or a member it names, in its definition or in a command, and never reads the kit's sections
+  of `config.toml`. In a running core they are `core.address` and `core.administrator`.
 - **`about`**, a method anyone let in may call: the app's version, the Space Monkey and Tofu versions, and
   the build it runs. The build is what installing wrote in `build.json` beside the code: a release, `main` at
   a commit, or a worktree by name, marked when it had uncommitted changes. With no such file the app is run
