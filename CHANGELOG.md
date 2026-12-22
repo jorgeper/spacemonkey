@@ -11,6 +11,10 @@
 - Give selected methods an MCP Apps view with `ui`. Hosts can show an interactive answer over stdio,
   local HTTP or OAuth, and clients without views still get text.
 
+### Changed
+
+- A new app starts on Tofu 0.32.0, and Administration uses it too.
+
 ## 0.8.0 - 2026-12-19
 
 ### Added

@@ -189,8 +189,8 @@ const albums = await call("album.list");
 events((event) => { /* something changed: draw again */ });
 ```
 
-A new app's page uses [tofu](https://github.com/jorgeper/tofu) for its look. The kit itself does not depend on
-it: any HTML works.
+A new app's page uses [tofu](https://github.com/jorgeper/tofu) for its look, as Administration does. An app's
+own page does not have to: any HTML works.
 
 Requests that are not calls (an upload, a download) go in `routes`, a function from the request to a response.
 It is told who is asking, and `events()` gives that person's events as server-sent events, for a page that
@@ -313,10 +313,13 @@ In an app's tests, `open(def, home)` is the app with no ports: `core.call(...)` 
 
 ## Not built yet
 
-- Installing an app as a service under its own user.
-- A list of your apps, for a shared app switcher and for agents to find each app's tools.
-- The page's fonts are written into its stylesheet, which makes a tofu page's sheet about 400 KB.
-- The page of a new app has not been opened in a browser yet: only its files and its calls were checked.
+- An install command: copying an app's code into its home from a worktree, `main` or a release, checking it
+  answers, and rolling back to the copy before it.
+- A network setting per app (local, Tailscale under the app's own name, or Dev Tunnel) and starting the app at
+  Windows sign-in.
+- A settings page every app has, with its theme and the versions and build it runs.
+- A new app gets no `AGENTS.md`, README, changelog or icons, and every new app is given the same ports.
+- The page's fonts are written into its stylesheet, which makes a tofu page's sheet about 500 KB.
 
 ## Working on it
 
