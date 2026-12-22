@@ -105,7 +105,8 @@ test(
     // What it would do is said without doing any of it.
     expect(await cli(repo, "install", "--plan")).toBe(0);
     expect(JSON.parse(said.at(-1)!)).toMatchObject({ build: { kind: "main", commit: first }, first: true, installed: null, database: "same", backup: false });
-    expect(existsSync(join(home, "app"))).toBe(false);
+    expect(JSON.parse(said.at(-1)!)).toMatchObject({ startup: true, ports: { core: port, page: port + 1 } });
+    expect(existsSync(home)).toBe(false);
 
     // From the main checkout it is `main` that is installed: as committed, not as the folder happens to be.
     writeFileSync(join(repo, "notes.txt"), "not committed");
@@ -187,6 +188,8 @@ test("install says how it is used, and what it cannot install from where it is",
   const def: AppDef = { name: "crates", port: 4800, root: tmpEmptyDir(), methods: {} };
   expect(await run(def, ["install", "sideways"], io, { home })).toBe(2);
   expect(await run(def, ["install", "--backup", "--no-backup"], io, { home })).toBe(2);
+  expect(await run(def, ["install", "--remember"], io, { home })).toBe(2);
+  expect(said.at(-1)).toContain("--remember goes with");
   expect(await run(def, ["install"], io, { home })).toBe(1);
   expect(said.at(-1)).toContain("not in a Git repository");
   expect(await run(def, ["rollback"], io, { home })).toBe(1);

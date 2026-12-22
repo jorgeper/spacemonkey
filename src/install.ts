@@ -2,8 +2,10 @@
 // worked on in, the local `main`, or a release fetched from where the code is published. The copy before it is
 // kept, so one command goes back. The folder the code is worked on in is never what runs.
 import { Database } from "bun:sqlite";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { networkCommand } from "./network.ts";
 import { type About, entryOf, holder, setStartup, startApp, startupState, stopApp } from "./background.ts";
 import { appRoot, type Build, BUILD_FILE, buildWords, readBuild } from "./build.ts";
 import { CliError, usageError } from "./client.ts";
@@ -51,6 +53,8 @@ export type Plan = {
   backup: boolean;
   /** Whether that was settled for this app once and for all (`[install] backup` in config.toml). */
   backupRemembered: boolean;
+  /** Whether it would start when the person signs in, once installed. */
+  startup: boolean;
   ports: { core: number; page: number };
 };
 
@@ -88,6 +92,7 @@ function parse(name: string, args: readonly string[]): Asked {
   if (flags.some((f) => !known.includes(f))) throw usageError(how);
   const has = (f: string) => flags.includes(f);
   if ((has("--backup") && has("--no-backup")) || (has("--startup") && has("--no-startup"))) throw usageError(how);
+  if (has("--remember") && !has("--backup") && !has("--no-backup")) throw usageError(`--remember goes with --backup or --no-backup: it is that answer it keeps.\n${how}`);
   let source: Source | null = null;
   const [first, second, ...more] = words;
   if (more.length > 0) throw usageError(how);
@@ -141,7 +146,7 @@ function newest(sys: Sys, at: string, origin: string): string {
 }
 
 /** Puts the code of `source` in `into` (which is not there yet), and says which build it is. */
-function stage(def: AppDef, home: string, sys: Sys, at: Where, source: Source, into: string): Build {
+function stage(def: AppDef, sys: Sys, at: Where, source: Source, into: string): Build {
   mkdirSync(into, { recursive: true });
   if (source.kind === "worktree") {
     if (at.checkout === null) throw new CliError(`Install a worktree from its own folder: there, run \`bun src/main.ts install\`.`, "install");
@@ -158,7 +163,7 @@ function stage(def: AppDef, home: string, sys: Sys, at: Where, source: Source, i
     if (at.main === null || !existsSync(at.main)) throw new CliError(`The folder ${def.name}'s code is kept in is not known here. Install from that folder once: there, run \`bun src/main.ts install main\`.`, "install");
     const commit = git(sys, at.main, ["rev-parse", "--verify", "main^{commit}"]);
     // `main` as it is committed, whatever is checked out or changed in that folder, through an index of its own.
-    const index = { GIT_INDEX_FILE: join(home, "install.index") };
+    const index = { GIT_INDEX_FILE: `${into}.index` };
     try {
       git(sys, at.main, ["read-tree", commit], index);
       git(sys, at.main, ["checkout-index", "--all", `--prefix=${into.replaceAll("\\", "/")}/`], index);
@@ -168,9 +173,9 @@ function stage(def: AppDef, home: string, sys: Sys, at: Where, source: Source, i
     return { kind: "main", commit };
   }
   if (at.origin === null) throw new CliError(`Where ${def.name} is published is not known: its repository has no \`origin\`.`, "install");
-  const version = source.version ?? newest(sys, at.main ?? home, at.origin);
+  const version = source.version ?? newest(sys, at.main ?? dirname(into), at.origin);
   rmSync(into, { recursive: true, force: true });
-  git(sys, home, ["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", `v${version}`, at.origin, into]);
+  git(sys, dirname(into), ["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", `v${version}`, at.origin, into]);
   const commit = git(sys, into, ["rev-parse", "HEAD"]);
   rmSync(join(into, ".git"), { recursive: true, force: true });
   return { kind: "release", version, commit };
@@ -292,21 +297,25 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   if (source === null) throw usageError(`Say what to install: \`${def.name} install main\`, or \`${def.name} install release\` for the newest release.`);
   const before = readInstalled(home, def.name);
   const first = !existsSync(p.app);
-  ensureHome(home);
-  ensureToken(home, def.name);
+  // A plan changes nothing here: what it looks at is put together in a folder of its own, and thrown away.
+  const staged = asked.plan ? join(mkdtempSync(join(tmpdir(), `${def.name}-plan-`)), "app") : p.next;
+  if (!asked.plan) {
+    ensureHome(home);
+    ensureToken(home, def.name);
+  }
 
   io.out(`Getting ${source.kind === "release" ? `release ${source.version ?? "(the newest)"}` : source.kind === "main" ? "main" : "this worktree"} ready…`);
-  rmSync(p.next, { recursive: true, force: true });
+  rmSync(staged, { recursive: true, force: true });
   let build: Build;
   let facts: Facts | null;
   try {
-    build = stage(def, home, sys, at, source, p.next);
-    if (!existsSync(join(p.next, "package.json"))) throw new CliError("What was fetched has no package.json: it is not an app.", "install");
-    dependencies(sys, p.next);
-    writeFileSync(join(p.next, BUILD_FILE), `${JSON.stringify({ ...build, installed: new Date().toISOString() }, null, 2)}\n`);
-    facts = factsOf(def, home, sys, p.next);
+    build = stage(def, sys, at, source, staged);
+    if (!existsSync(join(staged, "package.json"))) throw new CliError("What was fetched has no package.json: it is not an app.", "install");
+    dependencies(sys, staged);
+    writeFileSync(join(staged, BUILD_FILE), `${JSON.stringify({ ...build, installed: new Date().toISOString() }, null, 2)}\n`);
+    facts = factsOf(def, home, sys, staged);
   } catch (e) {
-    rmSync(p.next, { recursive: true, force: true });
+    rmSync(asked.plan ? dirname(staged) : staged, { recursive: true, force: true });
     throw e;
   }
 
@@ -316,11 +325,14 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   const remembered = (loadConfig(home).values.install as { backup?: unknown } | undefined)?.backup;
   const backup = (database === "changes" || database === "unknown") && (asked.backup ?? (typeof remembered === "boolean" ? remembered : true));
   const running = holder(home, def.name, sys) !== null;
-  const set = ports(def.name, loadConfig(home).values, def);
+  const configured = ports(def.name, loadConfig(home).values, def);
 
   if (asked.plan) {
-    rmSync(p.next, { recursive: true, force: true });
-    const plan: Plan = { build, installed: first ? null : (before?.build ?? readBuild(p.app)), first, running, database, backup, backupRemembered: typeof remembered === "boolean", ports: set };
+    rmSync(dirname(staged), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    // The ports it would run on: a running app holds its own, so only one that is stopped can be asked about.
+    const free = running ? configured : freePorts(def, home, sys);
+    const startup = asked.startup ?? (first ? true : startupState(def, home, sys));
+    const plan: Plan = { build, installed: first ? null : (before?.build ?? readBuild(p.app)), first, running, database, backup, backupRemembered: typeof remembered === "boolean", startup, ports: { core: free.core, page: free.page } };
     io.out(JSON.stringify(plan, null, 2));
     return 0;
   }
@@ -344,9 +356,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   if (free.moved || first) {
     setConfig(home, "core", "port", free.core);
     setConfig(home, "page", "port", free.page);
-    if (free.moved) io.out(`Ports ${set.core} and ${set.page} are taken on this computer: ${def.name} now uses ${free.core} and ${free.page}.`);
-    const mode = network(loadConfig(home).values).mode;
-    if (free.moved && mode !== "local") io.out(`Run \`${def.name} network ${mode}\` once more, so the page is reached at its new port.`);
+    if (free.moved) io.out(`Ports ${configured.core} and ${configured.page} are taken on this computer: ${def.name} now uses ${free.core} and ${free.page}.`);
   }
 
   rmSync(p.previous + ".old", { recursive: true, force: true });
@@ -396,6 +406,17 @@ export async function install(def: AppDef, home: string, args: readonly string[]
       // A first install says why once, when starting at sign-in was only the default and was not asked for.
       if (asked.startup !== null) throw e;
       io.out(`It does not start when you sign in: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  // The tailnet or the tunnel still points at the port the page had: it is pointed at the new one.
+  const mode = network(loadConfig(home).values).mode;
+  if (free.moved && mode !== "local") {
+    try {
+      return await networkCommand(def, home, [mode], io, sys);
+    } catch (e) {
+      if (!(e instanceof CliError)) throw e;
+      io.err(`${def.name} is installed, but its page is not reached from outside at its new port yet: ${e.message}`);
+      return e.exit;
     }
   }
   io.out(howToOpen(def, home));
