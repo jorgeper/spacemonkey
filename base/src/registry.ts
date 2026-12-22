@@ -6,6 +6,7 @@ import { acquireLock, LockHeldError, releaseLock } from "../../src/lock.ts";
 import { AppName, localFolder, Version } from "./inspect.ts";
 
 export const InstallationId = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
+export const Repository = z.string().regex(/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9][a-z0-9._-]{0,99}$/i);
 export const Folder = z.string().refine(localFolder).refine((s) => !/[\x00-\x1f?#=@]|:\/\//.test(s));
 export const Commit = z.string().regex(/^[a-f0-9]{7,64}$/);
 export const Port = z.int().min(1).max(65535);
@@ -27,6 +28,7 @@ const BuildChange = z.strictObject({
   at: z.iso.datetime(), action: z.enum(["install", "update", "rollback"]),
   kind: z.enum(["trial", "release"]), version: Version, commit: Commit,
 });
+export const Digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 
 const Source = z.strictObject({
   folder: Folder,
@@ -38,17 +40,19 @@ const Source = z.strictObject({
 export const Installation = z.strictObject({
   id: InstallationId,
   name: AppName,
+  repository: Repository.optional(),
   sourceOnly: z.literal(true).optional(),
   source: Source.nullable().default(null),
   snapshot: z.strictObject({
     folder: Folder,
     kind: z.enum(["release", "trial", "preview"]).nullable().default(null),
     generatorCommit: Commit.optional(),
+    digest: Digest.optional(),
     version: Version.nullable().default(null),
     commit: Commit.nullable().default(null),
   }).nullable().default(null),
   previous: z.strictObject({
-    slot: z.uuid(), version: Version, commit: Commit, source: Source.nullable(), kind: z.enum(["trial", "release"]).optional(),
+    slot: z.uuid(), version: Version, commit: Commit, source: Source.nullable(), kind: z.enum(["trial", "release"]).optional(), digest: Digest.optional(),
   }).optional(),
   history: z.array(BuildChange).max(50).optional(),
   home: Folder.nullable().default(null),
@@ -70,7 +74,7 @@ export const Installation = z.strictObject({
 });
 export type Installation = z.infer<typeof Installation>;
 
-const Registry = z.strictObject({ version: z.literal(1), installations: z.array(Installation) });
+const Registry = z.strictObject({ version: z.literal(1), installations: z.array(Installation), retained: z.array(Installation).default([]) });
 const maxBytes = 1024 * 1024;
 
 async function privateState(home: string) {
@@ -82,7 +86,7 @@ async function privateState(home: string) {
   return state;
 }
 
-export async function readRegistry(home: string): Promise<Installation[]> {
+async function registry(home: string) {
   let data: unknown;
   try {
     const file = join(await privateState(home), "installations.json");
@@ -90,7 +94,7 @@ export async function readRegistry(home: string): Promise<Installation[]> {
       if (error.code === "ENOENT") return null;
       throw error;
     });
-    if (!info) return [];
+    if (!info) return { installations: [] as Installation[], retained: [] as Installation[] };
     if (!info.isFile() || info.size > maxBytes) {
       throw new RpcError("invalid_registry", "Use a regular registry file no larger than 1 MiB.");
     }
@@ -106,15 +110,20 @@ export async function readRegistry(home: string): Promise<Installation[]> {
     const message = typeof index === "number" ? `Check installation record ${index + 1}.` : "Expected a version 1 installation registry.";
     throw new RpcError("invalid_registry", message);
   }
-  const rows = parsed.data.installations;
+  const rows = [...parsed.data.installations, ...parsed.data.retained];
   if (new Set(rows.map((row) => row.id)).size !== rows.length) {
     throw new RpcError("invalid_registry", "Each installation needs a different ID.");
   }
-  return rows.sort((a, b) => a.id.localeCompare(b.id));
+  parsed.data.installations.sort((a, b) => a.id.localeCompare(b.id));
+  return parsed.data;
+}
+
+export async function readRegistry(home: string): Promise<Installation[]> {
+  return (await registry(home)).installations;
 }
 
 // The registry is one file. Reserve IDs and ports under the same lock as publication.
-export async function withRegistry<T>(home: string, change: (rows: Installation[], save: () => Promise<void>) => Promise<T>): Promise<T> {
+export async function withRegistry<T>(home: string, change: (rows: Installation[], save: () => Promise<void>, retained: Installation[]) => Promise<T>): Promise<T> {
   const state = await privateState(home);
   const lock = join(state, "installations.lock");
   try {
@@ -124,9 +133,10 @@ export async function withRegistry<T>(home: string, change: (rows: Installation[
     throw error;
   }
   try {
-    const rows = await readRegistry(home);
+    const { installations: rows, retained } = await registry(home);
     return await change(rows, async () => {
-      const text = JSON.stringify({ version: 1, installations: rows }, null, 2) + "\n";
+      if (retained.some(old => rows.some(row => row.id === old.id))) throw new RpcError("taken", "This ID has retained app data.");
+      const text = JSON.stringify({ version: 1, installations: rows, retained: retained.length ? retained : undefined }, null, 2) + "\n";
       if (Buffer.byteLength(text) > maxBytes) throw new RpcError("invalid_registry", "The registry would exceed 1 MiB.");
       const temp = join(state, `installations-${crypto.randomUUID()}.tmp`);
       try {
@@ -136,7 +146,7 @@ export async function withRegistry<T>(home: string, change: (rows: Installation[
         await rm(temp, { force: true });
         throw error;
       }
-    });
+    }, retained);
   } finally {
     releaseLock(lock);
   }

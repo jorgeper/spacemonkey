@@ -6,6 +6,12 @@ import { inspectSource } from "./inspect.ts";
 const maxSize = 64 * 1024 * 1024;
 const privateName = /^(?:\.env.*|\.npmrc|\.git|node_modules|id_.*|credentials.*|secrets.*|.*\.(?:pem|key|p12|pfx|tfvars|kdbx))$/i;
 
+export function safePath(path: string, dependencies = false) {
+  return path.split("/").every(part => part && part.length <= 255 && !/[\\:*?"<>|\x00-\x1f\ufffd]|[. ]$/.test(part) &&
+    (!privateName.test(part) || (dependencies && part === "node_modules")) &&
+    !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(part));
+}
+
 export async function git(folder: string, args: string[], input?: Buffer) {
   const child = Bun.spawn([
     "git", "--no-optional-locks", "--no-lazy-fetch", "--no-replace-objects", "-C", folder, ...args,
@@ -46,9 +52,7 @@ export async function commitFiles(folder: string, commit: string, paths: string[
   const files = tree.toString().split("\0").filter(Boolean).map((line) => {
     const match = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)\t(.+)$/.exec(line);
     const path = match?.[3];
-    if (!path || path.split("/").some((part) =>
-      !part || /[\\:\x00-\x1f\ufffd]|[. ]$/.test(part) || privateName.test(part) ||
-      /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(part))) {
+    if (!path || !safePath(path)) {
       throw new RpcError("invalid", "The snapshot contains a link, private file or unsupported file name.");
     }
     const bytes = Number(match[2]);

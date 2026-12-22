@@ -96,7 +96,7 @@ function installation(app: Installation, editable: boolean) {
   }
   const release = snapshot.kind === "release";
   const update = button(release ? "Review local trial" : "Check local update", () => checkUpdate(update, release));
-  actions.append(update);
+  if (app.source) actions.append(update);
   if (previous) {
     const rollback = button("Roll back", async () => {
       if (await ask({

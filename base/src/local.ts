@@ -1,6 +1,19 @@
 import { writeFile } from "node:fs/promises";
 import { ensureHome, ensureToken, paths, RpcError } from "../../src/index.ts";
 
+export function freePorts() {
+  const options = { hostname: "127.0.0.1", port: 0, socket: { data() {} } };
+  const core = Bun.listen(options);
+  try {
+    const page = Bun.listen(options);
+    const pair = { corePort: core.port, pagePort: page.port };
+    page.stop(true);
+    return pair;
+  } finally {
+    core.stop(true);
+  }
+}
+
 export function checkPort(port: number) {
   try {
     const listener = Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } });

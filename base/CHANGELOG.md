@@ -4,6 +4,7 @@
 
 ### Added
 
+- Library finds accessible `spacemonkey-app` repositories. Install and update from verified release bundles without Git or a dependency cache, and explicitly reconnect kept data when reinstalling.
 - Open Network for Local, Tailscale and Dev Tunnel details. Connect supported apps for a Manage session, disconnect each route separately and review network activity without replacing existing routes.
 - Installation now includes Releases and diagnostics. Verify a matching published app package against a local tag before installing it, keep the previous build for rollback and restore data separately in Backups. Open the app's own Admin pages in a new tab.
 - Choose an app for grouped Installation, Backups, Source and Issues pages. The app list uses Tofu's standard page width. Slower pages show shimmering placeholders shaped like their content and stay visible during refresh. Copy full paths from compact rows and open GitHub links in new tabs.

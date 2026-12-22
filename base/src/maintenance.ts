@@ -76,7 +76,7 @@ async function move(from: string, to: string) {
   }
 }
 
-type Change = { folder: string; version: string; commit: string; source: Installation["source"]; kind?: "trial" | "release" };
+type Change = { folder: string; version: string; commit: string; source: Installation["source"]; kind?: "trial" | "release"; digest?: string };
 
 async function switchBuild(base: string, row: Installation, save: () => Promise<void>, app: TrialProcess, next: Change, rollback: boolean) {
   if (!row.backups || !row.backupFolder || !app.canBackup) {
@@ -90,7 +90,7 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
   const saved = stateBackups(row.backupFolder, app.home, row.id, row.name, app.version, app.commit);
   const kind = next.kind ?? "trial";
   const previous = { slot: crypto.randomUUID(), version: app.version, commit: app.commit, source: row.source,
-    kind: row.snapshot?.kind === "release" ? "release" as const : "trial" as const };
+    digest: row.snapshot?.digest, kind: row.snapshot?.kind === "release" ? "release" as const : "trial" as const };
   const archive = buildFolder(app, previous.slot);
   const trial = join(app.root, "trial.json");
   const receipt = join(app.root, "started.json");
@@ -123,7 +123,7 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
     await rm(receipt);
     undo.push(() => writeFile(receipt, oldReceipt));
     row.source = next.source;
-    row.snapshot = { folder: app.folder, kind, version: next.version, commit: next.commit };
+    row.snapshot = { folder: app.folder, kind, version: next.version, commit: next.commit, digest: next.digest };
     row.previous = previous;
     replacement = await trialProcess(base, row);
     await replacement.start();
@@ -177,11 +177,12 @@ function changeBuild(base: string, id: string, request: Update | { commit: strin
         let next: Change;
         if ("release" in request) {
           const { release, build } = request;
-          if (release.installed !== app.commit || build.name !== row.name || build.folder !== row.source?.folder) {
+          if (release.installed !== app.commit || build.name !== row.name || build.folder !== row.source?.folder ||
+            (row.repository && release.repository !== row.repository)) {
             throw new RpcError("changed", "The installation changed. Check releases again.");
           }
           await writeFiles(folder, build.files);
-          next = { folder, version: release.version, commit: build.commit, source: row.source, kind: "release" };
+          next = { folder, version: release.version, commit: build.commit, source: row.source, kind: "release", digest: release.digest };
         } else {
           if (request.expected && (row.source?.folder !== request.folder || app.commit !== request.expected.installed)) {
             throw new RpcError("changed", "The installation changed. Check for an update again.");
@@ -194,7 +195,7 @@ function changeBuild(base: string, id: string, request: Update | { commit: strin
           next = { folder, version: staged.app.declaredVersion, commit: staged.commit, source, kind: "trial" };
         }
         if (next.commit === app.commit && next.kind === row.snapshot?.kind) return row;
-        await installDependencies(folder);
+        if (!("release" in request && request.build.portable)) await installDependencies(folder);
         await switchBuild(base, row, save, app, next, false);
       } finally {
         await rm(folder, { recursive: true, force: true, maxRetries: 3 });
@@ -253,7 +254,7 @@ export const maintenance = {
   "app.uninstall": method({
     about: "Stop and remove a manual trial's builds. Keep its home and backups.",
     input: target.extend({ installed: FullCommit.optional() }), output: Installation, changes: true,
-    run: (ctx, { id, installed }) => track(ctx, id, "uninstall", () => withTrial(ctx.home, id, async (row, save, app, rows) => {
+    run: (ctx, { id, installed }) => track(ctx, id, "uninstall", () => withTrial(ctx.home, id, async (row, save, app, rows, retained) => {
       checkSelection(ctx, installed, app);
       if (row.startup !== "manual") throw new RpcError("invalid", "Switch startup to manual before uninstalling.");
       const wasRunning = await app.current();
@@ -265,6 +266,7 @@ export const maintenance = {
         moved = true;
         await observe(row, null);
         rows.splice(rows.indexOf(row), 1);
+        if (row.repository) retained.push({ ...row, previous: undefined });
         await save();
       } catch (error) {
         if (moved) await move(retired, app.folder);

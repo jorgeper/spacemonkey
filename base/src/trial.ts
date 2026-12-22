@@ -105,12 +105,12 @@ export function checkSelection(ctx: Ctx, installed: string | undefined, app: Tri
 }
 
 export function withTrial(base: string, id: string,
-  change: (row: Installation, save: () => Promise<void>, app: TrialProcess, rows: Installation[]) => Promise<Installation>) {
-  return withRegistry(base, async (rows, save) => {
+  change: (row: Installation, save: () => Promise<void>, app: TrialProcess, rows: Installation[], retained: Installation[]) => Promise<Installation>) {
+  return withRegistry(base, async (rows, save, retained) => {
     const row = rows.find((entry) => entry.id === id);
     if (!row) throw new RpcError("not_found", "No installation is recorded with that ID.");
     try {
-      return await change(row, save, await trialProcess(base, row), rows);
+      return await change(row, save, await trialProcess(base, row), rows, retained);
     } catch (error) {
       if (error instanceof RpcError) throw error;
       if (error instanceof SyntaxError || (error instanceof Error && "code" in error)) {

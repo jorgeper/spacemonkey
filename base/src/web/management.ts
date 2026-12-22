@@ -44,7 +44,7 @@ async function review(selection: Review, machine: string, trigger: HTMLButtonEle
     const commit = await call<string>("app.verify", selection);
     if (await ask({
       title: `Install v${selection.version} for ${selection.id} on this computer?`,
-      body: `${selection.repository} · ${machine} · ${commit.slice(0, 12)}. The local tag matches the published SHA-256. ` +
+      body: `${selection.repository} · ${machine} · ${commit.slice(0, 12)}. The package matches the published SHA-256. ` +
         `Replace ${selection.installed.slice(0, 12)}, back up app data and run the release for a health check. ` +
         "Only continue if you trust this publisher. The current code becomes the rollback build.",
       ok: "Install release",
@@ -62,7 +62,7 @@ export async function releasePage(app: Installation, perform?: Perform) {
   const installed = snapshot?.commit;
   let repository: string | null;
   try {
-    ({ repository } = await call<Source>("app.source", { id }));
+    repository = app.repository ?? (await call<Source>("app.source", { id })).repository;
   } catch (error) {
     if (!(error instanceof CallError) || error.code !== "unavailable") throw error;
     return settingsGroup("Published releases", [], error.message);
@@ -74,7 +74,8 @@ export async function releasePage(app: Installation, perform?: Perform) {
     check.setAttribute("aria-busy", "true");
     try {
       const { builds, machine } = await call<Releases>("app.releases", { id, repository });
-      const rows = builds.map(({ version, published, prerelease, digest }) => {
+      const rows = builds.map(({ version, published, prerelease, digest, download }) => {
+        if (app.repository && !download) digest = null;
         const current = snapshot?.kind === "release" && version === snapshot.version;
         const row = detail(`v${version}`, `${prerelease ? "Pre-release" : "Release"} · ${new Date(published).toLocaleDateString()}`, {
           status: current ? "Installed version" : digest ? "Package found" : "No matching package",
@@ -88,7 +89,7 @@ export async function releasePage(app: Installation, perform?: Perform) {
         return row;
       });
       box.replaceChildren(settingsGroup(`Published releases · ${machine ?? "Unsupported platform"}`, rows,
-        rows.length ? "Base checks the local tag against the published package before offering installation." : "No recent published app versions."), bar);
+        rows.length ? "Base checks the package against GitHub's digest before offering installation." : "No recent published app versions."), bar);
     } catch (error) {
       box.replaceChildren(node("p", "problem", error instanceof CallError ? error.message : "Release check failed."), bar);
     } finally {

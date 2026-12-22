@@ -6,6 +6,7 @@ import { connect, editSource } from "./development.ts";
 import { inspectSource, SourceReport } from "./inspect.ts";
 import { inventory } from "./inventory.ts";
 import { install } from "./install.ts";
+import { library } from "./library.ts";
 import { maintenance } from "./maintenance.ts";
 import { networkMethods } from "./network.ts";
 import { startupMethod } from "./startup.ts";
@@ -21,6 +22,7 @@ export const def: AppDef = {
   migrations: [activityStore],
   methods: {
     ...inventory,
+    ...library,
     ...trials,
     ...maintenance,
     "app.network": network.network,

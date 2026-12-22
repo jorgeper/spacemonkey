@@ -4,6 +4,7 @@ import { method, RpcError } from "../../src/index.ts";
 import { scaffold } from "../../src/new.ts";
 import { track } from "./activity.ts";
 import { installLocalTrial } from "./install.ts";
+import { freePorts } from "./local.ts";
 import { Installation } from "./registry.ts";
 import { checkoutHead, copyCommit } from "./snapshot.ts";
 
@@ -67,22 +68,9 @@ def.permissions = {
     about: "Install the generated trial in this temporary Base home.",
     changes: true, input: z.strictObject({ id: z.literal("notes"), confirm: z.literal(true) }), output: Installation,
     async run(ctx, { id }) {
-      const row = await track(ctx, id, "install", () => installLocalTrial(ctx.home, ctx.clock, { id, folder, ...ports() }, commit));
+      const row = await track(ctx, id, "install", () => installLocalTrial(ctx.home, ctx.clock, { id, folder, ...freePorts() }, commit));
       git(folder, "switch", "main");
       return row;
     },
   });
-}
-
-function ports() {
-  const options = { hostname: "127.0.0.1", port: 0, socket: { data() {} } };
-  const core = Bun.listen(options);
-  try {
-    const page = Bun.listen(options);
-    const pair = { corePort: core.port, pagePort: page.port };
-    page.stop(true);
-    return pair;
-  } finally {
-    core.stop(true);
-  }
 }

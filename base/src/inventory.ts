@@ -48,7 +48,7 @@ export function diagnostics(rows: Installation[]): Finding[] {
     if (source) {
       claim("source", folderKey(source.folder));
       if (!source.declaredVersion) report("missing", "Source version is not recorded.");
-    } else if (snapshot?.kind !== "preview") {
+    } else if (snapshot?.kind !== "preview" && !row.repository) {
       report("missing", "Source checkout is not recorded.");
     }
     if (snapshot) {

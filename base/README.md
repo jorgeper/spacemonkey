@@ -404,3 +404,20 @@ Rollback switches code, **not data**. One previous build is kept.
 Switch startup to manual before uninstalling. Record the home and backup
 paths first. Their parent folder stays reserved: reinstalling with the same
 ID will not silently adopt or overwrite retained data.
+
+## Release bundles
+
+On the build computer, with a trusted tagged app and its frozen production dependencies cached, run
+`bun base/src/releases.ts <checkout> notes 0.1.0 windows-x64 --bundle` from the kit root.
+Build separately on each target OS and architecture. This only writes the package. Review its contents
+before separately publishing it on the matching GitHub Release. Set the `spacemonkey-app` repository topic.
+
+On the target, Base uses its own Bun runtime and a signed-in GitHub CLI. `library list` finds accessible
+repositories; `library releases` reads the default branch manifest and recent releases. `app install`
+requires the repository, app name, installation ID, version, exact GitHub SHA-256 digest and confirmation.
+Base verifies the bytes, platform and manifest and installs stopped. No Git clone, package install or
+install scripts run on the target. A digest checks integrity, not publisher trust: starting or updating
+executes the publisher's code as your OS account. Only install from trusted repositories.
+
+Uninstall keeps the home and backups. To reconnect them, choose the same ID, repository and exact release
+with reuse confirmed. If it isn't available, keep the old home and choose a new ID for a fresh installation.

@@ -123,7 +123,7 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
     if (kind === "installation" && !row.sourceOnly) return { title: `${label} · Installation`, icon: "server", draw: frame => load(frame, async () => {
       const [app, report, logs] = await Promise.all([status(), paths(), activity(id, frame, "Installation")]);
       const { actions, settings } = controls.installation(app, editable);
-      const releases = app.source && app.snapshot?.kind !== "preview" ? [settingsGroup("Versions", [
+      const releases = (app.source || app.repository) && app.snapshot?.kind !== "preview" ? [settingsGroup("Versions", [
         pageRow({ name: "Releases", icon: "download", sub: "Published packages, release notes and local trial" },
           () => frame.push({ kind: "releases", about: id })),
       ])] : [];
