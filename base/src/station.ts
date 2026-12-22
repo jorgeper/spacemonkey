@@ -2,13 +2,13 @@ import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { type AppDef, BrowserSessions, type Core, method, RpcError, start, type Table } from "../../src/index.ts";
+import { type AppDef, BrowserSessions, type Core, loadConfig, method, RpcError, start, type Table } from "../../src/index.ts";
 import { reveal } from "./locations.ts";
 import { networkMethods } from "./network.ts";
 import { hash } from "./package.ts";
 import { checkAgent, pairing } from "./pairing.ts";
 import { pageHeaders } from "./preview.ts";
-import { host, providerStatus } from "./providers.ts";
+import { host, providerStatus, TailnetHost } from "./providers.ts";
 import { Folder } from "./registry.ts";
 import { windowsTask } from "./startup.ts";
 
@@ -157,6 +157,12 @@ export function station(def: AppDef) {
   };
   async function launch(home: string, network: Mode) {
     mode = network;
+    const config = loadConfig(home);
+    const web = z.object({ tailnet_host: TailnetHost.optional() }).optional().safeParse(config.values.web);
+    if (network === "tailscale" && (config.problem || !web.success)) {
+      throw new RpcError("invalid", "Check config.toml. Use a full Tailscale DNS name without a scheme, path or port for web.tailnet_host.");
+    }
+    const dedicated = network === "tailscale" && web.data?.tailnet_host;
     const server = await start(app, home);
     core = server.core;
     let connection: Awaited<ReturnType<typeof host>> | undefined;
@@ -173,7 +179,10 @@ export function station(def: AppDef) {
       const port = server.pagePort!;
       local = `http://127.0.0.1:${port}`;
       sessions = new BrowserSessions(join(home, "state"), def.name, port);
-      if (network !== "local") {
+      if (dedicated) {
+        // A dedicated node owns its Serve configuration independently of the Base process.
+        remote = `https://${dedicated.toLowerCase()}`;
+      } else if (network !== "local") {
         const status = await providerStatus(network, port);
         if (status.state !== "ready") throw new RpcError("unavailable", `Check ${network}: ${status.state}. No route was replaced.`);
         connection = await host(network, port, "address" in status ? status.address : undefined);

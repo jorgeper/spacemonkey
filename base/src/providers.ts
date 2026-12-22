@@ -14,7 +14,7 @@ async function inspect(executable: string, ...args: string[]) {
   return text;
 }
 
-const Host = z.string().regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net$/i);
+export const TailnetHost = z.string().regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net$/i);
 const Web = z.record(z.string(), z.object({
   Handlers: z.record(z.string(), z.object({ Proxy: z.string().optional() })),
 }));
@@ -24,7 +24,7 @@ const Config = z.object({
 });
 
 export function tailRoute(host: string, config: unknown, pagePort: number) {
-  const dns = Host.parse(host);
+  const dns = TailnetHost.parse(host);
   const parsed = Config.extend({ Foreground: z.record(z.string(), Config).nullish() }).parse(config);
   const occupied = new Set<string>();
   for (const entry of [parsed, ...Object.values(parsed.Foreground ?? {})]) {

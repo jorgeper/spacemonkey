@@ -90,6 +90,35 @@ test("a Base host needs an operator link and separate automation permission, and
   }
 });
 
+test("a dedicated tailnet host uses only the configured HTTPS name without changing machine Serve", async () => {
+  const home = prepare();
+  const status = spyOn(providers, "providerStatus").mockResolvedValue({ state: "conflict" });
+  const config = join(home, "config.toml");
+  try {
+    writeFileSync(config, '[web]\ntailnet_host = "https://base.example.ts.net/path"\n');
+    await expect(host().launch(home, "tailscale")).rejects.toMatchObject({ code: "invalid" });
+    writeFileSync(config, '[web]\ntailnet_host = "base.example.ts.net"\n');
+    const page = await host().launch(home, "tailscale");
+    try {
+      const local = `http://127.0.0.1:${page.server.pagePort}`;
+      const link = new URL(String(await page.server.core.call(OWNER, "station.link", {})));
+      expect(link.origin).toBe("https://base.example.ts.net");
+      const headers = { origin: link.origin, "x-forwarded-host": link.host };
+      expect((await login(local, link.hash.slice(1), headers)).status).toBe(403);
+      const approved = { ...headers, "tailscale-user-login": "member" };
+      const signed = await login(local, link.hash.slice(1), approved);
+      expect(signed.status).toBe(204);
+      const cookie = signed.headers.get("set-cookie")!;
+      expect((await rpc(local, cookie, "app.list", approved)).status).toBe(200);
+      expect((await rpc(local, cookie, "app.list", { ...approved, "x-forwarded-host": "other.example.ts.net" })).status).toBe(403);
+    } finally { await page.close(); }
+    expect(status).not.toHaveBeenCalled();
+  } finally {
+    status.mockRestore();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("a private host binds HTTPS sessions to the chosen origin and Tailscale identity, never the core", async () => {
   const home = prepare();
   const address = "https://notes.example.ts.net:8443";

@@ -30,6 +30,14 @@ signed in on the target. Only development needs Git.
    current host, use `station stop --confirm` or Ctrl+C. Apps keep running;
    host-owned routes end. Recheck addresses after a restart.
 
+**Dedicated tailnet name.** If you already have a private Tailscale node for Base,
+set `tailnet_host = "base.example.ts.net"` under `[web]` in the home’s `config.toml`,
+using the actual DNS name of that node. With this setting `host tailscale` trusts
+only that HTTPS name for remote access and leaves Serve to the separate node.
+Point its private HTTPS route at the loopback page (default port 4891), never
+the core. Verify the address before opening a link. Remove the setting and
+restart to return to automatic machine Serve.
+
 **Computers.** On another computer run setup and `host tailscale` as above.
 In a second terminal run `.\base.cmd computer invite --confirm`. Paste the
 invitation directly into Computers on the controlling Base. This authorizes

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Base can use an existing dedicated Tailscale node's HTTPS name without changing this computer's Serve routes.
 - Run an operator page locally or through a private provider, optionally at Windows sign-in. Pair Tailscale computers, install from Library, choose development worktrees and provision new projects. Base skills use the same permission-checked operations.
 - Library finds accessible `spacemonkey-app` repositories. Install and update from verified release bundles without Git or a dependency cache, and explicitly reconnect kept data when reinstalling.
 - Open Network for Local, Tailscale and Dev Tunnel details. Connect supported apps for a Manage session, disconnect each route separately and review network activity without replacing existing routes.
