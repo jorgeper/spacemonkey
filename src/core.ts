@@ -94,8 +94,6 @@ export type AppDef = {
   web?: string;
   /** Who a request on the page port comes from. Left out, nobody can call through the page port. */
   identify?: Identify;
-  /** Proxies this app supports on its page. Dev Tunnel needs the app's own sign-in gate, not proxy identity headers. */
-  pageProxies?: readonly ("tailscale" | "dev-tunnel")[];
   /**
    * The sentence a caller is told when they may not call a method (or it does not exist, for anyone but the
    * owner). Left out, "You may not do that."
