@@ -8,10 +8,12 @@ import type { Perform } from "./management.ts";
 import { button, load, node } from "./ui.ts";
 
 function field(label: string, value = "") {
-  const row = node("label", "t-row");
+  const row = node("div", "t-row");
+  const field = node("label", "t-row-main");
   const input = node("input", "t-input");
   input.value = value;
-  row.append(node("span", "t-row-main", label), input);
+  field.append(node("span", "t-label", label), input);
+  row.append(field);
   return { row, input };
 }
 

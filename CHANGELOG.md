@@ -5,7 +5,7 @@
 ### Added
 
 - Base supports a dedicated tailnet name for its private Windows page.
-- Run Base as a Windows host, pair computers over Tailscale and manage installations from the browser, CLI or authorized MCP tools. Set up development clones and new projects separately from installed code.
+- Run Base as a Windows host, pair computers over Tailscale and manage installations from the browser, CLI or authorized MCP tools. Set up development clones and new projects separately from installed code. Pairing, installation and development forms show labels above their inputs so they stay readable in narrow panels.
 - Base can discover apps by GitHub topic and install a release with its dependencies, without a checkout. Reinstall the same bundle to reconnect retained data and backups.
 - Apps can opt in to temporary, independent Tailscale Serve and authenticated Dev Tunnel routes in Base. Network keeps the local page available and links to the app's own access controls.
 - Review published app packages in Base, verify a local tag against the matching GitHub release, and switch between releases and trials with a backup and rollback. App Admin links open diagnostics, storage, permissions and audit in the app itself.
