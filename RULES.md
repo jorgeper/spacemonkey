@@ -43,7 +43,7 @@ is changed in the kit, released, and the app's pin is moved.
 
 | | It is | The app's part |
 |---|---|---|
-| Installing | `<app> install` from a worktree, `main` or a release; `rollback`; `start`, `stop`, `restart` | none: no install, set-up, update or deploy script, no launcher in `bin`, and no command of its own under one of the kit's names |
+| Installing | `<app> install` from a worktree, `main` or a release; `rollback`; `start`, `stop`, `restart` | none: no install, set-up, trial, update or deploy script, no launcher in `bin`, and no command of its own under one of these names, or `setup`, `startup`, `network` or `serve` |
 | Start at sign-in | `<app> startup on` and `off` | none: no scheduled task of its own, and nothing put in the Startup folder |
 | The network | `<app> network local`, `tailscale` or `dev-tunnel` | none: no Tailscale or tunnel set-up of its own. An app that had one goes on as that device with `network tailscale --from <folder>` |
 | Sign-in | Tailscale's word on a tailnet, else a one-time link (`<app> web link`) and a browser session. Someone not signed in is shown how at any page, and the app's `routes` are not asked about them | none: no `identify`, unless the app sits behind a sign-in proxy of its own. An address anyone may ask for is named in `anyone` |
@@ -125,7 +125,9 @@ middle four fifths), `apple-touch-icon.png` (180px) and `manifest.webmanifest`, 
 manifest, `icon.svg` and `apple-touch-icon.png`. A new app has all of them, drawn from its name. Its own
 drawing replaces them under the same names. An app whose drawing is a picture, with no line drawing to
 make an SVG from, keeps the same names all the same: its `icon.svg` carries the picture inside it, as an
-`<image>` of the 192px file, so the bar and the browser name what every app names.
+`<image>` whose address is the 192px picture itself, written out as data (`data:image/png;base64,…`). The
+bar and the browser then name what every app names; an SVG shown as a picture loads no other file, so one
+that only links to the PNG shows nothing.
 
 ## Working on it
 

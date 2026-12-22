@@ -60,81 +60,160 @@ test("an app may be on a newer Tofu than the kit's, for a part that was just add
 
 test("a bar that names no logo is said, since it would show a letter whatever icon the app has", () => {
   const dir = fresh();
-  expect(readFileSync(join(dir, "src/web/index.html"), "utf8")).toContain('<tofu-shell name="Photos" logo="/icon.svg">');
   const page = readFileSync(join(dir, "src/web/index.html"), "utf8");
+  expect(page).toContain('<tofu-shell name="Photos" logo="/icon.svg">');
   put(dir, "src/web/index.html", page.replace(' logo="/icon.svg"', ""));
   expect(ids(dir)).toEqual(["bar-logo"]);
   expect(check(dir).findings[0]!.says).toBe("Its bar shows a letter, not the app's icon.");
   // A picture put in the bar's logo slot is shown, so the bar shows no letter: what departs is how it is named.
-  put(dir, "src/web/index.html", page.replace(' logo="/icon.svg">', '>\n      <img slot="logo" src="./photos.png" alt="">'));
-  expect(ids(dir)).toEqual(["bar-logo"]);
-  expect(check(dir).findings[0]!.says).toBe('Its bar takes its picture from a `slot="logo"` child, not from `logo="/icon.svg"`.');
-  // A page with a bar of its own, and no shell at all.
+  for (const slot of ['slot="logo"', "slot=logo"]) {
+    put(dir, "src/web/index.html", page.replace(' logo="/icon.svg">', `>\n      <img ${slot} src="./photos.png" alt="">`));
+    expect(ids(dir)).toEqual(["bar-logo"]);
+    expect(check(dir).findings[0]!.says).toBe('Its bar takes its picture from a `slot="logo"` child, not from `logo="/icon.svg"`.');
+  }
+});
+
+test("a page with no shell has a bar of its own, unless its code makes the shell", () => {
+  const dir = fresh();
+  const page = readFileSync(join(dir, "src/web/index.html"), "utf8");
   put(dir, "src/web/index.html", page.replace(/<tofu-shell[^>]*>/, '<header class="t-bar">Photos</header>').replace("</tofu-shell>", ""));
   expect(ids(dir)).toEqual(["bar"]);
+  // What a shell made in code is given cannot be read, so nothing is said of it.
+  put(dir, "src/web/frame.ts", 'document.body.append(document.createElement("tofu-shell"));\n');
+  expect(ids(dir)).toEqual([]);
 });
 
-test("a page that hears the theme change has no theme choice of its own; one that sets it, or offers it, has", () => {
+test("a page that hears the theme change, or reads which one is on, has no theme choice of its own", () => {
   const dir = fresh();
   // The only way a page that draws on a canvas has to follow the theme.
-  put(dir, "src/web/plot.ts", 'addEventListener("tofu-theme", () => redraw());\ndeclare function redraw(): void;\n');
-  expect(ids(dir)).toEqual([]);
-  put(dir, "src/web/plot.ts", 'import { setTheme } from "tofu";\nsetTheme("dark");\n');
-  expect(ids(dir)).toEqual(["own-theme"]);
-  put(dir, "src/web/plot.ts", "export {};\n");
-  // A menu in the page itself. The page's root may still say which theme is on.
+  put(dir, "src/web/plot.ts", 'addEventListener("tofu-theme", () => redraw());\nconst dark = localStorage.getItem("tofu-theme") === "dark" || document.documentElement.dataset.theme === "dark";\ndeclare function redraw(): void;\n');
+  // The page's root, and a part of the page, may say which theme is on.
   const page = readFileSync(join(dir, "src/web/index.html"), "utf8");
-  put(dir, "src/web/index.html", page.replace('<html lang="en">', '<html lang="en" data-theme="dark">'));
+  put(dir, "src/web/index.html", page.replace('<html lang="en">', '<html lang="en" data-theme="dark">').replace("<body>", '<body data-theme="dark">').replace('<main class="t-page">', '<main class="t-page" data-themed="yes">'));
+  // A view shown inside another program takes that program's theme.
+  put(dir, "src/web/inside.ts", "export const follow = (host: { theme?: string }) => {\n  if (host.theme) document.documentElement.dataset.theme = host.theme;\n};\n");
   expect(ids(dir)).toEqual([]);
-  put(dir, "src/web/index.html", page.replace('<main class="t-page">', '<button class="t-menu-item" data-theme-choice="dark">Dark</button>\n      <main class="t-page">'));
-  expect(ids(dir)).toEqual(["own-theme-menu"]);
 });
 
-test("a launcher, commands under the kit's names, a Startup-folder start and a version written out are found", () => {
+test("a page that sets the theme, or offers a choice of it, has one of its own", () => {
+  const sets = ['import { setTheme } from "tofu";\nsetTheme("dark");\n', 'localStorage.setItem("tofu-theme", "dark");\n'];
+  for (const code of sets) {
+    const dir = fresh();
+    put(dir, "src/web/theme.ts", code);
+    expect(check(dir).findings.map((f) => `${f.id}: ${f.says}`)).toEqual(["own-theme: It has a theme choice of its own (`src/web/theme.ts`)."]);
+  }
+  // A menu written in the page itself, and a script there.
+  const offers = ['<button class="t-menu-item" data-theme-choice="dark">Dark</button>', '<select id="theme"><option>Dark</option></select>', '<script>setTheme("dark")</script>'];
+  for (const markup of offers) {
+    const dir = fresh();
+    put(dir, "src/web/index.html", readFileSync(join(dir, "src/web/index.html"), "utf8").replace('<main class="t-page">', `${markup}\n      <main class="t-page">`));
+    expect(check(dir).findings.map((f) => `${f.id}: ${f.says}`)).toEqual(["own-theme: It has a theme choice of its own (`src/web/index.html`)."]);
+  }
+});
+
+test("a launcher in bin is found, and what is no launcher there is not", () => {
   const dir = fresh();
   put(dir, "bin/photos.cmd", '@echo off\r\nbun "%~dp0..\\src\\main.ts" %*\r\n');
   put(dir, "bin/photos", '#!/bin/sh\nexec bun "$(dirname "$0")/../src/main.ts" "$@"\n');
-  put(dir, "scripts/setup.ts", "export {};\n");
-  put(dir, "scripts/trial.ts", "export {};\n");
-  put(dir, "scripts/shortcut.ps1", "$startup = [Environment]::GetFolderPath('Startup')\n");
+  // A program of the app's own, a note, and a file that only keeps the folder.
+  put(dir, "bin/photos.ts", 'await import("../src/main.ts");\n');
+  put(dir, "bin/README", "What is in here.\n");
+  put(dir, "bin/.gitkeep", "");
+  const found = check(dir);
+  expect(found.findings.map((f) => f.id)).toEqual(["own-launcher"]);
+  expect(found.findings[0]!.says).toBe("It has a launcher of its own (`bin/photos`, `bin/photos.cmd`).");
+});
+
+test("a script named for setting up or trying the app is found, and one that only begins the same is not", () => {
+  const dir = fresh();
+  for (const file of ["scripts/setup.ts", "scripts/trial.ts", "scripts/try.ts", "scripts/setup-test-db.ts", "scripts/trial-balance.ts", "src/setup.ts"]) put(dir, file, "export {};\n");
+  const found = check(dir);
+  expect(found.findings.map((f) => f.id)).toEqual(["own-install"]);
+  expect(found.findings[0]!.says).toBe("It has scripts of its own for installing or updating (`scripts/setup.ts`, `scripts/trial.ts`, `scripts/try.ts`).");
+});
+
+test("a start at sign-in through the Startup folder is found, however the folder is named", () => {
+  const ways = [
+    ["scripts/shortcut.ps1", "$startup = [Environment]::GetFolderPath('Startup')\n"],
+    ["scripts/shortcut.ps1", "$startup = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)\n"],
+    ["scripts/shortcut.vbs.js", 'var startup = shell.SpecialFolders("Startup");\n'],
+    ["src/boot.ts", 'import { join } from "node:path";\nexport const startup = join(process.env.APPDATA ?? "", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");\n'],
+    ["scripts/open.cmd", "explorer shell:startup\r\n"],
+  ] as const;
+  for (const [file, code] of ways) {
+    const dir = fresh();
+    put(dir, file, code);
+    expect(ids(dir)).toEqual(["own-startup"]);
+  }
+});
+
+test("commands an app gives itself under the kit's names are found, and only those", () => {
+  const dir = fresh();
   put(
     dir,
     "src/runner.ts",
     [
-      "import type { AppDef } from \"spacemonkey\";",
-      "export function runner(def: AppDef): void {",
+      'import type { AppDef } from "spacemonkey";',
+      "export function runner(def: AppDef, more: AppDef[\"commands\"]): void {",
       "  def.commands = {",
-      "    ...def.commands,",
-      "    start: { about: \"Start it.\", run: async () => { const stop = { serve: 1 }; return stop.serve; } },",
-      "    \"stop\": { about: \"Stop it.\", run: () => 0 },",
-      "    doctor: { about: \"Is it well?\", run: () => 0 },",
+      "    ...more,",
+      // A brace and a quote inside a regular expression, and a template that holds both, are not the table's.
+      '    doctor: { about: "Is it well?", run: (args) => (/^\\{/.test(args[0] ?? "") || /"/g.test(`${args.length} { "`) ? 1 : 0) },',
+      '    start: { about: "Start it.", run: async () => { const stop = { serve: 1 }; return stop.serve; } },',
+      '    "stop": { about: "Stop it.", run: () => 0 },',
+      '    ["restart"]: { about: "Again.", run: () => 0 },',
       "  };",
+      '  def.commands.install = { about: "Install it.", run: () => 0 };',
       "}",
-      "export const about = { version: \"1.4.0\" };",
+      // What the definition says after the table is not in it.
+      'export const def = { name: "photos", version: "none", network: 1, serve: true };',
       "",
     ].join("\n"),
   );
   const found = check(dir);
-  expect(found.findings.map((f) => f.id)).toEqual(["own-startup", "own-install", "own-command", "own-commands", "own-version"]);
-  expect(found.findings[1]!.says).toBe("It has scripts of its own for installing or updating (`scripts/setup.ts`, `scripts/trial.ts`).");
-  expect(found.findings[2]!.says).toBe("It has a launcher of its own (`bin/photos`, `bin/photos.cmd`).");
-  // Only the table's own names: not `doctor`, which is the app's, nor `serve`, which is inside a command.
-  expect(found.findings[3]!.says).toBe("It has commands of its own under the kit's names (`start`, `stop` in `src/runner.ts`): each takes the kit's place.");
-  expect(found.findings[4]!.says).toBe("It writes a version out in its code (`src/runner.ts`).");
-  // Commands of the app's own, and the program package.json names in bin, are the app's to have.
+  expect(found.findings.map((f) => f.id)).toEqual(["own-commands"]);
+  // Not `doctor`, which is the app's, nor `serve`, which is inside a command.
+  expect(found.findings[0]!.says).toBe("It has commands of its own under the kit's names (`install`, `start`, `stop`, `restart` in `src/runner.ts`): each takes the kit's place.");
+
+  // Commands of the app's own, and some other thing an app calls `commands`, whose entries are no commands.
   const own = fresh();
-  put(own, "bin/photos.ts", 'await import("../src/main.ts");\n');
   put(own, "src/extra.ts", 'export const commands = { doctor: { about: "Is it well?", run: () => 0 }, "web": { about: "", run: () => 0 } };\n');
+  put(own, "src/recorder.ts", 'export const commands = { start: "Begin recording", stop: { key: "s" } };\nexport const sent = { commands: { start: true, restart: 2 } };\n');
   expect(ids(own)).toEqual([]);
+  // One that is a command, and is looked at: the line is marked, and the mark is told.
+  put(own, "src/recorder.ts", "export const commands = {\n  // spacemonkey check: not own-commands. A recording is started, not the app.\n  start: { about: \"Begin recording.\", run: () => 0 },\n};\n");
+  const marked = check(own);
+  expect(marked.findings).toEqual([]);
+  expect(marked.marked).toEqual([{ id: "own-commands", file: "src/recorder.ts", line: 3 }]);
 });
 
-test("a package.json with no version, or no standard script, is said", () => {
+test("the names the check holds an app's commands to are commands the kit has", async () => {
+  const { KIT_COMMANDS } = await import("../src/check.ts");
+  const { run } = await import("../src/cli.ts");
+  const lines: string[] = [];
+  await run({ name: "photos", port: 4800, methods: {} }, ["help"], { out: (s) => void lines.push(s), err: (s) => void lines.push(s) }, { home: tmpEmptyDir() });
+  for (const name of KIT_COMMANDS) expect(lines.join("\n")).toMatch(new RegExp(`\\b${name}\\b`));
+});
+
+test("a version written out in the program is found", () => {
+  const dir = fresh();
+  put(dir, "src/about.ts", 'export const about = { name: "photos", version: "1.4.0" };\n');
+  const found = check(dir);
+  expect(found.findings.map((f) => f.id)).toEqual(["own-version"]);
+  expect(found.findings[0]!.says).toBe("It writes a version out in its code (`src/about.ts`).");
+});
+
+test("a package.json with no version, or no standard script that runs the check, is said", () => {
   const dir = fresh();
   const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   delete pkg.version;
   delete pkg.scripts.standard;
   writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
-  expect(ids(dir)).toEqual(["version", "standard-script"]);
+  expect(check(dir).findings.map((f) => `${f.id}: ${f.says}`)).toEqual(["version: `package.json` has no version.", "standard-script: It has no `standard` script."]);
+  pkg.version = "0.1.0";
+  pkg.scripts.standard = "bun test";
+  writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
+  expect(check(dir).findings.map((f) => `${f.id}: ${f.says}`)).toEqual(["standard-script: Its `standard` script does not run `spacemonkey check`."]);
 });
 
 test("each file a new app has is missed when it is gone", () => {
@@ -238,7 +317,7 @@ test("a word that is only named is passed over on a line the app marks, and the 
   expect(ids(dir)).toEqual(["own-network", "linux"]);
 });
 
-test("an app that reads the kit's sections of config.toml for its address or its administrator is found", () => {
+test("an app that reads the kit's sections of config.toml for its address, its ports or its administrator is found", () => {
   const dir = fresh();
   put(dir, "src/where.ts", 'import { loadConfig } from "spacemonkey";\nexport const host = (home: string) => (loadConfig(home).values.network as { host?: string } | undefined)?.host;\n');
   expect(ids(dir)).toEqual(["own-address"]);
@@ -248,6 +327,9 @@ test("an app that reads the kit's sections of config.toml for its address or its
   put(dir, "src/where.ts", 'import { loadConfig } from "spacemonkey";\nexport const port = (home: string) => (loadConfig(home).values.page as { port?: number } | undefined)?.port;\n');
   expect(ids(dir)).toEqual(["own-address"]);
   put(dir, "src/where.ts", 'export const port = (config: Record<string, { port?: number }>) => config["core"]?.port;\n');
+  expect(ids(dir)).toEqual(["own-address"]);
+  // Also when the sections are taken out of the config first.
+  put(dir, "src/where.ts", "export function ports(config: Record<string, unknown>) {\n  const { core, page } = config as { core?: { port?: number }; page?: { port?: number } };\n  return [core?.port, page?.port];\n}\n");
   expect(ids(dir)).toEqual(["own-address"]);
   // A page of the app's own making is not the kit's section.
   put(dir, "src/where.ts", "export const next = (values: { page: number }) => values.page + 1;\n");

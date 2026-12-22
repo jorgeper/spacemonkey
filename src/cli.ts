@@ -203,7 +203,8 @@ function commandOf(commands: Commands, args: readonly string[]): { name: string;
  * The app's command line: what `args` asks for, done, with the exit code. Every method is a command (its
  * name with spaces for dots), run by the core that is running; `serve`, `setup`, `mcp`, `help` and `version`
  * are the kit's own, and the app's `commands` (each named by one word or a few) come before its methods and
- * before the kit's own: an app may have its own `serve` or `help`. `--json` among a method's words prints its result as JSON.
+ * before the kit's own: an app may have its own `help`, and `spacemonkey check` says when one takes the place of a
+ * command that sets up, installs or runs the app. `--json` among a method's words prints its result as JSON.
  * Everything printed is made inert first (see `inert`): what is stored is never a terminal's instruction.
  */
 export async function run(def: AppDef, args: readonly string[], given: Io, target: Target = {}, system?: Sys): Promise<number> {

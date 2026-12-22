@@ -41,12 +41,16 @@ const shown = (pin: string): string => pin.replace(/\/\/[^/@\s]+@/, "//");
 const SKIPPED = new Set(["node_modules", "dist", "build", "coverage", "tests", "test"]);
 const CODE = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".sh", ".ps1", ".cmd", ".bat", ".service", ".plist"]);
 
-/** The app's own code and scripts, by path from its folder: not what it depends on, its tests or its documents. */
+/**
+ * The app's own code and scripts, by path from its folder: not what it depends on, its tests or its
+ * documents. What a page is written in counts as its code, under `src`.
+ */
 function ownCode(folder: string, dir = folder): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return name.startsWith(".") || SKIPPED.has(name) ? [] : ownCode(folder, path);
-    return CODE.has(extname(name)) ? [relative(folder, path).replaceAll("\\", "/")] : [];
+    const file = relative(folder, path).replaceAll("\\", "/");
+    return CODE.has(extname(name)) || (extname(name) === ".html" && file.startsWith("src/")) ? [file] : [];
   });
 }
 
@@ -124,12 +128,12 @@ function markedLines(body: string, id: string): Set<number> {
 }
 
 /**
- * Whether `pattern` is in the file as the check reads it. What it matches on a marked line is passed over,
- * and told in `marked`.
+ * The file as the check reads it, with what `pattern` matches on a marked line passed over, and told in
+ * `marked`.
  */
-function does(file: string, body: string, id: string, pattern: RegExp, marked: Marked[]): boolean {
+function unmarked(file: string, body: string, id: string, pattern: RegExp, marked: Marked[]): string {
   const lines = markedLines(body, id);
-  if (lines.size === 0) return pattern.test(asRead(file, body));
+  if (lines.size === 0) return asRead(file, body);
   const each = new RegExp(pattern.source, [...new Set(`${pattern.flags}gi`)].join(""));
   const kept = body.split("\n").map((line, i) => {
     if (!lines.has(i + 1)) return line;
@@ -138,8 +142,11 @@ function does(file: string, body: string, id: string, pattern: RegExp, marked: M
     if (without !== line) marked.push({ id, file, line: i + 1 });
     return without;
   });
-  return pattern.test(asRead(file, kept.join("\n")));
+  return asRead(file, kept.join("\n"));
 }
+
+/** Whether `pattern` is in the file as the check reads it, but for what an app marks. */
+const does = (file: string, body: string, id: string, pattern: RegExp, marked: Marked[]): boolean => pattern.test(unmarked(file, body, id, pattern, marked));
 
 /**
  * What an app does for itself that the kit does for every app: how it is recognised in the app's code, read
@@ -150,7 +157,8 @@ const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[
   {
     id: "own-startup",
     // A task, or something put in the folder Windows or macOS starts things from at sign-in.
-    pattern: /Register-ScheduledTask|New-ScheduledTask|\bschtasks\b|\blaunchctl\b|GetFolderPath\(\s*["'`]Startup["'`]|\bshell:startup\b|\bPrograms[\\/]+Startup\b|\bLaunchAgents\b/i,
+    pattern:
+      /Register-ScheduledTask|New-ScheduledTask|\bschtasks\b|\blaunchctl\b|\bLaunchAgents\b|\bshell:startup\b|GetFolderPath\(\s*["'`]Startup["'`]|SpecialFolder\]?::Startup\b|SpecialFolders\(\s*["'`]Startup["'`]|\bPrograms[\\/]+Startup\b|["'`]Programs["'`]\s*,\s*["'`]Startup["'`]/i,
     says: "has its own way of starting when you sign in",
     fix: "Remove it, and use `<app> startup on`.",
   },
@@ -163,8 +171,10 @@ const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[
   },
   {
     id: "own-address",
-    // The network and the administrator, or a port of the core or the page.
-    pattern: /\b(config|values)\s*(\.|\[\s*["'`])(network|admin)\b|\b(config|values)\s*\??\s*(\.|\[\s*["'`])(core|page)\b["'`\]\s]*\??\s*(\.|\[\s*["'`])port\b/,
+    // The network and the administrator; a port of the core or the page, read in one go or after the
+    // sections are taken out of the config.
+    pattern:
+      /\b(config|values)\s*(\.|\[\s*["'`])(network|admin)\b|\b(config|values)\s*\??\s*(\.|\[\s*["'`])(core|page)\b["'`\]\s]*\??\s*(\.|\[\s*["'`])port\b|\{[^{}]*\bcore\b[^{}]*\}\s*=\s*[^;\n]*\b(config|values)\b/,
     says: "works out its address, its ports or its administrator itself, from the kit's sections of config.toml",
     fix: "Remove it, and ask `installation()` from `spacemonkey`; an app with `permissions` leaves `admin`, `origin` and `provider` out.",
   },
@@ -176,51 +186,94 @@ const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[
   },
   {
     id: "own-theme",
-    // Setting the theme, or writing where it is kept. Hearing that it changed (the `tofu-theme` event) is not a
-    // choice: a page that draws on a canvas has no other way to follow it.
-    pattern: /\bthemePicker\s*\(|\bsetTheme\s*\(|\b(?:local|session)Storage\b[^;\n]*["'`]tofu-theme["'`]/,
+    // Setting the theme, in code or by writing where it is kept, or a control in the page that carries one.
+    // Hearing that it changed (the `tofu-theme` event) and reading which one is on are no choice: a page
+    // that draws on a canvas has no other way to follow it. Nor is saying on the page's root which theme is
+    // on: a view shown inside another program follows that program's.
+    pattern:
+      /\bthemePicker\s*\(|\bsetTheme\s*\(|\.setItem\(\s*["'`]tofu-theme["'`]|<[a-z][\w-]*\b[^>]*\sdata-theme-[\w-]+\s*=|<(?:button|option|input|a|li)\b[^>]*\sdata-theme\s*=|<(?:select|menu|fieldset)\b[^>]*\s(?:id|name)\s*=\s*["']?theme\b/i,
     says: "has a theme choice of its own",
     fix: "Remove it: the theme is in the kit's settings (`settings()` from `spacemonkey/settings`).",
   },
 ];
 
-/** A script that installs, sets up, updates or publishes the app by itself, by its file's name. */
-const OWN_INSTALL = /^(install|uninstall|setup|update|upgrade|deploy|tailnet|tailscale|startup|autostart|trial)\b/i;
+/**
+ * A script that installs, sets up, tries, updates or publishes the app by itself, by its file's name: one
+ * that begins with such a word, or is named `setup`, `trial` or `try` and nothing more.
+ */
+const OWN_INSTALL = /^(install|uninstall|update|upgrade|deploy|tailnet|tailscale|startup|autostart)\b|^(setup|trial|try)\.[a-z0-9]+$/i;
 
-/** The kit's own commands, as its `help` lists them. An app's command of the same name takes the kit's place. */
-const KIT_COMMANDS = new Set(["setup", "install", "rollback", "start", "stop", "restart", "startup", "network", "serve", "mcp", "help", "version"]);
+/** What a launcher in `bin` ends with. One with no ending is a script when it begins with `#!`. */
+const LAUNCHER_ENDINGS = [".cmd", ".bat", ".ps1", ".sh"];
 
 /**
- * The names in each `commands` table written in `code` (`commands: { … }` or `commands = { … }`): the keys of
- * that table itself, not of what is inside each command.
+ * The kit's commands that set an app up, install it and run it. An app's command of the same name takes the
+ * kit's place, so `<app> start` would run the app's own runner and not the installed copy.
+ */
+export const KIT_COMMANDS = ["setup", "install", "rollback", "start", "stop", "restart", "startup", "network", "serve"];
+
+/** Whether the `/` at `at` opens a regular expression: it does after an operator or an opening bracket, and divides after a value. */
+const opensRegex = (code: string, at: number): boolean => /(^|[(,=:[!&|?{};+\-*%<>~^]|\breturn|\btypeof)\s*$/.test(code.slice(Math.max(0, at - 24), at));
+
+/** Where the string, template or regular expression that opens at `at` ends: the place of its last character. */
+function literalEnd(code: string, at: number): number {
+  const open = code[at]!;
+  for (let i = at + 1; i < code.length; i++) {
+    const c = code[i]!;
+    if (c === "\\") i++;
+    else if (open === "`" && c === "$" && code[i + 1] === "{") i = closing(code, i + 1);
+    else if (open === "/" && c === "[") while (i < code.length && code[i] !== "]") i += code[i] === "\\" ? 2 : 1;
+    else if (c === open || (open !== "`" && c === "\n")) return i;
+  }
+  return code.length;
+}
+
+/** Where what begins at `at` ends when it is a string, a template, a regular expression or a comment; else `at`. */
+function passed(code: string, at: number): number {
+  const c = code[at]!;
+  if (c === '"' || c === "'" || c === "`") return literalEnd(code, at);
+  if (c !== "/") return at;
+  if (code[at + 1] === "/") return code.indexOf("\n", at) === -1 ? code.length : code.indexOf("\n", at);
+  if (code[at + 1] === "*") return code.indexOf("*/", at + 2) === -1 ? code.length : code.indexOf("*/", at + 2) + 1;
+  return opensRegex(code, at) ? literalEnd(code, at) : at;
+}
+
+/** The place of the bracket that closes the one at `at`. A bracket inside a string, a template or a regular expression is not one. */
+function closing(code: string, at: number): number {
+  let depth = 0;
+  for (let i = at; i < code.length; i++) {
+    const end = passed(code, i);
+    if (end !== i) i = end;
+    else if ("{[(".includes(code[i]!)) depth++;
+    else if ("}])".includes(code[i]!) && --depth === 0) return i;
+  }
+  return code.length;
+}
+
+/** Whether what follows a name in a table is a command: an object with a `run`, or a name for one made elsewhere. */
+function isCommand(code: string, at: number): boolean {
+  const rest = code.slice(at).trimStart();
+  if (rest.startsWith("{")) return /\brun\b\s*[:(]/.test(rest.slice(0, closing(rest, 0) + 1));
+  const named = /^[A-Za-z_$][\w$.]*/.exec(rest)?.[0];
+  return named !== undefined && !["true", "false", "null", "undefined"].includes(named);
+}
+
+/**
+ * The names of the commands an app gives itself in `code`: the entries of each `commands` table written in
+ * it (`commands: { … }` or `commands = { … }`) that are commands, and each one added by its name
+ * (`commands.start = …`). Only the table's own names: not what is inside a command, and not the names of
+ * some other thing an app calls `commands`, whose entries are no commands.
  */
 function commandNames(code: string): string[] {
-  const names: string[] = [];
+  const names = [...code.matchAll(/\bcommands\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*["'`]([^"'`]+)["'`]\s*\])\s*=(?!=)/g)].map((added) => added[1] ?? added[2]!);
   for (const table of code.matchAll(/\bcommands\s*[:=]\s*\{/g)) {
-    let depth = 1;
-    let key = true;
-    for (let i = table.index + table[0].length; i < code.length && depth > 0; i++) {
-      const c = code[i]!;
-      if (c === '"' || c === "'" || c === "`") {
-        const end = (() => {
-          for (let j = i + 1; j < code.length; j++) {
-            if (code[j] === "\\") j++;
-            else if (code[j] === c) return j;
-          }
-          return code.length;
-        })();
-        if (depth === 1 && key && /^\s*[:(]/.test(code.slice(end + 1))) names.push(code.slice(i + 1, end));
-        key = false;
-        i = end;
-      } else if (c === "{" || c === "[" || c === "(") depth++;
-      else if (c === "}" || c === "]" || c === ")") depth--;
-      else if (c === ",") key = depth === 1;
-      else if (depth === 1 && key && /[A-Za-z_$]/.test(c)) {
-        const word = /^[\w$]+/.exec(code.slice(i))![0];
-        if (/^\s*[:(,}]/.test(code.slice(i + word.length))) names.push(word);
-        key = false;
-        i += word.length - 1;
-      } else if (!/\s/.test(c)) key = false;
+    const open = table.index + table[0].length - 1;
+    const end = closing(code, open);
+    // One entry at a time: its name, then what it is, then on to the comma that ends it.
+    for (let i = open + 1; i < end; i++) {
+      const entry = /^\s*(?:(["'`])((?:(?!\1).)*)\1|\[\s*(["'`])((?:(?!\3).)*)\3\s*\]|([A-Za-z_$][\w$]*))\s*:/.exec(code.slice(i, end));
+      if (entry !== null && isCommand(code, i + entry[0].length)) names.push(entry[2] ?? entry[4] ?? entry[5]!);
+      for (i += entry?.[0].length ?? 0; i < end && code[i] !== ","; i++) i = "{[(".includes(code[i]!) ? closing(code, i) : passed(code, i);
     }
   }
   return names;
@@ -255,7 +308,8 @@ export function check(folder: string): Checked {
   if (patched.length > 0) find("patched", `It patches ${patched.map((p) => p.replace(/@.*/, "")).join(" and ")} in place.`, "Make the change in that package, release it, move the pin, and remove the patch.");
 
   if (typeof pkg.version !== "string" || pkg.version === "") find("version", "`package.json` has no version.", 'Add one (`"version": "0.1.0"`): it is the app\'s version, and a release is cut from it.');
-  if (!(pkg.scripts?.standard ?? "").includes("spacemonkey check")) find("standard-script", "It has no `standard` script.", 'Add `"standard": "spacemonkey check"` to the scripts in `package.json`.');
+  const standard = pkg.scripts?.standard;
+  if (!(standard ?? "").includes("spacemonkey check")) find("standard-script", standard === undefined ? "It has no `standard` script." : "Its `standard` script does not run `spacemonkey check`.", 'Make it `"standard": "spacemonkey check"`, in the scripts of `package.json`.');
 
   // What the repo says about itself.
   const agents = read("AGENTS.md");
@@ -280,22 +334,25 @@ export function check(folder: string): Checked {
     if (lacking.length > 0) find("icons", `Its page lacks ${lacking.map((f) => `\`${f}\``).join(", ")}.`, `Add ${lacking.length === 1 ? "it" : "them"} to \`${web}\`, as a new app has them.`);
     const unlinked = ["manifest.webmanifest", "icon.svg", "apple-touch-icon.png"].filter((file) => !page.includes(file));
     if (unlinked.length > 0) find("icon-links", `\`index.html\` does not name ${unlinked.map((f) => `\`${f}\``).join(", ")}.`, "Link each in its head, as a new app's page does.");
-    const shown = asRead(`${web}/index.html`, page);
-    const bar = /<tofu-shell\b[^>]*>/.exec(shown)?.[0];
-    if (bar === undefined) find("bar", "Its page has no `<tofu-shell>`: the bar is its own.", 'Put the page inside `<tofu-shell name="…" logo="/icon.svg">`, with the Settings button as its last action.');
-    else if (!/\slogo=/.test(bar)) {
+    const markup = asRead(`${web}/index.html`, page);
+    const bar = /<tofu-shell\b[^>]*>/.exec(markup)?.[0];
+    if (bar === undefined) {
+      // A page may make its shell in its code, where what it is given cannot be read: only one with none is said.
+      const made = readdirSync(join(root, web), { recursive: true }).some((file) => /\.(tsx?|jsx?|mjs)$/.test(String(file)) && /<tofu-shell\b|createElement\(\s*["'`]tofu-shell["'`]/.test(read(`${web}/${String(file)}`)));
+      if (!made) find("bar", "Its page has no `<tofu-shell>`: the bar is its own.", 'Put the page inside `<tofu-shell name="…" logo="/icon.svg">`, with the Settings button as its last action.');
+    } else if (!/\slogo=/.test(bar)) {
       // Without a picture the bar draws the first letter of the name, whatever icon the app has. One put in
       // the bar's `logo` slot is shown, but is not the icon every app names the same way.
-      if (/\sslot=["']logo["']/.test(shown)) find("bar-logo", 'Its bar takes its picture from a `slot="logo"` child, not from `logo="/icon.svg"`.', 'Name the icon on the bar itself, and remove the child: `<tofu-shell name="…" logo="/icon.svg">`.');
+      if (/\sslot=["']?logo\b/.test(markup)) find("bar-logo", 'Its bar takes its picture from a `slot="logo"` child, not from `logo="/icon.svg"`.', 'Name the icon on the bar itself, and remove the child: `<tofu-shell name="…" logo="/icon.svg">`.');
       else find("bar-logo", "Its bar shows a letter, not the app's icon.", 'Give the bar its picture: `<tofu-shell name="…" logo="/icon.svg">`.');
     }
-    // A control in the page that carries a theme: the choice is the kit's, in Settings. (The page's root may say which theme is on.)
-    if (/<(?!html\b)[a-z][\w-]*\b[^>]*\sdata-theme[\w-]*\s*=/i.test(shown)) find("own-theme-menu", "Its page has a theme choice of its own (`index.html`).", "Remove it: the theme is in the kit's settings (`settings()` from `spacemonkey/settings`).");
   }
 
   // What it does for itself.
   const code = ownCode(root);
   const text = new Map(code.map((file) => [file, read(file)]));
+  // The program, not the page: what runs on the computer.
+  const program = [...text].filter(([file]) => file.startsWith("src/") && !file.startsWith(`${web}/`));
   if (has(`${web}/index.html`) && ![...text].some(([file, body]) => file.startsWith(`${web}/`) && body.includes("spacemonkey/settings")))
     find("settings", "Its page does not use the kit's settings.", "Open `settings()` from `spacemonkey/settings` from a Settings button in the bar, with the app's own pages in `groups`.");
   for (const { id, pattern, says, fix } of OWN_MACHINERY) {
@@ -304,16 +361,19 @@ export function check(folder: string): Checked {
   }
   const scripts = code.filter((file) => OWN_INSTALL.test(basename(file)) && !file.startsWith("src/"));
   if (scripts.length > 0) find("own-install", `It has scripts of its own for installing or updating (${scripts.map((f) => `\`${f}\``).join(", ")}).`, "Remove them, and use `<app> install`, `rollback` and `network`.");
-  // A launcher in `bin`: a script, or a file with no ending. (A program `package.json` names there is the app's own.)
-  const launchers = (has("bin") && statSync(join(root, "bin")).isDirectory() ? readdirSync(join(root, "bin")) : []).filter((name) => [".cmd", ".bat", ".ps1", ".sh", ""].includes(extname(name)) && statSync(join(root, "bin", name)).isFile());
-  if (launchers.length > 0) find("own-command", `It has a launcher of its own (${launchers.map((f) => `\`bin/${f}\``).join(", ")}).`, "Remove it: installing writes the app's command, which runs the installed copy.");
-  const commands = [...text].flatMap(([file, body]) => (file.startsWith("src/") && !file.startsWith(`${web}/`) ? commandNames(asRead(file, body)).filter((name) => KIT_COMMANDS.has(name)).map((name) => ({ file, name })) : []));
+  // A launcher in `bin`: a script for a shell. (A program written there in TypeScript is the app's own code.)
+  const inBin = has("bin") && statSync(join(root, "bin")).isDirectory() ? readdirSync(join(root, "bin")).filter((name) => !name.startsWith(".") && statSync(join(root, "bin", name)).isFile()) : [];
+  const launchers = inBin.filter((name) => (extname(name) === "" ? read(`bin/${name}`).startsWith("#!") : LAUNCHER_ENDINGS.includes(extname(name).toLowerCase())));
+  if (launchers.length > 0) find("own-launcher", `It has a launcher of its own (${launchers.map((f) => `\`bin/${f}\``).join(", ")}).`, "Remove it: installing writes the app's command, which runs the installed copy.");
+  const named = new RegExp(`\\b(${KIT_COMMANDS.join("|")})\\b`);
+  const commands = program.flatMap(([file, body]) => commandNames(unmarked(file, body, "own-commands", named, marked)).filter((name) => KIT_COMMANDS.includes(name)).map((name) => ({ file, name })));
   if (commands.length > 0) {
-    find("own-commands", `It has commands of its own under the kit's names (${[...new Set(commands.map((c) => `\`${c.name}\``))].join(", ")} in ${[...new Set(commands.map((c) => `\`${c.file}\``))].join(", ")}): each takes the kit's place.`, "Remove them: the kit installs, starts and stops every app the same way.");
+    const [names, files] = [commands.map((c) => c.name), commands.map((c) => c.file)].map((all) => [...new Set(all)].map((one) => `\`${one}\``).join(", "));
+    find("own-commands", `It has commands of its own under the kit's names (${names} in ${files}): each takes the kit's place.`, "Remove them: the kit sets up, installs, starts and stops every app the same way.");
   }
-  const versions = [...text].filter(([file, body]) => file.startsWith("src/") && !file.startsWith(`${web}/`) && does(file, body, "own-version", /\bversion\s*:\s*["'`]\d+\.\d+\.\d+/, marked)).map(([file]) => file);
+  const versions = program.filter(([file, body]) => does(file, body, "own-version", /\bversion\s*:\s*["'`]\d+\.\d+\.\d+/, marked)).map(([file]) => file);
   if (versions.length > 0) find("own-version", `It writes a version out in its code (${versions.map((f) => `\`${f}\``).join(", ")}).`, "Read the app's version from `package.json`, as a new app does (`version: pkg.version`).");
-  const identifies = [...text].filter(([file, body]) => file.startsWith("src/") && !file.startsWith(`${web}/`) && /\bidentify\s*[:(=]/.test(body)).map(([file]) => file);
+  const identifies = program.filter(([, body]) => /\bidentify\s*[:(=]/.test(body)).map(([file]) => file);
   if (identifies.length > 0) find("own-signin", `It says who is looking at the page itself (\`identify\` in ${identifies.map((f) => `\`${f}\``).join(", ")}).`, "Remove `identify`, and let the kit sign people in for the network the app is on.");
 
   // Its tests. They are not read as code above, so they are read here.
