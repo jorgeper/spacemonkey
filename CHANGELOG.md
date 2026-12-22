@@ -13,6 +13,7 @@
 ### Changed
 
 - A new app leaves sign-in to the kit, where it used to read Tailscale's headers whatever network it was on.
+- A new app starts on Tofu 0.33.0, and the kit uses it too.
 
 ### Breaking
 

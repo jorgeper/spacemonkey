@@ -5,7 +5,7 @@ const NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const here = join(import.meta.dir,"..");
 
 /** The shared look a new app's page is given, pinned like everything an app depends on. */
-const LOOK = "github:jorgeper/tofu#v0.32.0";
+const LOOK = "github:jorgeper/tofu#v0.33.0";
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? files(join(dir, f)) : [join(dir, f)]));
