@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.13.0 - 2026-12-22
+
 ### Added
 
 - `installation()` and the core say who installed the app (`installer`): one id, the same on every network setting.
