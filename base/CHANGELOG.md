@@ -7,7 +7,7 @@
 - Tool installation, computer readiness and connection status use labeled pills, separate from paths and instructions.
 - Base can use an existing dedicated Tailscale node's HTTPS name without changing this computer's Serve routes.
 - Run the Windows tray app directly from its folder or install it for automatic startup. Choose Open Base to see just this PC's apps and readiness checks, without a computer list or manual invitations.
-- Install from Library, choose development worktrees and provision new projects. Pairing, installation and development forms show labels above their inputs so they stay readable in narrow panels. Base skills use the same permission-checked operations.
+- Choose or open your Windows source folder from Development. Create a new app asks only for a name, shows the private GitHub repository and local destination, then creates an empty clone after approval.
 - Library finds accessible `spacemonkey-app` repositories. Install and update from verified release bundles without Git or a dependency cache, and explicitly reconnect kept data when reinstalling.
 - Open Network for Local, Tailscale and Dev Tunnel details. Connect supported apps for a Manage session, disconnect each route separately and review network activity without replacing existing routes.
 - Installation now includes Releases and diagnostics. Verify a matching published app package against a local tag before installing it, keep the previous build for rollback and restore data separately in Backups. Open the app's own Admin pages in a new tab.

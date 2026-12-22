@@ -220,6 +220,20 @@ class Engine : Form
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Length == 1 && args[0] == "--pick-source")
+        {
+            using (var dialog = new FolderBrowserDialog())
+            {
+                dialog.RootFolder = Environment.SpecialFolder.UserProfile;
+                dialog.Description = "Choose a source folder directly under your user folder. Existing projects will not move.";
+                if (dialog.ShowDialog() == DialogResult.OK)
+                {
+                    var path = System.Text.Encoding.UTF8.GetBytes(dialog.SelectedPath);
+                    using (var output = Console.OpenStandardOutput()) output.Write(path, 0, path.Length);
+                }
+            }
+            return;
+        }
         bool first;
         using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SpaceMonkeyBaseEngine", out first))
         {

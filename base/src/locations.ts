@@ -156,6 +156,21 @@ export function revealCommand(platform: NodeJS.Platform, path: string, file: boo
   throw new RpcError("unsupported", "Opening locations requires Windows or macOS.");
 }
 
+export async function openLocation(path: string, folderOnly = false) {
+  try {
+    const info = await lstat(path);
+    if (!info.isDirectory() && (folderOnly || !info.isFile())) throw new RpcError("unavailable", "The location has changed.");
+    const command = revealCommand(process.platform, path, info.isFile());
+    const child = Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    const code = await child.exited;
+    // Explorer also returns 1 when it hands a request to an existing desktop.
+    if (code === 0 || (process.platform === "win32" && code === 1)) return true;
+  } catch (error) {
+    if (error instanceof RpcError || !(error instanceof Error && "code" in error)) throw error;
+  }
+  throw new RpcError("open_failed", "Could not open the location. Copy its path instead.");
+}
+
 export const reveal = method({
   about: "Open a listed folder or select a listed file in the local file manager.",
   who: ["operator"], changes: true,
@@ -165,17 +180,6 @@ export const reveal = method({
     const report = Locations.parse(await ctx.call("app.locations", { id }));
     const entry = [...report.files, ...report.development].find(p => p.path === path && p.state === "present");
     if (!entry) throw new RpcError("unavailable", "That location is unavailable. Reopen Locations to refresh it.");
-    try {
-      const info = await lstat(entry.path);
-      if (!info.isDirectory() && !info.isFile()) throw new RpcError("unavailable", "The location has changed.");
-      const command = revealCommand(process.platform, entry.path, info.isFile());
-      const child = Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-      const code = await child.exited;
-      // Explorer also returns 1 when it hands a request to an existing desktop.
-      if (code === 0 || (process.platform === "win32" && code === 1)) return true;
-    } catch (error) {
-      if (error instanceof RpcError || !(error instanceof Error && "code" in error)) throw error;
-    }
-    throw new RpcError("open_failed", "Could not open the location. Copy its path instead.");
+    return openLocation(entry.path);
   },
 });

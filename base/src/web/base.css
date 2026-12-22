@@ -73,6 +73,7 @@ h2 { margin: 0; font: var(--t-title-weight) var(--t-text-lg) var(--t-font-title)
 .detail, #inventory .t-row-main, .t-dialog-body, .t-dialog-title, #intro { overflow-wrap: anywhere; }
 .detail .value { font-family: var(--t-mono); }
 .detail .t-cluster, .detail:has([data-copy]) { gap: var(--t-1); }
+.development-tools { justify-content: center; column-gap: var(--t-4); font-size: var(--t-text-sm); }
 .detail [role="alert"] { color: var(--t-danger); }
 #backups, aside, #message, #empty { font-size: var(--t-text-md); }
 #backups {

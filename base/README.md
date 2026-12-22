@@ -91,9 +91,12 @@ need to pair. Keep home and work separate.
 
 **Library** installs stopped. Setup leads to Start, startup, networking and an
 optional clone. Development sets a source root directly under the user folder.
-Create a project locally, optionally create an empty private GitHub repository
-and add the topic, then open the folder in your editor. Install dependencies
-and commit there. GitHub publication and installation are separate decisions.
+Use **Change** to pick a folder or the folder icon to open it in Explorer.
+**Create a new app** asks for a name and shows the GitHub account and local
+destination before creating a private repository and cloning it. The clone
+is empty: no starter files, commits, pushes or app installation. Open that
+folder in your coding agent to set up the project. The separate CLI commands
+`project create` and `project repository` still support the starter workflow.
 
 **Automation.** Base ships two skills in `base\skills`. The same methods back
 the CLI, browser and MCP. For an agent you trust to install and run code, create

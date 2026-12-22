@@ -1,5 +1,5 @@
 import { constants, existsSync } from "node:fs";
-import { access, lstat, mkdir, realpath } from "node:fs/promises";
+import { access, lstat, mkdir, realpath, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { z } from "zod";
@@ -8,12 +8,17 @@ import { scaffold } from "../../src/new.ts";
 import { AppName } from "./inspect.ts";
 import { checkoutSource } from "./install.ts";
 import { discover } from "./library.ts";
+import { openLocation } from "./locations.ts";
 import { machine } from "./package.ts";
 import { Folder, Installation, InstallationId, Repository, withRegistry } from "./registry.ts";
 import { git, safePath } from "./snapshot.ts";
 import { github } from "./source.ts";
 
-const Setup = z.object({ root: Folder.nullable(), suggested: Folder, git: z.boolean(), github: z.boolean() });
+const engine = join(import.meta.dir, "..", "..", "Space Monkey Base Engine.exe");
+const Setup = z.object({
+  root: Folder.nullable(), suggested: Folder, git: z.boolean(), github: z.boolean(),
+  picker: z.boolean().optional(), fileManager: z.enum(["Explorer", "Finder"]).optional(),
+});
 export type Setup = z.infer<typeof Setup>;
 const Status = Setup.extend({
   install: z.enum(["ready", "unsupported", "missing-cli", "check-github"]).optional(),
@@ -26,7 +31,9 @@ const setting = "development-root";
 
 function setup(ctx: Ctx): Setup {
   const row = ctx.db.query<{ value: string }, [string]>("SELECT value FROM spacemonkey_meta WHERE key = ?").get(setting);
-  return { root: row?.value ?? null, suggested: join(homedir(), "src"), git: !!Bun.which("git"), github: !!Bun.which("gh") };
+  return { root: row?.value ?? null, suggested: join(homedir(), "src"), git: !!Bun.which("git"), github: !!Bun.which("gh"),
+    picker: process.platform === "win32" && existsSync(engine),
+    fileManager: process.platform === "win32" ? "Explorer" : process.platform === "darwin" ? "Finder" : undefined };
 }
 
 async function installStatus(tools: Setup) {
@@ -63,6 +70,10 @@ async function destination(ctx: Ctx, root: string, name: string) {
   return folder;
 }
 
+const account = () => github(["api", "user", "--jq", ".login"]);
+const clone = (repository: string, folder: string) =>
+  github(["repo", "clone", repository, folder, "--", "--no-recurse-submodules"]);
+
 export const computer = {
   "computer.status": method({
     about: "Show development tools and the source root. Use --check to verify GitHub access and the development folder.",
@@ -90,6 +101,55 @@ export const computer = {
       return setup(ctx);
     },
   }),
+  "computer.folder": method({
+    about: "Open the configured source folder or choose one on this computer's desktop.",
+    input: z.object({ action: z.enum(["open", "choose"]) }), output: Folder.nullable(), changes: true,
+    async run(ctx, { action }) {
+      const { root, picker } = setup(ctx);
+      if (action === "open") {
+        if (!root) throw new RpcError("unavailable", "Choose a source folder first.");
+        await openLocation(root, true);
+        return root;
+      }
+      if (!picker) throw new RpcError("unsupported", "Use the Windows Base Engine to choose a folder.");
+      const dialog = Bun.spawn([engine, "--pick-source"], {
+        stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 110_000,
+      });
+      const path = await new Response(dialog.stdout).text();
+      if (await dialog.exited !== 0) throw new RpcError("unavailable", "The folder picker could not finish. Try again on this PC.");
+      if (!path) return null;
+      const result = Setup.parse(await ctx.call("computer.development", { root: path, confirm: true }));
+      return result.root;
+    },
+  }),
+  "project.account": method({
+    about: "Show the signed-in GitHub account for creating a private repository.",
+    output: z.string(), run: account,
+  }),
+  "project.new": method({
+    about: "Create an empty private GitHub repository and clone it into the source folder. No starter files or pushes.",
+    input: project.extend({ repository: Repository }), output: Folder, changes: true,
+    async run(ctx, { name, root, repository }) {
+      const folder = await destination(ctx, root, name);
+      if (!Bun.which("git")) throw new RpcError("unavailable", "Install Git before creating an app.");
+      if (repository !== `${await account()}/${name}`) throw new RpcError("changed", "The GitHub account or app name changed. Review the repository again.");
+      await mkdir(folder);
+      try {
+        await github(["repo", "create", repository, "--private"]);
+      } catch (error) {
+        await rmdir(folder);
+        if (!(error instanceof RpcError)) throw error;
+        throw new RpcError("unavailable", "Could not confirm repository creation. Check GitHub for a name conflict or a connection problem.");
+      }
+      try {
+        await clone(repository, folder);
+      } catch (error) {
+        if (!(error instanceof RpcError)) throw error;
+        throw new RpcError("incomplete", `Created ${repository} privately, but cloning failed. Check ${folder} and clone the existing repository.`);
+      }
+      return folder;
+    },
+  }),
   "project.create": method({
     about: "Generate an app in a new folder and initialize a local main branch. Nothing is committed or published.",
     input: project, output: Folder, changes: true,
@@ -105,7 +165,7 @@ export const computer = {
     about: "Create an empty private GitHub repository, connect origin and add the app topic. No push.",
     input: project.extend({ repository: Repository }), output: Repository, changes: true,
     async run(ctx, { root, name, repository }) {
-      if (setup(ctx).root !== root || repository !== `${await github(["api", "user", "--jq", ".login"])}/${name}`) {
+      if (setup(ctx).root !== root || repository !== `${await account()}/${name}`) {
         throw new RpcError("changed", "Choose your signed-in GitHub account and the exact project name.");
       }
       const folder = join(root, name);
@@ -132,7 +192,7 @@ export const computer = {
         if (!row || row.repository !== repository || row.source) throw new RpcError("changed", "Check the installation and connected source.");
         const folder = await destination(ctx, root, row.name);
         await mkdir(folder);
-        await github(["repo", "clone", repository, folder, "--", "--no-recurse-submodules"]);
+        await clone(repository, folder);
         const { name, source } = await checkoutSource(ctx.home, folder);
         if (name !== row.name || !source.main) throw new RpcError("invalid", "Review the downloaded clone. It was not connected.");
         row.source = source;

@@ -1,13 +1,13 @@
-import { ask, type Frame, pageRow, settingsGroup, toast } from "tofu";
+import { ask, askText, type Frame, icon, pageRow, settingsGroup, toast } from "tofu";
 import { call, CallError, computer as peer, forget, hostCall, type Peer, remember } from "./client.ts";
 import type { Setup, Status } from "../computer.ts";
 import type { Listing } from "../library.ts";
 import type { Installation } from "../registry.ts";
-import { addHelp, detail } from "./locations.ts";
+import { detail } from "./locations.ts";
 import { external, type Perform } from "./management.ts";
 import { button, chip, load, node, statusRow } from "./ui.ts";
 
-function field(label: string, value = "", help?: string) {
+function field(label: string, value = "") {
   const row = node("div", "t-row");
   const main = node("div", "t-row-main");
   const title = node("label", "t-label", label);
@@ -15,13 +15,7 @@ function field(label: string, value = "", help?: string) {
   input.id = crypto.randomUUID();
   title.htmlFor = input.id;
   input.value = value;
-  if (help) {
-    const heading = node("div", "t-cluster");
-    heading.append(title);
-    main.append(heading);
-    input.setAttribute("aria-describedby", addHelp(heading, main, help).id);
-  } else main.append(title);
-  main.append(input);
+  main.append(title, input);
   row.append(main);
   return { row, input };
 }
@@ -178,45 +172,63 @@ export async function setupPage(frame: Frame, app: Installation, perform: Perfor
     () => frame.push({ kind: "computer" }))]), button("Manage app", () => go("app"))];
 }
 
-function toolRow(name: string, installed: boolean, help?: string) {
-  return detail(name, "", {
-    status: installed ? "Installed" : "Not found", tone: installed ? "ok" : "warn",
-    help: installed ? help : undefined,
-  });
-}
-
 export function computerPage(frame: Frame) {
   return load(frame, async () => {
-    const setup = await call<Setup>("computer.status");
-    const root = field("Source folder", setup.root ?? setup.suggested);
-    const save = action("Set folder", async () => {
-      if (!await ask({ title: "Set up development here?", body: `Use ${root.input.value} for new projects and clones. Existing folders stay in place.`, ok: "Set folder" })) return;
-      await call("computer.development", { root: root.input.value, confirm: true });
+    const { root, suggested, picker, fileManager, git, github } = await call<Setup>("computer.status");
+    const folder = detail("Source folder", root ?? "Choose where new apps will go.");
+    const change = action(root ? "Change" : "Choose", async () => {
+      if (picker) {
+        if (!await call<string | null>("computer.folder", { action: "choose" })) return;
+      } else {
+        const path = await askText({ title: "Source folder", value: root ?? suggested, required: true, ok: "Save",
+          body: "Choose a folder directly under your user folder. Existing projects stay in place." });
+        if (!path) return;
+        await call("computer.development", { root: path.trim(), confirm: true });
+      }
       frame.redraw();
     });
-    const groups = [settingsGroup("Tools", [toolRow("Git", setup.git),
-      toolRow("GitHub CLI", setup.github, 'To sign in to GitHub, run "gh auth login".')]),
-    settingsGroup("Development on this computer", [root.row], "Choose a folder directly under your user folder."), save];
-    if (!setup.root) return groups;
-    const project = field("App name");
-    const repo = field("GitHub owner/name");
+    folder.append(change);
+    if (root && fileManager) {
+      const open = action("", async () => { await call("computer.folder", { action: "open" }); });
+      open.classList.add("quiet", "icon");
+      open.title = `Open in ${fileManager}`;
+      open.setAttribute("aria-label", open.title);
+      open.append(icon("folder"));
+      folder.append(open);
+    }
+    const tools = node("div", "t-cluster development-tools");
+    for (const [name, installed, url] of [
+      ["Git", git, "https://git-scm.com/downloads"], ["GitHub CLI", github, "https://cli.github.com/"],
+    ] as const) {
+      const item = node("span", "t-cluster");
+      item.append(installed ? name : external(`Get ${name}`, url), chip(installed ? "Installed" : "Not found", installed ? "ok" : "warn"));
+      tools.append(item);
+    }
     const result = node("div", "t-stack");
-    const generate = action("Create project", async () => {
-      const name = project.input.value.trim();
-      if (!await ask({ title: `Create ${name}?`, body: `Generate a Space Monkey app under ${setup.root} and initialize Git. Nothing is published.`, ok: "Create" })) return;
-      const path = await call<string>("project.create", { root: setup.root, name, confirm: true });
-      result.replaceChildren(settingsGroup("Ready for your editor", [detail(name, path, { copy: path })],
-        "Open the folder in your coding agent to install dependencies and start development."));
+    const create = action("Create a new app", async () => {
+      if (!root) return;
+      const input = await askText({ title: "Name your app", label: "App name", placeholder: "my-app", required: true, ok: "Next",
+        body: "This will be the name of your private GitHub repository and its folder on this computer." });
+      if (!input) return;
+      const name = input.trim();
+      if (!/^[a-z][a-z0-9-]{0,31}$/.test(name)) {
+        toast("Start with a lowercase letter. Use up to 32 lowercase letters, digits or hyphens.");
+        return;
+      }
+      const owner = await call<string>("project.account");
+      const repository = `${owner}/${name}`;
+      const destination = [root, name].join(root.includes("\\") ? "\\" : "/");
+      if (!await ask({ title: `Create ${repository}?`, ok: "Create and clone",
+        body: `Create an empty private repository on GitHub and clone it to ${destination}. No files will be added or pushed.` })) return;
+      const path = await call<string>("project.new", { root, name, repository, confirm: true });
+      const repo = detail(repository, path, { copy: path, status: "Private", tone: "ok" });
+      repo.append(external("GitHub", `https://github.com/${repository}`));
+      result.replaceChildren(settingsGroup("Ready to start", [repo],
+        "Open this folder in Claude Code, Codex or Copilot CLI. Ask it to set up this project with the spacemonkey-setup skill."));
     });
-    const create = action("Create private repository", async () => {
-      const repository = repo.input.value.trim();
-      const name = project.input.value.trim();
-      if (!await ask({ title: `Create ${repository} on GitHub?`, body: `Create a private repository for ${name}, set origin and add the spacemonkey-app topic. No files will be pushed.`, ok: "Create repository" })) return;
-      await call("project.repository", { repository, root: setup.root, name, confirm: true });
-      toast("Private repository connected.");
-    });
-    groups.push(settingsGroup("New project", [project.row]), generate, result,
-      settingsGroup("Optional GitHub setup", [repo.row], "Use your signed-in account and the same app name."), create);
-    return groups;
+    create.disabled = !root || !git || !github;
+    create.classList.remove("small");
+    create.classList.add("primary");
+    return [settingsGroup(undefined, [folder]), create, tools, result];
   });
 }

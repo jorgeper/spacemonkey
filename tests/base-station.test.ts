@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { def } from "../base/src/app.ts";
@@ -81,6 +81,58 @@ test("development setup generates a local project and only creates a private rep
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("a new app creates only the confirmed private repository and an empty clone in the selected folder", async () => {
+  const home = prepare();
+  const profile = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const previous = process.env[profile];
+  const root = join(home, "src");
+  const folder = join(root, "photos");
+  const page = await host().launch(home, "local");
+  const core = page.server.core;
+  const github = spyOn(source, "github").mockImplementation(async args => {
+    if (args[0] === "api") return "example";
+    if (args[1] === "create") {
+      expect(args).toEqual(["repo", "create", "example/photos", "--private"]);
+      expect(Bun.spawnSync(["git", "init", "-q", "--bare", join(home, "remote")]).success).toBe(true);
+    } else {
+      expect(args).toEqual(["repo", "clone", "example/photos", folder, "--", "--no-recurse-submodules"]);
+      expect(Bun.spawnSync(["git", "clone", join(home, "remote"), folder]).success).toBe(true);
+    }
+    return "";
+  });
+  try {
+    process.env[profile] = home;
+    await core.call(OWNER, "computer.development", { root, confirm: true });
+    const owner = await core.call(OWNER, "project.account", {});
+    const request = { root, name: "photos", repository: `${owner}/photos`, confirm: true };
+    await expect(core.call(OWNER, "project.new", { ...request, confirm: false })).rejects.toMatchObject({ code: "invalid" });
+    await expect(core.call(OWNER, "project.new", { ...request, repository: "other/photos" })).rejects.toMatchObject({ code: "changed" });
+    expect(existsSync(folder)).toBe(false);
+    expect(await core.call(OWNER, "project.new", request)).toBe(folder);
+    expect(readdirSync(folder)).toEqual([".git"]);
+    await expect(core.call(OWNER, "project.new", request)).rejects.toMatchObject({ code: "taken" });
+    expect(github.mock.calls.filter(([args]) => args[0] === "repo").map(([args]) => args[1])).toEqual(["create", "clone"]);
+    github.mockImplementation(async args => {
+      if (args[0] === "api") return "example";
+      throw new RpcError("unavailable", "Offline");
+    });
+    await expect(core.call(OWNER, "project.new", { ...request, name: "notes", repository: "example/notes" }))
+      .rejects.toMatchObject({ code: "unavailable" });
+    expect(existsSync(join(root, "notes"))).toBe(false);
+    github.mockResolvedValueOnce("example").mockResolvedValueOnce("");
+    await expect(core.call(OWNER, "project.new", { ...request, name: "notes", repository: "example/notes" }))
+      .rejects.toMatchObject({ code: "incomplete", message: expect.stringContaining("clone the existing repository") });
+    expect(existsSync(join(root, "notes"))).toBe(true);
+  } finally {
+    if (previous === undefined) delete process.env[profile];
+    else process.env[profile] = previous;
+    github.mockRestore();
+    await page.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 const login = (url: string, key: string, headers = {}) => fetch(`${url}/signin`, {
   method: "POST", headers: { origin: url, authorization: `Bearer ${key}`, ...headers },
 });

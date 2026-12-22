@@ -36,6 +36,7 @@ export function station(def: AppDef) {
   }
   const methods: Table = {
     ...def.methods,
+    "computer.folder": { ...def.methods["computer.folder"]!, who: ["operator", "paired"] },
     "app.reveal": {
       ...reveal, async run(ctx, input) {
         if (ctx.caller.kind === "person" && ctx.caller.person.id !== "local") throw new RpcError("forbidden", "Open folders on the local computer.");
@@ -89,7 +90,7 @@ export function station(def: AppDef) {
     "app.start", "app.stop", "app.restart", "app.health", "app.backup", "app.restore", "app.install", "app.release",
     "app.releases", "app.verify", "app.rollback", "app.uninstall", "app.startup", "app.route", "app.network",
     "app.candidate", "app.apply", "app.source", "app.github", "app.issues",
-    "computer.status", "computer.development", "project.create", "project.clone", "project.repository"];
+    "computer.status", "computer.development", "project.account", "project.new", "project.create", "project.clone", "project.repository"];
   for (const name of grants) {
     const action = def.methods[name]!;
     methods[name] = {
