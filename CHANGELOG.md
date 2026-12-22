@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-22
+
 ### Added
 
 - `RULES.md` says what to do when Tofu has no part for a view: stop, say what is missing, and ask whether to add it to Tofu (with an issue there) or build it in the app this once.
