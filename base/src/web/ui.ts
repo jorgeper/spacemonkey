@@ -1,4 +1,4 @@
-import { type Frame, type PageRef, sameRef } from "tofu";
+import { type Frame, type PageRef, sameRef, settingsGroup } from "tofu";
 import { CallError } from "../../../src/web/client.ts";
 
 export function node<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string) {
@@ -25,21 +25,52 @@ export function table(label: string, columns: string[]) {
   return list;
 }
 
-function placeholders() {
-  const list = node("ul", "t-list");
-  list.setAttribute("aria-hidden", "true");
-  for (const width of ["55%", "70%", "45%"]) {
-    const row = node("li", "t-item");
-    const main = node("span", "t-item-main");
-    const title = node("span", "t-skeleton line");
-    title.style.width = width;
-    const sub = node("span", "t-skeleton line");
-    sub.style.width = "30%";
-    main.append(title, sub);
-    row.append(main);
-    list.append(row);
+export function skeleton(width: string, height?: string) {
+  const shape = node("span", height ? "t-skeleton" : "t-skeleton line");
+  shape.style.width = width;
+  shape.style.maxWidth = "100%";
+  if (height) shape.style.height = height;
+  return shape;
+}
+
+function rows(count: number, list = false) {
+  const items = Array.from({ length: count }, (_, i) => {
+    const row = node(list ? "li" : "div", list ? "t-item" : "t-row");
+    const main = node("span", list ? "t-item-main" : "t-row-main");
+    main.append(skeleton(i % 2 ? "32%" : "45%"), skeleton(i % 2 ? "65%" : "52%"));
+    row.append(main, skeleton("3.5rem", "1.25rem"));
+    return row;
+  });
+  if (!list) return settingsGroup(undefined, items);
+  const group = node("ul", "t-list");
+  group.append(...items);
+  return group;
+}
+
+function records(widths: string[]) {
+  const list = node("table", "records");
+  const body = list.createTBody();
+  for (let i = 0; i < 3; i++) {
+    const row = body.insertRow();
+    for (const width of widths) row.insertCell().append(skeleton(width));
   }
   return list;
+}
+
+export function placeholders(kind: string) {
+  const panel = node("div", "t-stack");
+  panel.setAttribute("aria-hidden", "true");
+  const toolbar = node("div", "t-cluster heading");
+  toolbar.append(skeleton(kind === "apps" ? "15%" : "48%", "2rem"), node("div", "t-spacer"), skeleton("25%", "2rem"));
+  switch (kind) {
+    case "apps": panel.append(skeleton("65%"), toolbar, records(["5rem", "13rem", "4rem", "7rem"])); break;
+    case "app": panel.append(skeleton("100%", "10rem"), rows(2), rows(2)); break;
+    case "source": panel.append(toolbar, rows(2), skeleton("30%"), records(["6rem", "10rem", "5rem"])); break;
+    case "issues": panel.append(skeleton("45%"), toolbar, skeleton("25%"), records(["10rem", "4rem", "5rem"])); break;
+    case "backups": panel.append(rows(1), toolbar, skeleton("80%"), rows(3, true)); break;
+    default: panel.append(skeleton("30%"), rows(5));
+  }
+  return panel;
 }
 
 export function loadError(error: unknown, retry: () => void) {
@@ -68,7 +99,7 @@ export function load(frame: Frame, draw: () => Promise<Node[]>) {
   const delay = setTimeout(() => {
     if (loads.get(frame) !== current) return;
     progress.hidden = false;
-    if (!content.childElementCount) content.append(placeholders());
+    if (!content.childElementCount) content.append(placeholders(ref.kind));
   }, 150);
   const read = async () => {
     let nodes: Node[];

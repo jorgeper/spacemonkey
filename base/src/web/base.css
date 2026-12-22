@@ -3,7 +3,6 @@
 [hidden] { display: none !important; }
 tofu-shell { display: flex; flex-direction: column; height: 100dvh; }
 #desk { flex: 1; }
-.t-page { padding-top: var(--t-6); max-width: 78rem; }
 .t-frame-body { container-type: inline-size; }
 .t-frame-page { min-width: 0; overflow-wrap: anywhere; }
 .t-frame-page > .t-stack { padding-top: var(--t-2); }
@@ -35,9 +34,7 @@ tofu-shell { display: flex; flex-direction: column; height: 100dvh; }
   .records td { border: none; padding: 0; max-width: 100%; }
   .records td:first-child { flex-basis: 100%; }
   .records td:has(.t-cluster) { flex-basis: 100%; }
-  .t-page { padding: var(--t-3); }
 }
-.t-page-head { max-width: 58ch; }
 .panel {
   padding: var(--t-5);
   border: 1px solid var(--t-hair);

@@ -5,7 +5,7 @@ import type { Locations } from "../locations.ts";
 import type { Installation } from "../registry.ts";
 import { buildGroup, detail, locationGroups } from "./locations.ts";
 import { type Filters, issuesPage, sourcePage, sourceSummary } from "./source.ts";
-import { button, chip, load, loadError, node, table } from "./ui.ts";
+import { button, chip, load, loadError, node, skeleton, table } from "./ui.ts";
 
 export type Summary = Pick<Installation, "id" | "name" | "snapshot" | "runtime" | "sourceOnly">;
 const title = (name: string) => name[0]!.toUpperCase() + name.slice(1);
@@ -166,8 +166,11 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
         status.textContent = row.snapshot?.kind === "preview" ? "Generated preview" : "Not checked";
         return async () => {
           if (row.snapshot?.kind === "preview") return;
+          status.setAttribute("aria-busy", "true");
+          const delay = setTimeout(() => status.replaceChildren(skeleton("7rem")), 150);
           try { status.replaceChildren(...await sourceSummary(id)); }
           catch (error) { status.textContent = error instanceof CallError ? error.message : "Source unavailable."; }
+          finally { clearTimeout(delay); status.removeAttribute("aria-busy"); }
         };
       }
       let check = show(entries[0]!);

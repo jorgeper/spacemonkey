@@ -5,7 +5,7 @@ import type { Candidate } from "../maintenance.ts";
 import type { Installation } from "../registry.ts";
 import { compactPath, detail } from "./locations.ts";
 import { type Summary, workspace } from "./pages.ts";
-import { button, node } from "./ui.ts";
+import { button, node, placeholders } from "./ui.ts";
 
 const el = (id: string) => document.getElementById(id)!;
 const controls = document.querySelector<HTMLTemplateElement>("#controls")!;
@@ -280,6 +280,9 @@ async function perform(action: string, trigger?: HTMLElement, params = {}) {
   }
 }
 
+const loading = setTimeout(() => {
+  el("loading").append(placeholders("apps"));
+}, 150);
 try {
   const key = location.hash.slice(1);
   if (key) {
@@ -306,7 +309,9 @@ try {
 } catch (error) {
   errorMessage(error);
 } finally {
-  el("loading").hidden = true;
+  clearTimeout(loading);
+  el("loading").remove();
+  el("inventory").hidden = false;
 }
 
 async function connect() {

@@ -21,7 +21,7 @@
           <h1 class="t-page-title">Apps on this computer</h1>
           <p class="t-page-sub" id="intro"></p>
         </header>
-        <progress id="loading" class="t-progress thin" aria-label="Connecting to Base"></progress>
+        <div id="loading" role="status" aria-label="Connecting to Base"></div>
         <p id="message" role="alert"></p>
         <section id="rehearsal" class="panel" aria-label="Rehearse installation" hidden>
           <h2>Notes v0.1.0</h2>
@@ -29,7 +29,7 @@
           <p>Anyone on this computer can use this copy of Notes. Only enter test data.</p>
           <button id="install" class="t-btn primary">Install Notes</button>
         </section>
-        <section id="inventory" aria-label="Apps"></section>
+        <section id="inventory" aria-label="Apps" hidden></section>
         </div>
       </main>
       <template id="controls">
