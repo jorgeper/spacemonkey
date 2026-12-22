@@ -193,6 +193,11 @@ for 90 days. `photos web sessions` lists the signed-in browsers and `photos web 
 `host` in `[network]` is the name alone, without a scheme or a port. A request that reaches the page some
 other way than the mode says is refused.
 
+A browser that is not signed in is shown how to sign in at whatever page it asks for, and is taken back to
+that page once a link has signed it in. On a tailnet there is nothing to sign in with: a request Tailscale
+names no one for is told so. Either way it gets none of the app's pages and nothing from its `routes`, only the
+page's other files (an icon, the manifest, the script), which a tab or a home screen asks for first.
+
 An app's own `identify` takes the kit's place. `tailscaleIdentity()` reads the headers Tailscale
 Serve adds (with `{ nobody: "guest" }`, a request with no login is a person with that role, not nobody); `proxyIdentity({ id: "x-user" })` reads another proxy's; or write your own function from a request
 to a person. These headers are only as true as the proxy: any program on the same machine can reach the page
@@ -302,6 +307,11 @@ own page does not have to: any HTML works.
 Requests that are not calls (an upload, a download) go in `routes`, a function from the request to a response.
 It is told who is asking, and `events()` gives that person's events as server-sent events, for a page that
 listens with `EventSource`. A request may carry 64 MB, or what `maxBody` says.
+
+Where the kit signs people in, `routes` is asked only about requests from someone who is signed in. An app
+with an address anyone may ask for (a page that is public, a webhook) says which in `anyone`, a function from
+the request to yes or no; for those requests the caller is `null`. An app with its own `identify` is asked
+about every request.
 
 A route can also take a request as a WebSocket of its own, for a page that streams to the app (audio, say):
 

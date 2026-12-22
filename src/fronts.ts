@@ -6,7 +6,7 @@ import { browserRequests } from "./browser-sessions.ts";
 // in front of it; it never takes a token for the owner, so nothing the owner alone may do can be done from it.
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { Core, Identify } from "./core.ts";
-import type { SignIn } from "./signin.ts";
+import { noOnePage, type SignIn } from "./signin.ts";
 import { RpcError } from "./errors.ts";
 import type { Log } from "./log.ts";
 import { reply as mcpReply, type Server as McpServer, toolsOf } from "./mcp.ts";
@@ -27,6 +27,7 @@ const SAID = {
   notUpgraded: "Expected a WebSocket upgrade.",
   internal: "Something went wrong; see the core log.",
   token: "A valid token is needed.",
+  signedOut: "You are not signed in.",
 } as const;
 
 const refuse = (status: number, sentence: string): Response =>
@@ -389,8 +390,12 @@ export function pageRoute(
         ? undefined
         : refuse(400, SAID.notUpgraded);
     }
-    if (core.def.routes !== undefined) {
-      const caller = await callerOf(req);
+    const caller = await callerOf(req);
+    // Where the kit signs people in, someone it does not know gets none of the app's pages and nothing from its
+    // routes, unless the app says it answers anyone there. They get how to sign in, and the page's other files
+    // (an icon, the manifest, the script), which say nothing of what the app keeps.
+    const stranger = caller === null && core.def.identify === undefined;
+    if (core.def.routes !== undefined && (!stranger || core.def.anyone?.(req) === true)) {
       const events = (): Response => {
         if (caller === null) return refuse(401, SAID.forbidden);
         // A stream is quiet for as long as nothing happens: it is not to be ended for that.
@@ -409,7 +414,15 @@ export function pageRoute(
       const own = await core.def.routes(req, { caller, core, events, socket });
       if (own !== undefined) return UPGRADED.has(own) ? undefined : own;
     }
-    return (reads ? page.get(path) : null) ?? refuse(404, SAID.nothing);
+    const file = reads ? page.get(path) : null;
+    if (stranger) {
+      // The page itself, or an address with no file that a browser asked for as a page.
+      const aPage = reads && (path === "/" || path === "/index.html" || (file === null && /\btext\/html\b/.test(req.headers.get("accept") ?? "")));
+      if (aPage) return opts.signIn?.shown() ?? noOnePage(core.def.name);
+      // Something of the app's routes may be there for someone: who is asking is the first thing to settle.
+      if (file === null && core.def.routes !== undefined) return refuse(401, SAID.signedOut);
+    }
+    return file ?? refuse(404, SAID.nothing);
   }
 }
 

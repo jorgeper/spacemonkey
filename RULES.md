@@ -34,7 +34,7 @@ is changed in the kit, released, and the app's pin is moved.
 | Installing | `<app> install` from a worktree, `main` or a release; `rollback`; `start`, `stop`, `restart` | none: no install, update or deploy script |
 | Start at sign-in | `<app> startup on` and `off` | none: no scheduled task of its own |
 | The network | `<app> network local`, `tailscale` or `dev-tunnel` | none: no Tailscale or tunnel set-up of its own |
-| Sign-in | Tailscale's word on a tailnet, else a one-time link (`<app> web link`) and a browser session | none: no `identify`, unless the app sits behind a sign-in proxy of its own |
+| Sign-in | Tailscale's word on a tailnet, else a one-time link (`<app> web link`) and a browser session. Someone not signed in is shown how at any page, and the app's `routes` are not asked about them | none: no `identify`, unless the app sits behind a sign-in proxy of its own. An address anyone may ask for is named in `anyone` |
 | Administration | `/admin`, for whoever installed the app | `permissions`, only when it has roles, people or connected apps |
 | Versions and the build | the `about` method, shown in Settings and in Administration | the version, in `package.json` alone |
 | Settings | `settings()` from `spacemonkey/settings` | its own pages, in `groups` |

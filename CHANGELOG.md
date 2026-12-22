@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- `anyone` in an app's definition names the requests its `routes` also answer for someone who is not signed in: a page that is public, a webhook.
+
+### Changed
+
+- Where the kit signs people in, a browser that is not signed in is shown how at any page it asks for, not only at `/`, and is taken back to that page once a link has signed it in. On a tailnet, a request Tailscale names no one for is told why nothing is shown.
+- An app's `routes` are no longer asked about a request from someone who is not signed in, and such a request gets none of the app's pages: only the page's other files. An app that answered an address for anyone names it in `anyone`. An app with its own `identify` is asked about every request, as before.
+
 ## 0.11.0 - 2026-12-22
 
 ### Added

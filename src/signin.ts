@@ -56,6 +56,11 @@ function spend(home: string, address: string, key: string, now: () => number): b
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/**
+ * How to sign in, for a browser that is not. It is the same page wherever it is shown: at `/_signin`, where a
+ * link leads, it spends the link's key; anywhere else it keeps the address that was asked for, in the browser,
+ * and the browser is taken back there once a link has signed it in.
+ */
 function signInPage(name: string): Response {
   const nonce = randomBytes(16).toString("base64");
   const body = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -65,12 +70,24 @@ function signInPage(name: string): Response {
 <p id="said" role="status"></p></main>
 <script nonce="${nonce}">
 const key = location.hash.slice(1);
+const KEPT = "spacemonkey-asked";
+// The page that was asked for, for ten minutes: an address of this app's own, and nothing else.
+function asked() {
+  try {
+    const [at, to] = JSON.parse(localStorage.getItem(KEPT) || "[]");
+    localStorage.removeItem(KEPT);
+    if (Date.now() - at < 600000 && typeof to === "string" && to.startsWith("/") && !to.startsWith("//") && !to.includes("\\\\")) return to;
+  } catch {}
+  return "/";
+}
 if (/^[a-f0-9]{64}$/.test(key)) {
   history.replaceState(null, "", "/_signin");
   fetch("/_login", { method: "POST", body: key }).then((r) => {
-    if (r.ok) location.replace("/");
+    if (r.ok) location.replace(asked());
     else document.getElementById("said").textContent = "This link has expired or was already used. Ask for a new one.";
   });
+} else if (location.pathname !== "/_signin") {
+  try { localStorage.setItem(KEPT, JSON.stringify([Date.now(), location.pathname + location.search])); } catch {}
 }
 </script></body></html>`;
   return new Response(body, {
@@ -83,14 +100,36 @@ if (/^[a-f0-9]{64}$/.test(key)) {
   });
 }
 
+/**
+ * What a browser is shown on a tailnet when Tailscale names no one for it: a device with no user, or a request
+ * that did not come through the tailnet. There is nothing to sign in with, so it says why nothing is shown.
+ */
+export function noOnePage(name: string): Response {
+  const body = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><link rel="stylesheet" href="/admin.css"><title>Not signed in</title>
+<body><main class="t-page t-stack"><h1>You are not signed in to ${esc(name)}</h1>
+<p>${esc(name)} is reached over a tailnet, where Tailscale says who is looking, and it named no one for this request. Open ${esc(name)} at its tailnet address, from a device that is signed in to Tailscale as a person.</p></main></body></html>`;
+  return new Response(body, {
+    status: 401,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "content-security-policy": "default-src 'none'; style-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
+    },
+  });
+}
+
 const plain = (status: number, words = "") => new Response(words || null, { status, headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" } });
 
 /** The sign-in as the page port uses it. */
 export type SignIn = {
   /** Who is looking: the installer when the browser is signed in, else nobody. */
   identify: Identify;
-  /** The sign-in's own addresses, and the page for a browser not signed in yet; undefined for anything else. */
+  /** The sign-in's own addresses; undefined for anything else. */
   route(req: Request): Promise<Response | undefined>;
+  /** What a browser that is not signed in is shown in place of a page: how to sign in. */
+  shown(): Response;
   close(): void;
 };
 
@@ -120,10 +159,9 @@ export function linkSignIn(name: string, home: string, net: Network, pagePort: n
         if (mine) sessions.revoke(mine.id);
         return plain(204);
       }
-      // A browser that is not signed in is shown how, where it asked for the page itself.
-      if (path === "/" && req.method === "GET" && !session(req)) return signInPage(name);
       return undefined;
     },
+    shown: () => signInPage(name),
     close: () => sessions.close(),
   };
 }

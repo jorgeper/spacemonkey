@@ -8,7 +8,7 @@ import { buildWords, KIT_VERSION, lookVersion, readBuild } from "../src/build.ts
 import { run } from "../src/cli.ts";
 import type { AppDef } from "../src/core.ts";
 import { adminLogin, network } from "../src/home.ts";
-import { method } from "../src/methods.ts";
+import { type Caller, method } from "../src/methods.ts";
 import { open } from "../src/serve.ts";
 import { installer, makeLink } from "../src/signin.ts";
 import { OWNER, tmpEmptyDir, tmpHome } from "./helpers.ts";
@@ -106,6 +106,104 @@ test("an app that declares no permissions still has Administration, for the pers
     expect((await app.fetch(rpc(LOCAL, "me", { cookie }))).status).toBe(401);
   } finally {
     app.stop();
+  }
+});
+
+test("someone who is not signed in gets no page and nothing from the app's routes, only how to sign in", async () => {
+  // An app that draws pages of its own, and answers one address for anyone.
+  let asked = 0;
+  const own = {
+    web: new URL("./fixtures/web", import.meta.url).pathname,
+    routes: (req: Request, { caller }: { caller: Caller | null }) => {
+      asked++;
+      const path = new URL(req.url).pathname;
+      return path === "/album/7" || path === "/open" ? new Response(caller?.kind === "person" ? caller.person.id : "nobody") : undefined;
+    },
+  };
+  const get = (app: { fetch(req: Request): Promise<Response> }, address: string, headers: Record<string, string> = {}) => app.fetch(new Request(address, { headers }));
+  const browser = { accept: "text/html,application/xhtml+xml" };
+
+  const app = await open(notes(own), tmpHome());
+  try {
+    // A browser that asks for a page, the app's own or the page itself, is shown how to sign in, where it asked.
+    for (const path of ["/", "/index.html", "/album/7", "/album/7?photo=2", "/nothing/here"]) {
+      const shown = await get(app, LOCAL + path, browser);
+      expect(shown.status).toBe(200);
+      expect(await shown.text()).toContain("notes web link");
+    }
+    // The page that says how also keeps where it was asked, and goes back there once the browser is signed in.
+    const how = await (await get(app, LOCAL + "/album/7", browser)).text();
+    const script = /<script[^>]*>([\s\S]*?)<\/script>/.exec(how)![1]!;
+    // The page's script, run as a browser would at an address, with what the browser kept from before.
+    const visit = async (path: string, hash: string, kept: Map<string, string>) => {
+      const went: string[] = [];
+      const location = { pathname: path.split("?")[0], search: path.includes("?") ? "?" + path.split("?")[1] : "", hash, replace: (to: string) => void went.push(to) };
+      const localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+      const fetch = async () => ({ ok: true });
+      new Function("location", "localStorage", "history", "fetch", "document", script)(location, localStorage, { replaceState() {} }, fetch, { getElementById: () => ({}) });
+      await Bun.sleep(1);
+      return went;
+    };
+    const kept = new Map<string, string>();
+    expect(await visit("/album/7?photo=2", "", kept)).toEqual([]);
+    expect(await visit("/_signin", "#" + "a".repeat(64), kept)).toEqual(["/album/7?photo=2"]);
+    // It is kept for one sign-in, and without it the browser goes to the page itself.
+    expect(await visit("/_signin", "#" + "a".repeat(64), kept)).toEqual(["/"]);
+    // Only an address of the app's own is gone back to, and only for ten minutes.
+    for (const to of ["//elsewhere.example/x", "/\\elsewhere.example", "https://elsewhere.example/"]) {
+      expect(await visit("/_signin", "#" + "a".repeat(64), new Map([["spacemonkey-asked", JSON.stringify([Date.now(), to])]]))).toEqual(["/"]);
+    }
+    expect(await visit("/_signin", "#" + "a".repeat(64), new Map([["spacemonkey-asked", JSON.stringify([Date.now() - 11 * 60 * 1000, "/album/7"])]]))).toEqual(["/"]);
+    // Anything else that is not a file is refused, whatever it asks to do.
+    expect((await get(app, LOCAL + "/album/7")).status).toBe(401);
+    expect((await app.fetch(new Request(LOCAL + "/album/7", { method: "POST", headers: { origin: LOCAL, host: new URL(LOCAL).host }, body: "x" }))).status).toBe(401);
+    expect(asked).toBe(0);
+    // What a tab or a home screen asks for before anyone is signed in is still given.
+    expect((await get(app, LOCAL + "/icon.txt")).status).toBe(200);
+
+    const signed = await app.fetch(new Request(`${LOCAL}/_login`, { method: "POST", headers: { origin: LOCAL }, body: makeLink(app.core.home, LOCAL).split("#")[1]! }));
+    const cookie = cookieOf(signed);
+    expect(await (await get(app, LOCAL + "/album/7", { ...browser, cookie })).text()).toBe(installer());
+    expect((await get(app, LOCAL + "/", { ...browser, cookie })).headers.get("content-type")).toContain("text/html");
+    expect(await (await get(app, LOCAL + "/", { ...browser, cookie })).text()).not.toContain("notes web link");
+  } finally {
+    app.stop();
+  }
+
+  // An app says which of its addresses anyone may ask for; its routes hear of no other.
+  asked = 0;
+  const open1 = await open(notes({ ...own, anyone: (req: Request) => new URL(req.url).pathname === "/open" }), tmpHome());
+  try {
+    expect(await (await get(open1, LOCAL + "/open", browser)).text()).toBe("nobody");
+    expect((await get(open1, LOCAL + "/album/7")).status).toBe(401);
+    expect(asked).toBe(1);
+  } finally {
+    open1.stop();
+  }
+
+  // On a tailnet there is nothing to sign in with: someone Tailscale does not name is told so, and refused.
+  asked = 0;
+  const net = "https://notes.example.ts.net";
+  const tailnet = await open(notes(own), tmpHome('[network]\nmode = "tailscale"\nhost = "notes.example.ts.net"\n'));
+  try {
+    for (const path of ["/", "/album/7"]) {
+      const told = await get(tailnet, net + path, { ...browser, host: "notes.example.ts.net" });
+      expect(told.status).toBe(401);
+      expect(await told.text()).toContain("signed in to Tailscale as a person");
+    }
+    expect((await get(tailnet, net + "/album/7", { host: "notes.example.ts.net" })).status).toBe(401);
+    expect(asked).toBe(0);
+    expect(await (await get(tailnet, net + "/album/7", { ...browser, host: "notes.example.ts.net", "tailscale-user-login": "ada@example.net" })).text()).toBe("ada@example.net");
+  } finally {
+    tailnet.stop();
+  }
+
+  // An app that says who is asking itself is asked about everyone, as before.
+  const itsOwn = await open(notes({ ...own, identify: () => null }), tmpHome());
+  try {
+    expect(await (await get(itsOwn, LOCAL + "/album/7", browser)).text()).toBe("nobody");
+  } finally {
+    itsOwn.stop();
   }
 });
 

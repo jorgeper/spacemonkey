@@ -115,6 +115,13 @@ export type AppDef = {
   /** Requests on the page port that are not calls: an upload, a download, a webhook. */
   routes?: Route;
   /**
+   * Which requests `routes` also answers for someone who is not signed in: a page anyone may open, a webhook.
+   * Left out, none: where the kit signs people in (the app gives no `identify`), `routes` is asked only about
+   * requests from someone, and the kit answers the rest itself, with how to sign in for a browser that asked for
+   * a page.
+   */
+  anyone?: (req: Request) => boolean;
+  /**
    * Whose events a caller's connections hear, as a person's id (what `emit(event, { person })` names). Left
    * out, a person hears their own and the owner none: for an app whose owner is also one of its people.
    */
