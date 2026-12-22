@@ -53,7 +53,7 @@ const settings = new Settings({
 });
 el("settings").onclick = () => settings.open();
 
-async function checkUpdate(button: HTMLButtonElement) {
+async function checkUpdate(button: HTMLButtonElement, release: boolean) {
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
   let candidate: Candidate;
@@ -68,15 +68,15 @@ async function checkUpdate(button: HTMLButtonElement) {
     button.disabled = false;
   }
   const { installed, commit, folder } = candidate;
-  if (installed === commit) {
+  if (!release && installed === commit) {
     toast("This trial already matches its checkout.");
     return;
   }
   if (await ask({
-    title: `Update ${id} on this computer?`,
+    title: release ? `Replace the installed release of ${id} with a local trial?` : `Update ${id} on this computer?`,
     body: `Switch from ${installed.slice(0, 12)} to ${commit.slice(0, 12)} from ${folder}. ` +
       "Base will back up the data and run the new code to check it, even if stopped. Only proceed if you trust this checkout.",
-    ok: "Update trial",
+    ok: release ? "Switch to trial" : "Update trial",
   })) await perform("apply", button, { ...candidate, confirm: true });
 }
 
@@ -88,12 +88,13 @@ function installation(app: Installation, editable: boolean) {
   const settings = settingsGroup("On this computer", [detail("Installation ID", app.id), startupRow]);
   settings.classList.add("controls");
   const installed = snapshot?.commit;
-  if (!editable || !info.trial || snapshot?.kind !== "trial" || !installed) {
+  if (!editable || !info.trial || (snapshot?.kind !== "trial" && snapshot?.kind !== "release") || !installed) {
     actions.hidden = true;
     if (snapshot?.kind === "trial") settings.append(node("p", "t-group-foot", "Open Manage.cmd to change this trial."));
     return { actions, settings };
   }
-  const update = button("Check local update", () => checkUpdate(update));
+  const release = snapshot.kind === "release";
+  const update = button(release ? "Review local trial" : "Check local update", () => checkUpdate(update, release));
   actions.append(update);
   if (previous) {
     const rollback = button("Roll back", async () => {
@@ -102,7 +103,7 @@ function installation(app: Installation, editable: boolean) {
         body: `Replace ${installed.slice(0, 12)} with v${previous.version} / ${previous.commit.slice(0, 12)}. ` +
           "Base will back up the current data and run the previous build to check it. This does not restore older data.",
         ok: "Roll back",
-      })) await perform("rollback", rollback, { commit: previous.commit, confirm: true });
+      })) await perform("rollback", rollback, { commit: previous.commit, kind: previous.kind ?? "trial", confirm: true });
     });
     actions.append(rollback);
   }
@@ -123,7 +124,7 @@ function installation(app: Installation, editable: boolean) {
   const uninstall = button("Uninstall", async () => {
     if (await ask({
       title: `Uninstall ${id} from this computer?`,
-      body: `Stop the trial, remove its registration and delete installed code at ${snapshot.folder} and any rollback build. ` +
+      body: `Stop the app, remove its registration and delete installed code at ${snapshot.folder} and any rollback build. ` +
         `Keep app home: ${home}. Keep backups: ${backupFolder}. The checkout is unchanged.` +
         (info.rehearsal ? " Closing the rehearsal will delete all temporary data." : ""),
       ok: "Uninstall", danger: true,
@@ -252,6 +253,7 @@ async function perform(action: string, trigger?: HTMLElement, params = {}) {
     if (action === "backup") toast("Backup saved.");
     if (action === "restart") toast("App restarted.");
     if (action === "apply") toast("Trial updated. Refresh the app tab.");
+    if (action === "release") toast("Release installed. Refresh the app tab.");
     if (action === "rollback") toast("Code rolled back. Your data is unchanged.");
     if (action === "startup") toast("Startup changed.");
     if (action === "uninstall") location.reload();
@@ -291,7 +293,7 @@ try {
     if (!login.ok) throw new CallError("signed_out", "Sign-in failed.");
   }
   info = await call<typeof info>("base.info");
-  el("mode").textContent = info.development ? "Source" : info.rehearsal ? "Rehearsal" : info.preview ? "Preview" : info.trial ? "Manage trial" : "Read only";
+  el("mode").textContent = info.development ? "Source" : info.rehearsal ? "Rehearsal" : info.preview ? "Preview" : info.trial ? "Manage" : "Read only";
   el("mode").hidden = false;
   if (info.removed) {
     el("mode").textContent = "Uninstalled";
@@ -317,10 +319,10 @@ try {
 async function connect() {
   const apps = info.development ? [await call<Summary>("app.status", { id: info.development })]
     : info.trial ? [] : await call<Summary[]>("app.list");
-  desk = workspace(apps, { overview, installation, backups: backupsPage }, !!info.rehearsal, info.development);
+  desk = workspace(apps, { overview, installation, backups: backupsPage, perform }, !!info.rehearsal, info.development);
   if (info.preview || info.trial) {
     el("intro").textContent = info.preview ? "This local preview is temporary. Press Ctrl+C in its terminal to delete the app and backups."
-      : `Managing ${info.trial} only. Closing Base leaves the trial and its data on this computer.`;
+      : `Managing ${info.trial} only. Closing Base leaves the app and its data on this computer.`;
     const selected = info.trial ?? apps[0]?.id;
     if (!selected) throw new CallError("empty", "No preview app is registered.");
     id = selected;

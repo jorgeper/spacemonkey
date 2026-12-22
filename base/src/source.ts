@@ -103,7 +103,7 @@ async function inspect(ctx: Ctx, input: z.infer<typeof target>): Promise<Source>
   return { root, repository, installed, base, branches, trees: checkouts };
 }
 
-async function github(args: string[]) {
+export async function github(args: string[]) {
   const unavailable = () => new RpcError("unavailable", "Cannot read GitHub. Check connectivity, repository access and GitHub CLI sign-in.");
   try {
     const child = Bun.spawn(["gh", ...args], {
@@ -120,7 +120,7 @@ async function github(args: string[]) {
 }
 
 const connected = target.extend({ repository: z.string() });
-async function connectedCheckout(ctx: Ctx, input: z.infer<typeof connected>) {
+export async function connectedCheckout(ctx: Ctx, input: z.infer<typeof connected>) {
   const source = await checkout(ctx, { id: input.id });
   if (!source.repository || source.repository !== input.repository) {
     throw new RpcError("changed", "The GitHub connection is missing or changed. Refresh Source.");

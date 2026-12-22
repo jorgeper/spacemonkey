@@ -12,6 +12,7 @@ import { maintenance } from "./maintenance.ts";
 import { previewApp } from "./preview-app.ts";
 import { rehearsalInstall } from "./rehearsal.ts";
 import { Folder, Installation, InstallationId, readRegistry } from "./registry.ts";
+import { releaseReads } from "./releases.ts";
 import { sources } from "./source.ts";
 import { trials, withTrial } from "./trial.ts";
 
@@ -71,6 +72,7 @@ function scopedControls(id: string, rehearsal?: Rehearsal, development?: string,
   let removed: Pick<Installation, "home" | "backupFolder"> | undefined;
   const pending = new Set<Promise<unknown>>();
   const allowed: Table = {
+    ...releaseReads,
     ...sources, "app.status": inventory["app.status"], "app.locations": inventory["app.locations"], "app.reveal": reveal,
     "app.logs": trials["app.logs"],
   };
@@ -79,6 +81,7 @@ function scopedControls(id: string, rehearsal?: Rehearsal, development?: string,
     "app.uninstall": maintenance["app.uninstall"],
   });
   if (startup) allowed["app.startup"] = startup;
+  if (!development && !rehearsal) allowed["app.release"] = maintenance["app.release"];
   if (development || rehearsal) allowed["source.change"] = editSource;
   if (rehearsal) allowed["app.rehearse"] = rehearsal;
   const controls: Table = {};
@@ -209,7 +212,7 @@ export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard" | "m
             ensureHome(home);
             ensureToken(home, def.name);
           }
-          const records = (await readRegistry(home)).filter(row => develop ? row.source : row.snapshot?.kind === "trial");
+          const records = (await readRegistry(home)).filter(row => develop ? row.source : row.snapshot?.kind === "trial" || row.snapshot?.kind === "release");
           if (develop) {
             for (const row of records) io.out(`${row.id}: ${row.source?.main ?? row.source?.folder}`);
             selected = prompt("Trusted source ID, or + to connect an existing Space Monkey clone:")?.trim();
@@ -223,11 +226,11 @@ export function dashboardCommand(def: AppDef, mode: "preview" | "dashboard" | "m
             }
           } else {
             if (!records.length) {
-              io.err("No trials are installed in this Base home.");
+              io.err("No installations in this Base home.");
               return 1;
             }
-            io.out(`Local trials: ${records.map(row => row.id).join(", ")}`);
-            selected = prompt("Trial ID to manage on this computer:")?.trim();
+            io.out(`Installations: ${records.map(row => row.id).join(", ")}`);
+            selected = prompt("Installation ID to manage on this computer:")?.trim();
           }
         }
         if (scoped ? words.length > 1 || !InstallationId.safeParse(selected).success : words.length > 0) {

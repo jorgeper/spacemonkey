@@ -3,6 +3,7 @@ import { z } from "zod";
 import { method, RpcError } from "../../src/index.ts";
 import { locations } from "./locations.ts";
 import { Installation, InstallationId, readRegistry } from "./registry.ts";
+import { releaseReads } from "./releases.ts";
 import { sources } from "./source.ts";
 
 const Summary = Installation.pick({ id: true, name: true, snapshot: true, runtime: true, sourceOnly: true }).strip();
@@ -113,6 +114,7 @@ function status(row: Installation): string {
 }
 
 export const inventory = {
+  ...releaseReads,
   ...sources,
   "app.locations": locations,
   "app.list": method({

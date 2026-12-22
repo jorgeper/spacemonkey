@@ -27,16 +27,18 @@ export async function checkoutHead(folder: string) {
   return commit;
 }
 
+export const appPaths = ["package.json", "bun.lock", "tsconfig.json", "src", "patches", "vendor"];
+
 // Read the commit's blobs directly. No worktree files, checkout filters, hooks or links.
 export async function snapshot(folder: string, target: string, expected?: string) {
   const commit = await checkoutHead(folder);
   if (expected && expected !== commit) throw new RpcError("changed", "The checkout changed. Check for an update again.");
-  await copyCommit(folder, target, commit, ["package.json", "bun.lock", "tsconfig.json", "src", "patches", "vendor"], "src/main.ts");
+  await copyCommit(folder, target, commit, appPaths, "src/main.ts");
   const app = await inspectSource(target);
   return { commit, app };
 }
 
-export async function copyCommit(folder: string, target: string, commit: string, paths: string[], entry: string) {
+export async function commitFiles(folder: string, commit: string, paths: string[], entry: string) {
   const tree = await git(folder, [
     "ls-tree", "-rzl", commit, "--", ...paths,
   ]);
@@ -60,17 +62,28 @@ export async function copyCommit(folder: string, target: string, commit: string,
   const input = Buffer.from(files.map((f) => f.hash + "\n").join(""));
   const blobs = await git(folder, ["cat-file", "--batch"], input);
   let offset = 0;
-  for (const { path, bytes, hash } of files) {
+  return files.map(({ path, bytes, hash }) => {
     const header = `${hash} blob ${bytes}\n`;
     if (blobs.toString("ascii", offset, offset + header.length) !== header || blobs[offset + header.length + bytes] !== 10) {
       throw new RpcError("invalid", "The commit could not be read in full.");
     }
     offset += header.length;
+    const data = blobs.subarray(offset, offset + bytes);
+    offset += bytes + 1;
+    return { path, data };
+  });
+}
+
+export async function writeFiles(target: string, files: { path: string; data: Buffer }[]) {
+  for (const { path, data } of files) {
     const file = join(target, path);
     await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-    await writeFile(file, blobs.subarray(offset, offset + bytes), { flag: "wx", mode: 0o600 });
-    offset += bytes + 1;
+    await writeFile(file, data, { flag: "wx", mode: 0o600 });
   }
+}
+
+export async function copyCommit(folder: string, target: string, commit: string, paths: string[], entry: string) {
+  await writeFiles(target, await commitFiles(folder, commit, paths, entry));
 }
 
 export async function installDependencies(target: string) {

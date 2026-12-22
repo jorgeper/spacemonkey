@@ -3,9 +3,9 @@ import { method, RpcError } from "../../src/index.ts";
 import { type Action, Activity, recent, track } from "./activity.ts";
 import { stateBackups } from "./backups.ts";
 import { summary } from "./inventory.ts";
-import { Installation, InstallationId } from "./registry.ts";
+import { AdminOrigin, Installation, InstallationId } from "./registry.ts";
 
-type Live = { corePort: number; pagePort: number; version: string; commit?: string };
+type Live = { corePort: number; pagePort: number; version: string; commit?: string; admin?: string | null };
 type Process = {
   current(): Promise<Live | null>;
   start(): Promise<void>;
@@ -30,7 +30,9 @@ export async function observe(row: Installation, live: Live | null) {
   } catch (error) {
     if (!(error instanceof Error && ("code" in error || error.name === "TimeoutError"))) throw error;
   }
-  row.runtime = { observedAt, state: "running", version, commit: commit ?? null, health: healthy ? "healthy" : "unhealthy" };
+  const admin = live.admin === `http://127.0.0.1:${pagePort}` ? "local" : live.admin;
+  row.runtime = { observedAt, state: "running", version, commit: commit ?? null, health: healthy ? "healthy" : "unhealthy",
+    admin: AdminOrigin.safeParse(admin).data ?? null };
 }
 
 export async function operate(row: Installation, save: () => Promise<void>, app: Process, action: Action, backupId?: string) {

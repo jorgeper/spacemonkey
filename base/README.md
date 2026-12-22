@@ -192,9 +192,23 @@ Base's program files.
    same commit both tags. Base itself uses `base-vX.Y.Z`, independently of
    the framework's `vX.Y.Z`.
 3. Publishing a release does **not** update any computer. Installation is a
-   separate choice of version and machine. The intended release installer
-   will stage the matching Windows or macOS package outside the clone and
-   keep the installation's home. **Only local trials can be installed today.**
+   separate choice of version and machine. In **Manage**, open **Installation →
+   Releases → Check GitHub**. Base matches the operating system and processor,
+   not just the version. **Verify & review** reproduces the package from the
+   trusted local tag and checks its SHA-256 against GitHub. Confirming repeats
+   the check before staging those exact files outside the clone. The existing
+   installation keeps its home, ports, backup and rollback protections.
+
+The first install is still a local trial. For an app publisher, the command
+`bun base/src/releases.ts <checkout> <app-name> 1.2.0 windows-x64` builds
+`<app-name>-v1.2.0-windows-x64.sm.json` in the current directory. The four
+targets are `windows-x64`, `windows-arm64`, `macos-x64` and `macos-arm64`.
+These are reproducible source packages, not standalone binaries. Each contains
+the target, commit and Base's normal allowlist of app files, including the
+frozen Bun lockfile. It needs Bun and cached dependencies on the target. Review
+the contents before separately publishing an asset on the app's GitHub release.
+The builder does not create tags or publish. A digest checks correspondence
+with the published asset, not the trustworthiness of its publisher.
 
 The dashboard shows the highest stable app tag in the local clone, tags on
 the installed commit, the installed build and the last observed runtime.

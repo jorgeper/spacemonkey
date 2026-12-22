@@ -11,6 +11,7 @@ export const Commit = z.string().regex(/^[a-f0-9]{7,64}$/);
 export const Port = z.int().min(1).max(65535);
 const Origin = z.httpUrl().regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?\/?$/i)
   .refine((s) => URL.parse(s)?.port !== "0");
+export const AdminOrigin = z.union([z.literal("local"), z.httpUrl().regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?(?:\/[\w-]+)*$/i)]);
 
 export const Backup = z.strictObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
@@ -46,7 +47,9 @@ export const Installation = z.strictObject({
     version: Version.nullable().default(null),
     commit: Commit.nullable().default(null),
   }).nullable().default(null),
-  previous: z.strictObject({ slot: z.uuid(), version: Version, commit: Commit, source: Source.nullable() }).optional(),
+  previous: z.strictObject({
+    slot: z.uuid(), version: Version, commit: Commit, source: Source.nullable(), kind: z.enum(["trial", "release"]).optional(),
+  }).optional(),
   history: z.array(BuildChange).max(50).optional(),
   home: Folder.nullable().default(null),
   startup: z.enum(["manual", "scheduled-task", "launch-agent"]).nullable().default(null),
@@ -60,6 +63,7 @@ export const Installation = z.strictObject({
     version: Version.nullable().default(null),
     commit: Commit.nullable().default(null),
     health: z.enum(["healthy", "unhealthy"]).nullable().default(null),
+    admin: AdminOrigin.nullable().optional(),
   }).nullable().default(null),
   backupFolder: Folder.optional(),
   backups: z.array(Backup).nullable().default(null),

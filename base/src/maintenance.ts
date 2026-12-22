@@ -10,7 +10,8 @@ import { inspectSource } from "./inspect.ts";
 import { summary } from "./inventory.ts";
 import { observe } from "./lifecycle.ts";
 import { Folder, Installation, InstallationId } from "./registry.ts";
-import { checkoutHead, installDependencies, snapshot } from "./snapshot.ts";
+import { Review, verifyRelease } from "./releases.ts";
+import { checkoutHead, installDependencies, snapshot, writeFiles } from "./snapshot.ts";
 import { checkSelection, type TrialProcess, trialProcess, withTrial } from "./trial.ts";
 
 const target = z.object({ id: InstallationId, confirm: z.literal(true) });
@@ -75,7 +76,7 @@ async function move(from: string, to: string) {
   }
 }
 
-type Change = { folder: string; version: string; commit: string; source: Installation["source"] };
+type Change = { folder: string; version: string; commit: string; source: Installation["source"]; kind?: "trial" | "release" };
 
 async function switchBuild(base: string, row: Installation, save: () => Promise<void>, app: TrialProcess, next: Change, rollback: boolean) {
   if (!row.backups || !row.backupFolder || !app.canBackup) {
@@ -87,7 +88,9 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
   await checkSpace(app);
   const wasRunning = await app.current();
   const saved = stateBackups(row.backupFolder, app.home, row.id, row.name, app.version, app.commit);
-  const previous = { slot: crypto.randomUUID(), version: app.version, commit: app.commit, source: row.source };
+  const kind = next.kind ?? "trial";
+  const previous = { slot: crypto.randomUUID(), version: app.version, commit: app.commit, source: row.source,
+    kind: row.snapshot?.kind === "release" ? "release" as const : "trial" as const };
   const archive = buildFolder(app, previous.slot);
   const trial = join(app.root, "trial.json");
   const receipt = join(app.root, "started.json");
@@ -115,12 +118,12 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
     undo.push(() => move(app.folder, next.folder));
     undo.push(() => writeFile(trial, oldTrial));
     await writeFile(trial, JSON.stringify({
-      id: row.id, name: row.name, version: next.version, commit: next.commit, corePort: row.corePort, pagePort: row.pagePort,
+      id: row.id, name: row.name, kind, version: next.version, commit: next.commit, corePort: row.corePort, pagePort: row.pagePort,
     }));
     await rm(receipt);
     undo.push(() => writeFile(receipt, oldReceipt));
     row.source = next.source;
-    row.snapshot = { folder: app.folder, kind: "trial", version: next.version, commit: next.commit };
+    row.snapshot = { folder: app.folder, kind, version: next.version, commit: next.commit };
     row.previous = previous;
     replacement = await trialProcess(base, row);
     await replacement.start();
@@ -131,7 +134,7 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
       await observe(row, null);
     }
     row.history = [{
-      at: new Date().toISOString(), action: rollback ? "rollback" : "update", kind: "trial",
+      at: new Date().toISOString(), action: rollback ? "rollback" : "update", kind,
       version: next.version, commit: next.commit,
     }, ...(row.history ?? []).slice(0, 49)];
     await save();
@@ -152,34 +155,47 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
   }
 }
 
-function changeBuild(base: string, id: string, request: { folder: string; expected?: Candidate } | { commit: string }) {
+type Update = { folder: string; expected?: Candidate } | { release: Review; build: Awaited<ReturnType<typeof verifyRelease>> };
+
+function changeBuild(base: string, id: string, request: Update | { commit: string; kind?: "trial" | "release" }) {
   return withTrial(base, id, async (row, save, app) => {
     const previous = row.previous;
     if ("commit" in request) {
-      if (app.commit === request.commit) return row;
-      if (!previous || previous.commit !== request.commit) throw new RpcError("invalid", "Choose the previous commit shown by app status.");
+      if (app.commit === request.commit && (!request.kind || request.kind === row.snapshot?.kind)) return row;
+      if (!previous || previous.commit !== request.commit || (request.kind && request.kind !== (previous.kind ?? "trial"))) {
+        throw new RpcError("invalid", "Choose the previous build shown by app status.");
+      }
       const folder = buildFolder(app, previous.slot);
       if (!(await lstat(folder)).isDirectory()) throw new RpcError("unmanaged", "Missing the previous trial folder.");
       const manifest = await inspectSource(folder);
       if (manifest.name !== row.name || manifest.declaredVersion !== previous.version) throw migration();
       await switchBuild(base, row, save, app, { ...previous, folder }, true);
     } else {
-      if (request.expected && (row.source?.folder !== request.folder || app.commit !== request.expected.installed)) {
-        throw new RpcError("changed", "The installation changed. Check for an update again.");
-      }
-      const { name, source } = await checkoutSource(base, request.folder);
-      if (request.expected && source.folder !== request.folder) throw new RpcError("changed", "The source folder has moved.");
-      if (name !== row.name) throw new RpcError("invalid", "Choose a checkout of the installed app.");
       const folder = buildFolder(app, crypto.randomUUID());
       await mkdir(folder, { mode: 0o700 });
       try {
-        const staged = await snapshot(source.folder, folder, request.expected?.commit);
-        if (staged.app.name !== row.name) throw new RpcError("invalid", "The commit names another app.");
-        if (staged.commit === app.commit) return row;
+        let next: Change;
+        if ("release" in request) {
+          const { release, build } = request;
+          if (release.installed !== app.commit || build.name !== row.name || build.folder !== row.source?.folder) {
+            throw new RpcError("changed", "The installation changed. Check releases again.");
+          }
+          await writeFiles(folder, build.files);
+          next = { folder, version: release.version, commit: build.commit, source: row.source, kind: "release" };
+        } else {
+          if (request.expected && (row.source?.folder !== request.folder || app.commit !== request.expected.installed)) {
+            throw new RpcError("changed", "The installation changed. Check for an update again.");
+          }
+          const { name, source } = await checkoutSource(base, request.folder);
+          if (request.expected && source.folder !== request.folder) throw new RpcError("changed", "The source folder has moved.");
+          if (name !== row.name) throw new RpcError("invalid", "Choose a checkout of the installed app.");
+          const staged = await snapshot(source.folder, folder, request.expected?.commit);
+          if (staged.app.name !== row.name) throw new RpcError("invalid", "The commit names another app.");
+          next = { folder, version: staged.app.declaredVersion, commit: staged.commit, source, kind: "trial" };
+        }
+        if (next.commit === app.commit && next.kind === row.snapshot?.kind) return row;
         await installDependencies(folder);
-        await switchBuild(base, row, save, app, {
-          folder, version: staged.app.declaredVersion, commit: staged.commit, source,
-        }, false);
+        await switchBuild(base, row, save, app, next, false);
       } finally {
         await rm(folder, { recursive: true, force: true, maxRetries: 3 });
       }
@@ -190,12 +206,22 @@ function changeBuild(base: string, id: string, request: { folder: string; expect
 }
 
 export const maintenance = {
+  "app.release": method({
+    about: "Install a verified published package in the selected installation, keeping its home and previous build.",
+    input: target.extend(Review.shape).extend({ commit: FullCommit }), output: Installation, changes: true,
+    run: (ctx, input) => track(ctx, input.id, "release", async () => {
+      const build = await verifyRelease(ctx, input);
+      if (input.commit !== build.commit) throw new RpcError("changed", "Review the published commit again.");
+      return changeBuild(ctx.home, input.id, { build, release: input });
+    }),
+    show: summary,
+  }),
   "app.candidate": method({
     about: "Compare the installed trial with the current commit of its recorded checkout.",
     input: z.object({ id: InstallationId }), output: Candidate,
     async run(ctx, { id }) {
       const { source, snapshot } = Installation.parse(await ctx.call("app.status", { id }));
-      if (snapshot?.kind !== "trial" || !source || !snapshot.commit) throw new RpcError("unsupported", "Select a trial with a recorded checkout.");
+      if (!["trial", "release"].includes(snapshot?.kind ?? "") || !source || !snapshot?.commit) throw new RpcError("unsupported", "Select an installation with a recorded checkout.");
       try {
         return { folder: source.folder, installed: snapshot.commit, commit: await checkoutHead(source.folder) };
       } catch (error) {
@@ -220,8 +246,8 @@ export const maintenance = {
   }),
   "app.rollback": method({
     about: "Switch back to the previous commit without reverting app data.",
-    input: target.extend({ commit: FullCommit }), output: Installation, changes: true,
-    run: (ctx, { id, commit }) => track(ctx, id, "rollback", () => changeBuild(ctx.home, id, { commit })),
+    input: target.extend({ commit: FullCommit, kind: z.enum(["trial", "release"]).optional() }), output: Installation, changes: true,
+    run: (ctx, { id, commit, kind }) => track(ctx, id, "rollback", () => changeBuild(ctx.home, id, { commit, kind })),
     show: summary,
   }),
   "app.uninstall": method({

@@ -1,5 +1,7 @@
 const main=document.querySelector("main")
-let view=location.hash==="#connected-apps"?"Connected apps":"Overview",data,busy=false
+const destinations=new Map([["#connected-apps","Connected apps"],["#people","People"],["#roles","Roles"],
+  ["#audit","Audit"],["#interfaces","Interfaces"],["#diagnostics","Diagnostics"],["#data","Data"]])
+let view=destinations.get(location.hash)||"Overview",data,busy=false
 function el(tag,text="",cls=""){
   const n=document.createElement(tag)
   n.textContent=text
@@ -77,13 +79,22 @@ function render(){
   const {roles,resources,actions,methods,assignments,manage}=data
   const ids=resources.map(r=>r.id)
   const nav=el("nav","","t-cluster")
-  for(const tab of ["Overview","Interfaces",...(manage?[manage]:[]),"Roles","People","Connected apps","Audit"]){
+  for(const tab of ["Overview","Interfaces",...(manage?[manage]:[]),"Roles","People","Connected apps","Audit","Diagnostics","Data"]){
     nav.append(button(tab,()=>{view=tab;statusLine.textContent="";render()},view===tab))
   }
   const back=el("a","← "+data.service)
   back.href="./"
   main.replaceChildren(back,el("h1","Administration"),nav,statusLine)
   const options=actions.map(x=>[x.id,x.label+" · "+x.id])
+  if(view==="Diagnostics"){
+    section(data.service+" "+(data.version||""),el("p","Administration RPC responded · "+new Date().toLocaleString()),
+      el("p","Identity provider · "+data.provider),el("p","Address · "+(data.origin||location.origin)),
+      el("p",methods.length+" methods · "+data.routes.length+" declared routes"),button("Check again",()=>load()))
+  }
+  if(view==="Data"){
+    section("App storage",el("p",data.storage),el("p","Backups · "+data.backup),
+      el("p",resources.length+" visible resources"))
+  }
   if(view==="Overview"){
     section(data.service+" "+(data.version||""),el("p","Administrator · "+data.actor),el("p","Identity provider · "+data.provider),
       el("p","CLI · RPC · Web · Local MCP"+(data.origin?" · OAuth at "+data.origin+(data.resourcePath||"/mcp"):"")),

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Installation now includes Releases and diagnostics. Verify a matching published app package against a local tag before installing it, keep the previous build for rollback and restore data separately in Backups. Open the app's own Admin pages in a new tab.
 - Choose an app for grouped Installation, Backups, Source and Issues pages. The app list uses Tofu's standard page width. Slower pages show shimmering placeholders shaped like their content and stay visible during refresh. Copy full paths from compact rows and open GitHub links in new tabs.
 - Compare installed and committed versions, see successful build changes, control Windows sign-in and uninstall a selected trial while keeping its home and backups.
 - Connect a Space Monkey clone without installing it. Check GitHub, fetch, fast-forward a clean main clone and review local branches and worktrees separately from app updates.

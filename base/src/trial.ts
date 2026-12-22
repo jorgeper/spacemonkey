@@ -8,7 +8,7 @@ import { lockHolder } from "../../src/lock.ts";
 import { lifecycle, operate } from "./lifecycle.ts";
 import { type Installation, withRegistry } from "./registry.ts";
 
-const Started = z.object({ run: z.uuid(), pid: z.int().positive(), canBackup: z.boolean() });
+const Started = z.object({ run: z.uuid(), pid: z.int().positive(), canBackup: z.boolean(), admin: z.string().nullish() });
 const unmanaged = () => new RpcError("unmanaged", "Expected a local trial installed by this Base home with matching folders, build and ports.");
 
 async function record(file: string) {
@@ -22,7 +22,7 @@ export async function trialProcess(base: string, row: Installation) {
   const root = join(await realpath(base), "state", `app-${id}`);
   const home = join(root, "home");
   const folder = join(root, "snapshot");
-  if (snapshot?.kind !== "trial" || !snapshot.commit || !snapshot.version || !corePort || !pagePort ||
+  if ((snapshot?.kind !== "trial" && snapshot?.kind !== "release") || !snapshot.commit || !snapshot.version || !corePort || !pagePort ||
       row.network !== "local" || row.origin || !["manual", "scheduled-task"].includes(row.startup ?? "") || snapshot.folder !== folder ||
       row.home !== home || row.backupFolder !== join(root, "backups")) throw unmanaged();
   for (const dir of [root, home, join(home, "state"), folder]) {
@@ -32,6 +32,7 @@ export async function trialProcess(base: string, row: Installation) {
   const expected = z.object({
     id: z.literal(id), name: z.literal(name), version: z.literal(version), commit: z.literal(commit),
     corePort: z.literal(corePort), pagePort: z.literal(pagePort),
+    kind: snapshot.kind === "release" ? z.literal("release") : z.literal("trial").optional(),
   });
   if (!expected.safeParse(await record(join(root, "trial.json"))).success) throw unmanaged();
   const started = join(root, "started.json");

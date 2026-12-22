@@ -38,8 +38,10 @@ test("the rehearsal installs and updates generated Notes, then restores after ro
     expect((await rpc(origin, "app.startup", { id, mode: "scheduled-task", confirm: true, installed: installed.snapshot!.commit })).error?.code).toBe("forbidden");
     expect((await rpc(origin, "base.info", {})).result).toMatchObject({ home, rehearsal: "installed" });
     expect((await rpc(origin, "app.rehearse", { id, confirm: true })).error?.code).toBe("taken");
-    expect((await run("start")).runtime?.health).toBe("healthy");
+    expect((await run("start")).runtime).toMatchObject({ health: "healthy", admin: "local" });
     address = `http://127.0.0.1:${installed.pagePort}`;
+    expect((await fetch(`${address}/admin`)).status).toBe(200);
+    expect((await rpc(address, "admin.inspect", {})).result).toMatchObject({ service: "notes", version: "0.1.0" });
     const add = async (text: string) => expect((await rpc(address, "note.add", { text })).result).toMatchObject({ text });
     const list = async () => (await rpc(address, "note.list", {})).result;
     await add("first");

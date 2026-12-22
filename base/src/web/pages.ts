@@ -4,6 +4,7 @@ import type { Activity } from "../activity.ts";
 import type { Locations } from "../locations.ts";
 import type { Installation } from "../registry.ts";
 import { buildGroup, detail, locationGroups } from "./locations.ts";
+import { admin, type Perform, releasePage } from "./management.ts";
 import { type Filters, issuesPage, sourcePage, sourceSummary } from "./source.ts";
 import { button, chip, load, loadError, node, skeleton, table } from "./ui.ts";
 
@@ -40,9 +41,10 @@ function navigation(app: Installation, frame: Frame) {
   const go = (kind: string) => frame.push({ kind, about: app.id });
   const groups = [];
   if (!app.sourceOnly) groups.push(settingsGroup("On this computer", [
-    pageRow({ name: "Installation", icon: "server", sub: "Code, app home, updates and rollback" }, () => go("installation")),
+    pageRow({ name: "Installation", icon: "server", sub: "Code, app home, releases and rollback" }, () => go("installation")),
     pageRow({ name: "Backups", icon: "archive", sub: "Save or restore app data", value: app.backups?.length.toString() }, () => go("backups")),
   ]));
+  if (!app.sourceOnly) groups.push(admin(app, "overview"));
   if (app.source) groups.push(settingsGroup("Development", [
     pageRow({ name: "Source", icon: "code", sub: "Main clone, worktrees and GitHub" }, () => go("source")),
     pageRow({ name: "Issues", icon: "inbox", sub: "Search and filter GitHub issues" }, () => go("issues")),
@@ -74,6 +76,7 @@ function build({ snapshot }: Summary) {
 }
 
 type Controls = {
+  perform: Perform;
   overview: (app: Installation, editable: boolean) => HTMLElement;
   backups: (app: Installation, editable: boolean) => HTMLElement;
   installation: (app: Installation, editable: boolean) => { actions: HTMLElement; settings: HTMLElement };
@@ -107,12 +110,30 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
     if (kind === "installation" && !row.sourceOnly) return { title: `${label} · Installation`, icon: "server", draw: frame => load(frame, async () => {
       const [app, report, logs] = await Promise.all([status(), paths(), activity(id, frame, "Installation")]);
       const { actions, settings } = controls.installation(app, editable);
-      return [buildGroup(report), actions, ...locationGroups(report, "installation"), settings,
+      const releases = app.source && app.snapshot?.kind !== "preview" ? [settingsGroup("Versions", [
+        pageRow({ name: "Releases", icon: "download", sub: "Published packages, release notes and local trial" },
+          () => frame.push({ kind: "releases", about: id })),
+      ])] : [];
+      const health = detail("Page health", app.runtime ? new Date(app.runtime.observedAt).toLocaleString() : "Not checked",
+        { status: app.runtime?.health ?? app.runtime?.state ?? "Unknown", tone: app.runtime?.health === "unhealthy" ? "danger" : "muted" });
+      if (editable) {
+        const check = button("Check health", () => controls.perform("health", check));
+        health.append(check);
+      }
+      const diagnosis = settingsGroup("Diagnostics", [health], app.runtime?.health === "unhealthy" ?
+        "Check the app logs below. Rollback changes code only. To recover data, use Backups." : undefined);
+      diagnosis.classList.add("controls");
+      return [buildGroup(report), actions, ...releases, diagnosis, ...locationGroups(report, "installation"), settings, admin(app, "diagnostics"),
         ...(app.snapshot?.kind === "preview" ? [] : [historyGroup(app)]), logs, ...locationGroups(report, "base")];
+    }) };
+    if (kind === "releases" && !row.sourceOnly) return { title: `${label} · Releases`, icon: "download", draw: frame => load(frame, async () => {
+      const [app, report] = await Promise.all([status(), paths()]);
+      const published = await releasePage(app, editable && !rehearsal ? controls.perform : undefined);
+      return [published, buildGroup(report), controls.installation(app, editable).actions, historyGroup(app), admin(app, "overview")];
     }) };
     if (kind === "backups" && !row.sourceOnly) return { title: `${label} · Backups`, icon: "archive", draw: frame => load(frame, async () => {
       const [app, report, logs] = await Promise.all([status(), paths(), activity(id, frame, "Backups")]);
-      return [...locationGroups(report, "backups"), controls.backups(app, editable), logs];
+      return [...locationGroups(report, "backups"), controls.backups(app, editable), admin(app, "data"), logs];
     }) };
     if (kind === "source") return { title: `${label} · Source`, icon: "code", draw: frame => load(frame, () =>
       Promise.all([
@@ -127,7 +148,10 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
     if (kind === "locations") return { title: `${label} · Locations`, icon: "folder",
       draw: frame => load(frame, async () => locationGroups(await paths())) };
     if (kind === "activity") return { title: `${label} · Activity`, icon: "activity",
-      draw: frame => load(frame, async () => [await activity(id, frame)]) };
+      draw: frame => load(frame, async () => {
+        const [app, logs] = await Promise.all([status(), activity(id, frame)]);
+        return app.sourceOnly ? [logs] : [logs, admin(app, "audit")];
+      }) };
     return null;
   };
   const desk = new Desk({ element: document.getElementById("desk")!, pages, fixed: { kind: "apps" }, key: "base.desk" });

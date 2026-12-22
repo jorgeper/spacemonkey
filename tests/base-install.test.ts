@@ -1,10 +1,12 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { def } from "../base/src/app.ts";
 import { type Locations, releaseTags } from "../base/src/locations.ts";
 import { launchDashboard } from "../base/src/preview.ts";
 import { Installation, readRegistry } from "../base/src/registry.ts";
+import { buildPackage, catalog } from "../base/src/releases.ts";
+import * as sourceApi from "../base/src/source.ts";
 import { githubName, type Source } from "../base/src/source.ts";
 import { startupMethod, windowsTask } from "../base/src/startup.ts";
 import { apiOf, call, Core, ensureToken, loadConfig, run, start } from "../src/index.ts";
@@ -121,8 +123,9 @@ test("the management page controls just one trial and applies only the checkout 
       expect((await rpc("app.uninstall", installed)).error?.code).toBe("invalid");
       expect((await rpc("app.startup", { ...installed, mode: "manual" })).result).toMatchObject({ startup: "manual" });
     } else expect((await rpc("app.startup", schedule)).error?.code).toBe("forbidden");
-    for (const command of ["app.start", "app.status", "app.candidate", "app.locations", "app.logs", "app.source"]) {
-      expect((await rpc(command, { id: "other" })).error?.code).toBe("forbidden");
+    for (const command of ["app.start", "app.status", "app.candidate", "app.locations", "app.logs", "app.source", "app.releases", "app.verify"]) {
+      expect((await rpc(command, { id: "other", repository: "example/notes", digest: "sha256:" + "0".repeat(64),
+        version: "1.0.0", installed: original })).error?.code).toBe("forbidden");
     }
     expect((await rpc("app.health")).result).toMatchObject({ runtime: { state: "stopped" } });
     expect((await rpc("app.start")).result).toMatchObject({ runtime: { health: "healthy" } });
@@ -152,6 +155,46 @@ test("the management page controls just one trial and applies only the checkout 
     await page.close();
     const owner = new Core(def, home);
     try { await owner.call(OWNER, "app.stop", { id }); } finally { owner.stop(); }
+  }
+}, 30_000);
+
+test("a published package must match this app, platform and tagged Git blobs before replacing a trial", async () => {
+  const commit = checkout();
+  git("remote", "add", "origin", "https://github.com/example/notes.git");
+  git("update-ref", "refs/tags/v1.0.0", commit);
+  const platform = process.platform === "darwin" ? "macos" : "windows";
+  const target = `${platform}-${process.arch === "arm64" ? "arm64" : "x64"}` as const;
+  const { digest, bytes } = await buildPackage(folder, "notes", "1.0.0", target);
+  expect(bytes).not.toContain("private-value");
+  const asset = { name: `notes-v1.0.0-${target}.sm.json`, state: "uploaded", digest };
+  const release = { tag_name: "v1.0.0", published_at: "2026-01-01T00:00:00Z", draft: false, prerelease: false, assets: [asset] };
+  expect(catalog([release, { ...release, draft: true }], "notes", target).builds.map(r => r.digest)).toEqual([digest]);
+  expect(catalog([release], "notes", platform === "windows" ? "macos-x64" : "windows-x64").builds[0]?.digest).toBeNull();
+  if (process.platform !== "win32" && process.platform !== "darwin") return;
+  const original = nextBuild(`about: "trial"`);
+  const core = new Core(def, home);
+  const reads = spyOn(sourceApi, "github").mockResolvedValue(JSON.stringify([release]));
+  try {
+    useTestFramework(Installation.parse(await core.call(OWNER, method, { id, folder, ...ports() })));
+    await core.call(OWNER, "app.start", { id });
+    const input = { id, repository: "example/notes", version: "1.0.0", installed: original, digest, commit, confirm: true };
+    await expect(core.call(AGENT, "app.release", input)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(core.call(OWNER, "app.release", { ...input, repository: "example/other" })).rejects.toMatchObject({ code: "changed" });
+    expect(reads).not.toHaveBeenCalled();
+    expect(await core.call(OWNER, "app.verify", input)).toBe(commit);
+    git("update-ref", "refs/tags/v1.0.0", original);
+    await expect(core.call(OWNER, "app.release", input)).rejects.toMatchObject({ code: "invalid" });
+    expect(await core.call(OWNER, "app.status", { id })).toMatchObject({ backups: [], runtime: { commit: original } });
+    git("update-ref", "refs/tags/v1.0.0", commit);
+    expect(await core.call(OWNER, "app.release", input)).toMatchObject({
+      snapshot: { kind: "release", commit }, runtime: { health: "healthy" }, previous: { kind: "trial", commit: original },
+    });
+    expect(await core.call(OWNER, "app.rollback", { id, commit: original, confirm: true })).toMatchObject({
+      snapshot: { kind: "trial", commit: original }, previous: { kind: "release", commit },
+    });
+  } finally {
+    reads.mockRestore();
+    try { await core.call(OWNER, "app.stop", { id }); } finally { core.stop(); }
   }
 }, 30_000);
 

@@ -38,6 +38,8 @@ function inspect(a:Access,c:Caller) {
   const {db,spec,core}=a;
   return {
     service:core.def.name, version:core.def.version, actor:actor(c), provider:spec.provider,
+    storage:core.def.store===undefined?"Default SQLite store in the app home":"App-defined store",
+    backup:core.def.backup==="state"?"State folder":"No state-folder backup declared",
     origin:a.origin, resourcePath:spec.resourcePath, manage:spec.manage?.label, singleOwner:spec.manage?.singleOwner, creatorRoles:creatorRoles(a,c),
     resources:a.resources().filter(x=>!x.localOnly).map(r=>({...r,myRoles:creatorRoles(a,c,r)})), ...a.catalog(),
     roles:db.query("SELECT * FROM sm_roles").all(),

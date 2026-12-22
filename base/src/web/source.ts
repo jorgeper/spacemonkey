@@ -5,7 +5,7 @@ import type { Issue, Live, Source } from "../source.ts";
 import { detail, locationGroups } from "./locations.ts";
 import { button, chip, load, node, table } from "./ui.ts";
 
-function link(title: string, repository: string, path = "") {
+export function link(title: string, repository: string, path = "") {
   const a = node("a", "", title);
   a.href = `https://github.com/${repository}${path}`;
   a.target = "_blank";

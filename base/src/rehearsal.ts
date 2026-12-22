@@ -44,7 +44,14 @@ export async function rehearsalInstall(home: string) {
   for (const version of ["0.1.0", "0.2.0"]) {
     await Bun.write(manifest, JSON.stringify({ ...pkg, version }, null, 2) + "\n");
     // Only the throwaway checkout gets a local test member. Never change a real trial's sign-in.
-    await Bun.write(definition, `${source}\ndef.version = "${version}";\ndef.identify = () => ({ id: "rehearsal", role: "member" });\n`);
+    await Bun.write(definition, `${source}
+def.version = "${version}";
+def.identify = () => ({ id: "rehearsal", role: "member" });
+def.permissions = {
+  admin: "rehearsal", provider: "Local rehearsal", actions: [], resources: () => [],
+  facts: () => ({ member: true }),
+};
+`);
     git(folder, "add", "--", ".gitignore", "package.json", "bun.lock", "tsconfig.json", "src/app.ts", "src/main.ts",
       "src/methods.ts", "src/web/app.ts", "src/web/app.css", "src/web/index.html", "tests/methods.test.ts", "vendor");
     const diff = git(folder, "diff", "--cached");
