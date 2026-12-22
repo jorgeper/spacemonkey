@@ -221,8 +221,47 @@ export function adminLogin(config: Record<string, unknown>): string | null {
   return typeof said === "string" && said.trim() !== "" ? said.trim().toLowerCase() : null;
 }
 
-/** The person who installed the app, as the kit's sign-in link names them: the account this runs under. */
+/** The account this runs under: the person who installed the app, as this computer names them. */
 export const installer = (): string => userInfo().username.toLowerCase();
+
+/**
+ * The person who installed the app, to the app: one `id`, fixed once and the same however they come in, and
+ * every name that means them (the account on this computer, their login on the tailnet).
+ */
+export type Installer = { id: string; names: string[] };
+
+const lower = (v: unknown): string => (typeof v === "string" ? v.trim().toLowerCase() : "");
+
+/**
+ * Who the installer is, as `[installer]` in config.toml says. In a home where that is not written yet, what
+ * `ensureInstaller` would write: the administrator's login when one is recorded (the kit records the
+ * installer's own there, when the app goes on a tailnet), else the account this runs under.
+ */
+export function installerOf(config: Record<string, unknown>): Installer {
+  const said = typeof config.installer === "object" && config.installer !== null ? (config.installer as Record<string, unknown>) : {};
+  const admin = adminLogin(config);
+  const id = lower(said.id) || admin || installer();
+  const names = Array.isArray(said.names) ? said.names.map(lower) : [installer(), admin ?? ""];
+  return { id, names: [...new Set([id, ...names])].filter((n) => n !== "") };
+}
+
+/** `login` as the app knows that person: the installer's id for any of the installer's names, else as it is. */
+export const asInstaller = (who: Installer, login: string): string => (who.names.includes(login.trim().toLowerCase()) ? who.id : login);
+
+/**
+ * Writes who the installer is into config.toml, in a home that does not say yet, and answers it. The id is
+ * never written a second time: what a person made stays filed under it, whatever is changed afterwards.
+ * `also` is one more name that means the installer, learnt just now.
+ */
+export function ensureInstaller(home: string, also = ""): Installer {
+  const config = loadConfig(home).values;
+  const who = installerOf(config);
+  const said = typeof config.installer === "object" && config.installer !== null ? (config.installer as Record<string, unknown>) : {};
+  const names = [...new Set([...who.names, also.trim().toLowerCase()])].filter((n) => n !== "");
+  if (lower(said.id) === "") setConfig(home, "installer", "id", who.id);
+  if (!Array.isArray(said.names) || names.length !== who.names.length) setConfig(home, "installer", "names", names);
+  return { id: who.id, names };
+}
 
 /**
  * The part of an app's definition that says where it is and who administers it. The whole definition is one;
@@ -240,9 +279,12 @@ export type Installation = {
   address: string | null;
   /**
    * The administrator's login: the one the app names, else the one `config.toml` gives, else, where the
-   * kit's link signs people in, the person who installed the app. Null when there is none yet.
+   * kit's link signs people in, the person who installed the app. A name that means the installer is given
+   * as the installer's id, which is what they are signed in as. Null when there is none yet.
    */
   administrator: string | null;
+  /** The id of the person who installed the app: the same on every network setting. */
+  installer: string;
   /** How people are signed in, as Administration says it; null when the app does that itself. */
   provider: "Tailscale" | "Sign-in link" | null;
   network: Network;
@@ -259,9 +301,13 @@ export function installationFrom(def: Installed, config: Record<string, unknown>
   const port = page === undefined ? at.page : page;
   // Only the person who installed the app can ask for the kit's sign-in link, so there they administer it.
   const linked = def.identify === undefined && net.mode !== "tailscale";
+  const who = installerOf(config);
+  const named = def.permissions?.admin || adminLogin(config);
   return {
     address: net.host !== null ? `https://${net.host}` : port ? `http://127.0.0.1:${port}` : null,
-    administrator: def.permissions?.admin || adminLogin(config) || (linked ? installer() : null),
+    // An app that says who is looking itself has its own names for people: the installer's are not read into them.
+    administrator: named ? (def.identify === undefined ? asInstaller(who, named) : named) : linked ? who.id : null,
+    installer: who.id,
     provider: def.identify !== undefined ? null : net.mode === "tailscale" ? "Tailscale" : "Sign-in link",
     network: net,
     ports: at,

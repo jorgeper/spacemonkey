@@ -129,15 +129,18 @@ export type SignIn = {
   close(): void;
 };
 
-/** The link sign-in for the app `name` in `home`. `pagePort` only names the cookie, so two apps on one computer keep apart. */
-export function linkSignIn(name: string, home: string, net: Network, pagePort: number, now = Date.now): SignIn {
+/**
+ * The link sign-in for the app `name` in `home`. `pagePort` only names the cookie, so two apps on one computer
+ * keep apart. `who` is the id the person it signs in has: the installer's, whatever this computer calls them.
+ */
+export function linkSignIn(name: string, home: string, net: Network, pagePort: number, who: string = installer(), now = Date.now): SignIn {
   const sessions = new BrowserSessions(home, name, pagePort, now);
   const session = (req: Request) => {
     const at = via(req, net);
     return at === null ? null : sessions.read(req, at.address, at.owner);
   };
   return {
-    identify: (req) => (session(req) ? { id: installer(), role: "member", name: installer() } : null),
+    identify: (req) => (session(req) ? { id: who, role: "member", name: installer() } : null),
     async route(req) {
       const path = new URL(req.url).pathname;
       const at = via(req, net);

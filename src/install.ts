@@ -10,7 +10,7 @@ import { entryOf, holder, setStartup, startApp, startupState, stopApp } from "./
 import { appRoot, type Build, BUILD_FILE, buildWords, readBuild } from "./build.ts";
 import { CliError, usageError } from "./client.ts";
 import type { AppDef } from "./core.ts";
-import { ensureHome, ensureToken, loadConfig, network, paths, ports, setConfig } from "./home.ts";
+import { ensureHome, ensureInstaller, ensureToken, loadConfig, network, paths, ports, setConfig } from "./home.ts";
 import type { Io } from "./serve.ts";
 import { complaint, samePath, type Sys, withoutLogin } from "./system.ts";
 
@@ -358,6 +358,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
     setConfig(home, "page", "port", free.page);
     if (free.moved) io.out(`Ports ${configured.core} and ${configured.page} are taken on this computer: ${def.name} now uses ${free.core} and ${free.page}.`);
   }
+  ensureInstaller(home);
 
   rmSync(p.previous + ".old", { recursive: true, force: true });
   if (existsSync(p.previous) && !first) await move(sys, p.previous, p.previous + ".old");

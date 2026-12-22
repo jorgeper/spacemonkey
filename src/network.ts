@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { holder, startApp, stopApp } from "./background.ts";
 import { CliError, usageError } from "./client.ts";
 import type { AppDef } from "./core.ts";
-import { adminLogin, loadConfig, network, paths, ports, setConfig } from "./home.ts";
+import { adminLogin, ensureInstaller, loadConfig, network, paths, ports, setConfig } from "./home.ts";
 import type { Io } from "./serve.ts";
 import { complaint, type Sys } from "./system.ts";
 
@@ -110,6 +110,9 @@ async function tailscale(def: AppDef, home: string, io: Io, sys: Sys): Promise<v
     }
   }
   const login = (status.User?.[String(status.Self?.UserID)]?.LoginName ?? "").toLowerCase();
+  // The login the device was signed in with is the installer's: one more name for the person they already
+  // are to the app. Their id is settled first, so that it is never this login in a home that had another.
+  ensureInstaller(home, login);
   setConfig(home, "network", "mode", "tailscale");
   setConfig(home, "network", "host", host);
   // Whoever installs the app is its administrator: on a tailnet, by the login Tailscale gives for them.

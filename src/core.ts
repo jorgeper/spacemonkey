@@ -6,7 +6,7 @@ import { type Clock, realClock } from "./clock.ts";
 import { RpcError } from "./errors.ts";
 import { Hub } from "./hub.ts";
 import { appRoot, buildWords, KIT_VERSION, lookVersion, readBuild } from "./build.ts";
-import { installationFrom, loadConfig, type Network, paths } from "./home.ts";
+import { type Installer, installationFrom, installerOf, loadConfig, type Network, paths } from "./home.ts";
 import type { Target } from "./client.ts";
 import type { Log } from "./log.ts";
 import { type Caller, checked, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
@@ -218,6 +218,8 @@ export class Core {
   readonly address: string | null;
   /** The administrator's login, or "" when there is none yet. */
   readonly administrator: string;
+  /** The person who installed the app: their one id, and the names that mean them. */
+  readonly installer: Installer;
   allowed(caller:Caller,action:string,id:string) {
     return this.access.check(caller,action,id).allowed;
   }
@@ -254,6 +256,7 @@ export class Core {
     const here = installationFrom(def, this.config, page);
     this.network = here.network;
     this.address = here.address;
+    this.installer = installerOf(this.config);
     const admin = (this.administrator = here.administrator ?? "");
     if (def.permissions && !admin) throw Error("Configure a trusted administrator");
     const provider = here.provider ?? "The app's own sign-in";

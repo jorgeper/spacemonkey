@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { run } from "../src/cli.ts";
 import type { AppDef } from "../src/core.ts";
-import { loadConfig } from "../src/home.ts";
+import { installer, loadConfig } from "../src/home.ts";
 import { tunnelHost, WAITING } from "../src/network.ts";
 import { open } from "../src/serve.ts";
 import { makeLink } from "../src/signin.ts";
@@ -73,7 +73,12 @@ test("tailscale stops at the sign-in only the person can do, and goes on when ru
   expect(await run(notes, ["network", "tailscale"], io, { home }, signedIn.sys)).toBe(0);
   expect(signedIn.ran).toContainEqual(expect.stringContaining("serve --bg --https=443 http://127.0.0.1:4801"));
   expect(signedIn.started).toEqual([]);
-  expect(loadConfig(home).values).toEqual({ network: { mode: "tailscale", host: "notes.example.ts.net" }, admin: { login: "ada@example.net" } });
+  // The person who set it up keeps the id they had on this computer, and their login is one more name for them.
+  expect(loadConfig(home).values).toEqual({
+    installer: { id: installer(), names: [installer(), "ada@example.net"] },
+    network: { mode: "tailscale", host: "notes.example.ts.net" },
+    admin: { login: "ada@example.net" },
+  });
   expect(lines.at(-1)).toBe("notes is at https://notes.example.ts.net on your tailnet, and ada@example.net is its administrator.");
 
   // Back to this computer only: the device is kept, and said to be.

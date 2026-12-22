@@ -7,7 +7,7 @@ import { z } from "zod";
 import { buildWords, KIT_VERSION, lookVersion, readBuild } from "../src/build.ts";
 import { run } from "../src/cli.ts";
 import { type AppDef, Core } from "../src/core.ts";
-import { adminLogin, ensureToken, installation, installer, network } from "../src/home.ts";
+import { adminLogin, asInstaller, ensureInstaller, ensureToken, installation, installer, installerOf, loadConfig, network, setConfig } from "../src/home.ts";
 import { type Caller, method } from "../src/methods.ts";
 import { open, start } from "../src/serve.ts";
 import { makeLink } from "../src/signin.ts";
@@ -328,6 +328,7 @@ test("an app is told where its installation is and who administers it, by the ru
   expect(installation(photos, tmpHome())).toEqual({
     address: "http://127.0.0.1:4901",
     administrator: installer(),
+    installer: installer(),
     provider: "Sign-in link",
     network: { mode: "local", host: null },
     ports: { core: 4900, page: 4901 },
@@ -437,4 +438,64 @@ test("an app's resources and facts are handed where it is and who administers it
   } finally {
     app.stop();
   }
+});
+
+test("the person who installed the app is one person, however they come in", async () => {
+  const me = installer();
+  const said = (app: { fetch(req: Request): Promise<Response> }, address: string, headers: Record<string, string>) =>
+    app.fetch(rpc(address, "me", headers)).then((r) => r.json()).then((j) => j.result);
+  const linked = async (app: Awaited<ReturnType<typeof open>>) => {
+    const key = makeLink(app.core.home, LOCAL).split("#")[1]!;
+    return cookieOf(await app.fetch(new Request(`${LOCAL}/_login`, { method: "POST", headers: { origin: LOCAL }, body: key })));
+  };
+
+  // Installed on this computer, then put on a tailnet: the id stays the one it had, and their login is one more name.
+  const home = tmpHome();
+  expect(ensureInstaller(home)).toEqual({ id: me, names: [me] });
+  expect(ensureInstaller(home, " Ada@Example.net ")).toEqual({ id: me, names: [me, "ada@example.net"] });
+  setConfig(home, "admin", "login", "ada@example.net");
+  setConfig(home, "network", "mode", "tailscale");
+  setConfig(home, "network", "host", "notes.example.ts.net");
+  // The administrator's login being written afterwards changes nothing: the id is written once.
+  expect(ensureInstaller(home)).toEqual({ id: me, names: [me, "ada@example.net"] });
+  expect(installation({ name: "notes", port: 4900 }, home)).toMatchObject({ administrator: me, installer: me });
+  const tailnet = "https://notes.example.ts.net";
+  const as = (login: string) => ({ "tailscale-user-login": login, host: "notes.example.ts.net" });
+  let app = await open(notes(), home);
+  try {
+    expect(await said(app, tailnet, as("Ada@example.net"))).toMatchObject({ id: me, administrator: true });
+    // Anybody else on the tailnet is who Tailscale says they are.
+    const guy = await said(app, tailnet, as("guy@example.net"));
+    expect(guy).toMatchObject({ id: "guy@example.net" });
+    expect(guy.administrator).toBeUndefined();
+  } finally {
+    app.stop();
+  }
+  // And back on this computer alone, the link signs in that same person.
+  setConfig(home, "network", "mode", "local");
+  app = await open(notes(), home);
+  try {
+    expect(await said(app, LOCAL, { cookie: await linked(app) })).toMatchObject({ id: me, administrator: true });
+  } finally {
+    app.stop();
+  }
+
+  // A home from before this, already on a tailnet: what is theirs is filed under their login there, so that is the id.
+  const before = tmpHome('[admin]\nlogin = "ada@example.net"\n');
+  expect(installerOf(loadConfig(before).values)).toEqual({ id: "ada@example.net", names: ["ada@example.net", me] });
+  app = await open(notes(), before);
+  try {
+    expect(await said(app, LOCAL, { cookie: await linked(app) })).toMatchObject({ id: "ada@example.net", administrator: true });
+  } finally {
+    app.stop();
+  }
+
+  // What config.toml says wins, and a name is matched whatever its case.
+  const who = installerOf({ installer: { id: "Ada", names: ["ADA@example.net"] }, admin: { login: "someone@else.net" } });
+  expect(who).toEqual({ id: "ada", names: ["ada", "ada@example.net"] });
+  expect(asInstaller(who, "Ada@Example.net")).toBe("ada");
+  expect(asInstaller(who, "guy@example.net")).toBe("guy@example.net");
+  // An app that says who is looking itself has its own names: the installer's are not read into them.
+  const own = tmpHome(`[installer]\nid = "${me}"\nnames = ["${me}", "root"]\n`);
+  expect(installation({ name: "notes", port: 4900, identify: () => null, permissions: { admin: "root" } }, own).administrator).toBe("root");
 });

@@ -7,7 +7,7 @@ import { type AppDef, Core, type Identify } from "./core.ts";
 import { tailscaleIdentity } from "./identity.ts";
 import { linkSignIn, type SignIn } from "./signin.ts";
 import { type Front, pageRoute, serveCore, servePage, withHeaders } from "./fronts.ts";
-import { loadConfig, origins, ownerToken, paths, ports } from "./home.ts";
+import { asInstaller, ensureInstaller, loadConfig, origins, ownerToken, paths, ports } from "./home.ts";
 import { acquireLock, CORE_LOCK, LockHeldError, releaseLock } from "./lock.ts";
 import { jsonLogger, type Log } from "./log.ts";
 import { buildPage } from "./page.ts";
@@ -20,12 +20,21 @@ export type Running = { core: Core; port: number; pagePort: number; stop(): void
 
 /**
  * How people come in when the app does not say itself: on a tailnet, as Tailscale names them; otherwise by
- * the kit's sign-in link. With `as` everyone is that person already, and nobody signs in.
+ * the kit's sign-in link. With `as` everyone is that person already, and nobody signs in. Either way the
+ * person who installed the app is one person: by the link, or under a login that is theirs, they have the
+ * installer's id, so what they made is theirs on every network setting.
  */
 function people(core: Core, home: string, pagePort: number, as: string | undefined): { identify?: Identify; signIn?: SignIn } {
   if (core.def.identify !== undefined || as !== undefined) return {};
-  if (core.network.mode === "tailscale") return { identify: tailscaleIdentity() };
-  const signIn = linkSignIn(core.def.name, home, core.network, pagePort);
+  const who = core.installer;
+  if (core.network.mode === "tailscale") {
+    const named = tailscaleIdentity();
+    return { identify: async (req) => {
+      const person = await named(req);
+      return person === null ? null : { ...person, id: asInstaller(who, person.id) };
+    } };
+  }
+  const signIn = linkSignIn(core.def.name, home, core.network, pagePort, who.id);
   return { identify: signIn.identify, signIn };
 }
 
@@ -97,6 +106,13 @@ export async function start(
     releaseLock(p.lock);
   };
   try {
+    // Who installed the app is settled before anything is filed under a name. A config.toml that cannot be
+    // written leaves it as it would have been written, and the app starts all the same.
+    try {
+      ensureInstaller(home);
+    } catch (e) {
+      log("the installer could not be written to config.toml", { error: e });
+    }
     // Ports given here win over the environment and config.toml: a test asks for 0, any free one.
     const found = ports(def.name, loadConfig(home).values, { port: def.port, pagePort: def.pagePort, env: def.env });
     const want = { core: opts.port ?? found.core, page: opts.pagePort ?? (opts.port === 0 ? 0 : found.page) };

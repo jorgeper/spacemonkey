@@ -49,6 +49,7 @@ is changed in the kit, released, and the app's pin is moved.
 | Sign-in | Tailscale's word on a tailnet, else a one-time link (`<app> web link`) and a browser session. Someone not signed in is shown how at any page, and the app's `routes` are not asked about them | none: no `identify`, unless the app sits behind a sign-in proxy of its own. An address anyone may ask for is named in `anyone` |
 | Administration | `/admin`, for whoever installed the app | `permissions`, only when it has roles, people or connected apps; its `admin`, `origin` and `provider` are left out, unless the app signs people in itself |
 | Its address and its administrator | `installation()` from `spacemonkey`, `core.address` and `core.administrator`, and what `resources` and `facts` are handed | none: it never reads `[network]`, `[admin]` or the ports from `config.toml` |
+| The person who installed it | one id on every network setting (`installation().installer`, `core.installer`), whichever way they sign in | none: it files what is theirs under the id it is given, and never renames rows when `network` is switched |
 | Versions and the build | the `about` method, shown in Settings and in Administration | the version, in `package.json` alone |
 | Settings | `settings()` from `spacemonkey/settings` | its own pages, in `groups` |
 | Ports | given from the name when the app is made, moved at install when taken | none: no port written anywhere else |

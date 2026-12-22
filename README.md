@@ -190,6 +190,15 @@ Who a request on the page port comes from is the kit's to say, unless the app gi
 | `tailscale` | `https://<host>`, the app's own name on the tailnet | Whoever Tailscale Serve names. |
 | `dev-tunnel` | `https://<host>`, the tunnel's name, and still this computer | As for `local`, with a link made for the tunnel's address. |
 
+The person who installed the app is one person to it on all three. Their id is written once, in
+`[installer] id`, the first time the app is installed or started: the account on this computer, or, in a
+home that was already on a tailnet, their login there. `[installer] names` lists every name that means
+them, and the tailnet's set-up adds their login to it. By the link, or as any of those names, they are
+signed in under that one id, so what they made stays theirs when `network` is switched, in either
+direction. Everybody else on a tailnet is who Tailscale says. An app with things already filed under some
+other name says so before it is first started, by writing `[installer] id` itself. None of this is read
+into an app that gives `identify`: its names for people are its own.
+
 A link works once, for five minutes, in the browser that opens it, which stays signed in until it is unused
 for 90 days. `photos web sessions` lists the signed-in browsers and `photos web revoke <id>` signs one out.
 `host` in `[network]` is the name alone, without a scheme or a port. A request that reaches the page some
@@ -430,7 +439,7 @@ JSON still works in hosts without views. Errors and tools without `ui` keep thei
 | `~/.photos/app.previous` | The copy before it, for `rollback`. |
 | `~/.photos/install.json` | What installing last did: the build, the one before, where the code comes from. |
 | `~/.photos/.env` | The owner's token. |
-| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode`, `host` and `tunnel`, `[admin] login` and `[install] backup` are the kit's, and the kit writes them; other sections are the app's, given to each method as `ctx.config`. |
+| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode`, `host` and `tunnel`, `[admin] login`, `[installer] id` and `names`, and `[install] backup` are the kit's, and the kit writes them; other sections are the app's, given to each method as `ctx.config`. |
 | `~/.photos/state/photos.db` | The store. |
 | `~/.photos/backups` | The data as it was before an install that changed its tables. |
 | `~/.photos/tailnet` | The app's own Tailscale device, when it is on a tailnet. |

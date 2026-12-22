@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- `installation()` and the core say who installed the app (`installer`): one id, the same on every network setting.
+
+### Fixed
+
+- The person who installed an app is one person to it, however they come in. Their id is written once in config.toml (`[installer] id`), with every name that means them (`names`): by the sign-in link, or under their login on a tailnet, they are signed in under that id. Switching `network` between this computer, a tailnet and a Dev Tunnel no longer makes them a stranger to what they made, in either direction. Other people on a tailnet are who Tailscale says, as before.
+
+### Breaking
+
+- In a home that has an administrator's login written (`[admin] login`) and is reached on this computer or through a tunnel, the sign-in link now signs in that login and no longer the Windows account name, and that person is the administrator. What was filed under the Windows account name there stays under it: to keep that name as the id, write `[installer] id` in config.toml before the app is started on this version.
+
 ## 0.12.0 - 2026-12-22
 
 ### Added
