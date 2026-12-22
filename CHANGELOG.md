@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- `RULES.md` says what to do when Tofu has no part for a view: stop, say what is missing, and ask whether to add it to Tofu (with an issue there) or build it in the app this once.
+- `spacemonkey check` says when an app's bar names no logo.
+
+### Changed
+
+- `spacemonkey check` lets an app pin a newer Tofu than the kit's, so a part added to Tofu can be used without waiting for a kit release. It still says when the app's Tofu is older.
+
+### Fixed
+
+- A new app's bar shows its icon beside its name. It showed the first letter of the name whatever icon the app had. In an app made before this, add `logo="/icon.svg"` to `<tofu-shell>` in `src/web/index.html`.
+
 ## 0.10.0 - 2026-12-21
 
 ### Added

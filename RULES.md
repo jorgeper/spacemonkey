@@ -49,7 +49,7 @@ Windows now, macOS later. Nothing for Linux goes in an app.
 
 | | |
 |---|---|
-| `package.json` | Space Monkey and Tofu pinned to a release each (`github:<owner>/<package>#vX.Y.Z`), Tofu to the one the kit itself uses. Never a commit, a branch or a patch |
+| `package.json` | Space Monkey and Tofu pinned to a release each (`github:<owner>/<package>#vX.Y.Z`), Tofu to the one the kit itself uses or a newer one. Never a commit, a branch or a patch |
 | `src/main.ts`, `src/app.ts`, `src/methods.ts` | the program, the app's definition, its table |
 | `src/web` | the page: `index.html`, `app.ts`, `app.css`, the icons and `manifest.webmanifest` |
 | `tests` | the methods, and the `checkApi` test |
@@ -64,14 +64,32 @@ Windows now, macOS later. Nothing for Linux goes in an app.
 
 - It is built from Tofu's parts: read Tofu's skill before building or restyling a view. No colour, size or
   font is written out in the app: each is a `--t-…` token.
-- The bar is `<tofu-shell>` with the app's name. Its last action is the Settings button, and nothing else
-  opens settings.
+- The bar is `<tofu-shell>` with the app's name and its icon (`logo="/icon.svg"`). Its last action is the
+  Settings button, and nothing else opens settings.
 - **One page for a phone and a wide screen**, with no second layout to keep in step. Build it at a phone's
   width (390px) first. On a wide screen the same pages open beside the main one (Tofu's `Drawer` and `Desk`)
   where on a phone they open over it; nothing is shown on one that cannot be reached on the other.
 - Anything that takes time goes through Tofu's `during()`, and what went wrong is said with `toast()`.
 - The page hears changes with `events()` and draws again; it does not ask on a timer.
 - Look at a changed view at a phone's width and wide, in light and in dark, before it lands.
+
+## When Tofu has no part for it
+
+Every control comes from Tofu. Before building one, find it in the table of parts in Tofu's skill.
+
+When no part fits, stop before writing anything of the app's own, and say so to the person:
+
+1. What the view needs, and which parts came closest and why they do not fit.
+2. The part Tofu would gain: a name for what it is (not for this app), and what it does.
+3. The choice. **Add it to Tofu**, which is the recommendation whenever another app could use it: offer to
+   file an issue for it in Tofu's repo, with a title, and note in the app's issue that it waits on that one.
+   The part is built there, as Tofu's own work, and released; the app then moves its Tofu pin and uses it.
+   Or **build it in the app this once**, as one shared part of the app: the Tofu issue is still filed, as the
+   reminder to move it.
+
+Never build a control without asking, and never bend a copy of a Tofu part inside the app. To look at the
+app with a part that is not released yet, its worktree may point `tofu` at Tofu's worktree on disk for a
+try; `bun run standard` refuses that pin, so it cannot land.
 
 ## Settings
 

@@ -35,11 +35,11 @@ test("what an app is built on is a release of each, the look the kit's own, and 
   const dir = fresh();
   repin(dir, (pkg) => {
     pkg.dependencies.spacemonkey = "git+https://ada:hunter2@example.net/someone/spacemonkey.git#3f2a9c1";
-    pkg.dependencies.tofu = "github:someone/tofu#v0.3.0";
+    pkg.dependencies.tofu = "github:someone/tofu#v0.0.3";
     pkg.patchedDependencies = { "spacemonkey@0.8.0": "patches/spacemonkey.patch", "zod@4.0.0": "patches/zod.patch" };
   });
   const found = check(dir);
-  expect(found.findings.map((f) => f.id)).toEqual(["kit-pin", "look-differs", "patched"]);
+  expect(found.findings.map((f) => f.id)).toEqual(["kit-pin", "look-behind", "patched"]);
   // A login written into the address is not repeated.
   expect(JSON.stringify(found)).not.toContain("hunter2");
   expect(found.findings[2]!.says).toBe("It patches spacemonkey in place.");
@@ -50,6 +50,19 @@ test("what an app is built on is a release of each, the look the kit's own, and 
     delete pkg.patchedDependencies;
   });
   expect(ids(dir)).toEqual(["kit-behind", "look-missing"]);
+});
+
+test("an app may be on a newer Tofu than the kit's, for a part that was just added to it", () => {
+  const dir = fresh();
+  repin(dir, (pkg) => (pkg.dependencies.tofu = "github:someone/tofu#v99.0.0"));
+  expect(ids(dir)).toEqual([]);
+});
+
+test("a bar that names no logo is said, since it would show a letter whatever icon the app has", () => {
+  const dir = fresh();
+  expect(readFileSync(join(dir, "src/web/index.html"), "utf8")).toContain('<tofu-shell name="Photos" logo="/icon.svg">');
+  put(dir, "src/web/index.html", readFileSync(join(dir, "src/web/index.html"), "utf8").replace(' logo="/icon.svg"', ""));
+  expect(ids(dir)).toEqual(["bar-logo"]);
 });
 
 test("each file a new app has is missed when it is gone", () => {

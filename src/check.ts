@@ -98,7 +98,8 @@ export function check(folder: string): Checked {
   const lookPin = tagOf(deps.tofu, "tofu");
   if (deps.tofu === undefined) find("look-missing", "It does not depend on Tofu, so its page has a look of its own.", `Add \`"tofu": "${kit.dependencies.tofu}"\` and build the page from Tofu's parts.`);
   else if (lookPin === null) find("look-pin", `Tofu is taken from \`${shown(deps.tofu)}\`, which is not a release.`, `Pin the release the kit uses: \`${kit.dependencies.tofu}\`.`);
-  else if (lookNow !== null && lookPin !== lookNow) find("look-differs", `It pins Tofu ${lookPin}; Space Monkey ${kit.version} uses ${lookNow}.`, `Pin \`${kit.dependencies.tofu}\`, so Administration and the app's own page look alike.`);
+  // A newer Tofu than the kit's is how an app gets a part that was just added to it.
+  else if (lookNow !== null && older(lookPin, lookNow)) find("look-behind", `It pins Tofu ${lookPin}; Space Monkey ${kit.version} uses ${lookNow}.`, `Pin \`${kit.dependencies.tofu}\` or a newer release, so Administration has the Tofu it was built on.`);
   const patched = Object.keys(pkg.patchedDependencies ?? {}).filter((name) => /^(spacemonkey|tofu)(@|$)/.test(name));
   if (patched.length > 0) find("patched", `It patches ${patched.map((p) => p.replace(/@.*/, "")).join(" and ")} in place.`, "Make the change in that package, release it, move the pin, and remove the patch.");
 
@@ -125,6 +126,9 @@ export function check(folder: string): Checked {
     if (lacking.length > 0) find("icons", `Its page lacks ${lacking.map((f) => `\`${f}\``).join(", ")}.`, `Add ${lacking.length === 1 ? "it" : "them"} to \`${web}\`, as a new app has them.`);
     const unlinked = ["manifest.webmanifest", "icon.svg", "apple-touch-icon.png"].filter((file) => !page.includes(file));
     if (unlinked.length > 0) find("icon-links", `\`index.html\` does not name ${unlinked.map((f) => `\`${f}\``).join(", ")}.`, "Link each in its head, as a new app's page does.");
+    // Without a logo the bar draws the first letter of the name, whatever icon the app has.
+    const bar = /<tofu-shell\b[^>]*>/.exec(page)?.[0];
+    if (bar !== undefined && !/\slogo=/.test(bar)) find("bar-logo", "Its bar shows a letter, not the app's icon.", 'Give the bar its picture: `<tofu-shell name="…" logo="/icon.svg">`.');
   }
 
   // What it does for itself.
