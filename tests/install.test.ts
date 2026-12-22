@@ -237,7 +237,8 @@ test("a lock that names some other live program is never taken for the core, and
     other.kill();
   }
   expect(existsSync(paths(home, "crates").stop)).toBe(false);
-});
+  // Windows is asked about a process several times, a second or so each, and longer on a busy computer.
+}, 60_000);
 
 test("install says when another command of the same name is found first", () => {
   const sys = (binDir: string | null, found: string | null): Sys => ({ ...realSys(tmpEmptyDir(), "crates"), binDir, command: () => found });
