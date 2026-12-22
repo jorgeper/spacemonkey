@@ -36,8 +36,9 @@ export function scaffold(name: string, dir: string, kit?: string): string {
   mkdirSync(dir, { recursive: true });
   cpSync(join(here, "template"), dir, { recursive: true });
   renameSync(join(dir, "gitignore"), join(dir, ".gitignore"));
+  // Git on Windows may have checked the template out with its own line endings: a new app gets plain ones.
   for (const file of files(dir)) {
-    writeFileSync(file, readFileSync(file, "utf8").replaceAll("__name__", name).replaceAll("__Name__", title).replaceAll("__port__", String(portFor(name))).replaceAll("__color__", colorFor(name)));
+    writeFileSync(file, readFileSync(file, "utf8").replaceAll("\r\n", "\n").replaceAll("__name__", name).replaceAll("__Name__", title).replaceAll("__port__", String(portFor(name))).replaceAll("__color__", colorFor(name)));
   }
   for (const [file, bytes] of Object.entries(firstIcons(name))) writeFileSync(join(dir, "src", "web", file), bytes);
   const manifest = {
