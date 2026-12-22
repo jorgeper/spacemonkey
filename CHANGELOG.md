@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-21
+
 ### Added
 
 - Administration has Diagnostics and Data pages, showing whether the app answers, its address, where it stores its data and whether it declares a backup. Each Administration page can be linked to directly.
