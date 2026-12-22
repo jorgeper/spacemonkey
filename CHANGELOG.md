@@ -9,7 +9,10 @@
 ### Changed
 
 - Where the kit signs people in, a browser that is not signed in is shown how at any page it asks for, not only at `/`, and is taken back to that page once a link has signed it in. On a tailnet, a request Tailscale names no one for is told why nothing is shown.
-- An app's `routes` are no longer asked about a request from someone who is not signed in, and such a request gets none of the app's pages: only the page's other files. An app that answered an address for anyone names it in `anyone`. An app with its own `identify` is asked about every request, as before.
+
+### Breaking
+
+- Where the kit signs people in, an app's `routes` are no longer asked about a request from someone who is not signed in, and such a request gets none of the app's pages: only the page's other files. An app whose `routes` answered an address for anyone (a public page, a webhook, an icon it serves itself) names those requests in `anyone: (req) => …`, or they are refused. An app with its own `identify` is asked about every request, as before.
 
 ## 0.11.0 - 2026-12-22
 
