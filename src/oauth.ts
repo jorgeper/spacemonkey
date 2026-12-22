@@ -195,7 +195,7 @@ export async function oauth(a:Access,req:Request,c:Caller|null) {
   const metadata=base.origin+"/.well-known/oauth-protected-resource"+new URL(resource).pathname;
   const scopes_supported=[...new Set(Object.values(a.core.table).flatMap(m=>m.remote?m.permissions!.map(b=>b.action):[]))];
   if(url.pathname===new URL(metadata).pathname) return json({resource,authorization_servers:[issuer],scopes_supported});
-  if(url.pathname==="/.well-known/oauth-authorization-server"+base.pathname.replace(/\/$/,"")) return json({
+  if(url.pathname==="/.well-known/oauth-authorization-server"+a.prefix) return json({
     issuer,authorization_endpoint:issuer+"/authorize",token_endpoint:issuer+"/token",revocation_endpoint:issuer+"/revoke",
     scopes_supported,response_types_supported:["code"],grant_types_supported:["authorization_code","refresh_token"],
     authorization_response_iss_parameter_supported:true,code_challenge_methods_supported:["S256"],token_endpoint_auth_methods_supported:["none"]});

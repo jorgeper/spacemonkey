@@ -164,7 +164,8 @@ function builtins(core: Core, tokens: Tokens): Table {
       run: ({ caller }) => {
         if (caller.kind !== "person") return caller;
         const { data: _, ...person } = caller.person;
-        return { kind: "person", ...person, ...(core.access.admin(caller)?{administrator:true}:{}) };
+        // The administrator is also told where Administration is: a page draws its link from that, wherever it is.
+        return { kind: "person", ...person, ...(core.access.admin(caller) ? { administrator: true, administration: `${core.access.prefix}/admin` } : {}) };
       },
       show: (r) => (r.kind === "person" ? `${r.name ?? r.id} (${r.role})` : r.kind === "agent" ? `the agent ${r.name}` : "the owner"),
     }),

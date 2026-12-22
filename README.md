@@ -102,7 +102,7 @@ That is the whole program. What it is depends on how it is run:
 | `photos mcp` | An MCP server over stdio, with one tool for each method agents may call. |
 | `photos setup`, `help`, `version` | The kit's own. |
 
-Every app also has `me`, `status`, and `token create`, `token list` and `token revoke`. An app's own
+Every app also has `me` (which tells the administrator where Administration is, in `administration`), `status`, and `token create`, `token list` and `token revoke`. An app's own
 `status` takes the place of the kit's, and its `commands` (one word or a few, like `album delete`) come
 before its methods and before the kit's own commands, `serve` and `help` included. What the command line prints is made
 inert first: a stored name cannot move the cursor or clear the screen.

@@ -16,6 +16,11 @@ test("browser authorization failures explain the next step without echoing reque
     const query=new URLSearchParams({response_type:"code",client_id:"example",redirect_uri:callback,
       scope:"write",resource:origin+"/mcp",state:"private-value",code_challenge:"x".repeat(43),code_challenge_method:"S256"});
     const browser=(q:URLSearchParams)=>app.fetch(new Request(origin+"/authorize?"+q,{headers:{accept:"text/html,application/xhtml+xml"}}));
+    // The administrator is told where Administration is, under the path of the app's own address, and it is there.
+    const me=await app.core.call({kind:"person",person:{id:"root",role:"member"}},"me",{}) as {administration?:string};
+    expect(me.administration).toBe("/notes/admin");
+    expect((await app.fetch(new Request(new URL(me.administration!,origin)))).status).toBe(200);
+    expect((await app.fetch(new Request("https://notes.example.net/admin"))).status).not.toBe(200);
     const check=async(res:Response,heading:string)=>{
       expect(res.status).toBe(400);
       expect(res.headers.get("content-type")).toContain("text/html");

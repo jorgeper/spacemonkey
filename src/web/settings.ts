@@ -19,7 +19,8 @@ export type About = {
   signIn: "app" | "tailscale" | "link";
 };
 
-type Me = { kind: string; administrator?: boolean; name?: string; id?: string; picture?: string };
+/** What `me` answers. Only the administrator is told where Administration is. */
+type Me = { kind: string; administration?: string; name?: string; id?: string; picture?: string };
 
 export type AppSettings = {
   /** The app's name as people read it: "Photo Box". Left out, the name the app is run by. */
@@ -75,9 +76,10 @@ function aboutPage(name: string, about: About): Node[] {
   ];
 }
 
-function administration(): Node {
+/** The way to Administration, at the address the core gave: the same from every page of the app. */
+function administration(at: string): Node {
   const link = el("a", "t-row");
-  link.href = "./admin";
+  link.href = at;
   link.append(el("span", "t-row-main", "Open Administration"), el("span", "t-chev"));
   return settingsGroup(undefined, [link], "Who may do what, the apps connected to this one, the audit and diagnostics. Only you, as the administrator, see this.");
 }
@@ -100,7 +102,7 @@ export async function settings(options: AppSettings = {}): Promise<Settings> {
     pages: [
       page("Appearance", "palette", "Theme", appearance),
       page("About", "info", about.version === null ? buildWords(about.build) : `Version ${about.version}`, () => aboutPage(name, about)),
-      ...(me.administrator ? [page("Administration", "shield", "Audit, diagnostics, permissions", administration)] : []),
+      ...(me.administration === undefined ? [] : [page("Administration", "shield", "Audit, diagnostics, permissions", () => administration(me.administration!))]),
     ],
   };
   return new Settings({

@@ -122,6 +122,8 @@ export class Access {
   // issuer. Never change the shared spec while another request is in flight.
   private readonly issuer = new AsyncLocalStorage<string>();
   get origin() { return this.issuer.getStore() ?? this.spec.origin; }
+  /** What every address of Administration and of connected apps starts with: the path of the app's own address, with no slash at its end. */
+  get prefix() { return this.origin ? new URL(this.origin).pathname.replace(/\/$/, "") : ""; }
   async onPage(req: Request, serve: () => Promise<Response | undefined>) {
     const proxy = this.spec.rpcProxyOrigin;
     if (!proxy) return serve();

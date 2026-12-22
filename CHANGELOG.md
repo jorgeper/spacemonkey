@@ -5,10 +5,15 @@
 ### Added
 
 - `anyone` in an app's definition names the requests its `routes` also answer for someone who is not signed in: a page that is public, a webhook.
+- `me` tells the administrator where Administration is (`administration`), for a page that links to it.
 
 ### Changed
 
 - Where the kit signs people in, a browser that is not signed in is shown how at any page it asks for, not only at `/`, and is taken back to that page once a link has signed it in. On a tailnet, a request Tailscale names no one for is told why nothing is shown.
+
+### Fixed
+
+- The settings' link to Administration works from every page of an app, not only from one at the top of the site.
 
 ### Breaking
 

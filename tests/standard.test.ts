@@ -92,7 +92,7 @@ test("an app that declares no permissions still has Administration, for the pers
     expect(signed.status).toBe(204);
     const cookie = cookieOf(signed);
     const me = await (await app.fetch(rpc(LOCAL, "me", { cookie }))).json();
-    expect(me.result).toMatchObject({ kind: "person", id: installer(), role: "member", administrator: true });
+    expect(me.result).toMatchObject({ kind: "person", id: installer(), role: "member", administrator: true, administration: "/admin" });
     const admin = await app.fetch(new Request(`${LOCAL}/admin`, { headers: { cookie } }));
     expect(admin.status).toBe(200);
     const seen = await (await app.fetch(rpc(LOCAL, "admin.inspect", { cookie }))).json();
@@ -271,6 +271,7 @@ test("on a tailnet Tailscale says who is looking, and the administrator is the l
     const guy = await (await app.fetch(rpc("https://notes.example.ts.net", "me", as("guy@example.net")))).json();
     expect(guy.result).toMatchObject({ id: "guy@example.net", role: "member" });
     expect(guy.result.administrator).toBeUndefined();
+    expect(guy.result.administration).toBeUndefined();
     expect((await (await app.fetch(rpc("https://notes.example.ts.net", "admin.inspect", as("guy@example.net")))).json()).error.code).toBe("forbidden");
     expect((await app.fetch(new Request("https://notes.example.ts.net/admin", { headers: as("guy@example.net") }))).status).toBe(403);
     expect((await app.fetch(new Request("https://notes.example.ts.net/admin", { headers: as("ada@example.net") }))).status).toBe(200);

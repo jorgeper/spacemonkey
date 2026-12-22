@@ -360,7 +360,7 @@ export function pageRoute(
     const isEvents = path === "/events" && req.method === "GET" && upgrade;
     // A socket, the kit's or the app's, is opened by the page itself or by no browser at all.
     if ((!reads || upgrade) && !ownPage(req, opts.origins ?? [])) return refuse(403, SAID.forbidden);
-    const prefix=core.access.origin?new URL(core.access.origin).pathname.replace(/\/$/,""):"";
+    const prefix=core.access.prefix;
     if((path.startsWith("/.well-known/")||["/admin","/admin.css","/admin.js","/authorize","/token","/mcp","/revoke"].includes(path.slice(prefix.length)))) {
       const response=await adminPage(core.access,req,await callerOf(req));
       if(response) return response;

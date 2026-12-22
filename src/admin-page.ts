@@ -13,7 +13,7 @@ async function styles() {
 export async function adminPage(a:Access,req:Request,c:Caller|null) {
   const url=new URL(req.url);
   const base=a.origin?new URL(a.origin):null;
-  const prefix=base?.pathname.replace(/\/$/,"")??"";
+  const prefix=a.prefix;
   if(base && (req.headers.get("x-forwarded-host")??url.host)!==base.host) return new Response(null,{status:403});
   if(url.pathname===prefix+"/admin.css") return new Response(await(css??=styles()),{headers:{"content-type":"text/css"}});
   if(url.pathname===prefix+"/admin.js") return new Response(Bun.file(join(import.meta.dir,"web","admin.js")));
