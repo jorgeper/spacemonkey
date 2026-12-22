@@ -15,6 +15,24 @@ function iconButton(name: IconName, title: string) {
 
 type Detail = { copy?: string; help?: string; status?: string; tone?: "ok" | "warn" | "danger" | "muted" };
 
+export function addHelp(heading: HTMLElement, main: HTMLElement, text: string) {
+  const info = iconButton("info", text);
+  const hint = document.createElement("span");
+  hint.id = crypto.randomUUID();
+  hint.className = "t-row-sub";
+  hint.textContent = text;
+  hint.hidden = true;
+  info.setAttribute("aria-controls", hint.id);
+  info.setAttribute("aria-expanded", "false");
+  info.onclick = () => {
+    hint.hidden = !hint.hidden;
+    info.setAttribute("aria-expanded", String(!hint.hidden));
+  };
+  heading.append(info);
+  main.append(hint);
+  return hint;
+}
+
 export function detail(label: string, value: string, options: Detail = {}) {
   const row = document.createElement("div");
   row.className = "t-row detail";
@@ -24,20 +42,7 @@ export function detail(label: string, value: string, options: Detail = {}) {
   heading.className = "t-cluster";
   heading.textContent = label;
   main.append(heading);
-  if (options.help) {
-    const info = iconButton("info", options.help);
-    const hint = document.createElement("span");
-    hint.className = "t-row-sub";
-    hint.textContent = options.help;
-    hint.hidden = true;
-    info.setAttribute("aria-expanded", "false");
-    info.onclick = () => {
-      hint.hidden = !hint.hidden;
-      info.setAttribute("aria-expanded", String(!hint.hidden));
-    };
-    heading.append(info);
-    main.append(hint);
-  }
+  if (options.help) addHelp(heading, main, options.help);
   if (options.status) {
     const chip = document.createElement("span");
     chip.className = `t-chip ${options.tone ?? "muted"}`;

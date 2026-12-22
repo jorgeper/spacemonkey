@@ -336,9 +336,10 @@ try {
 async function connect() {
   const apps = info.development ? [await call<Summary>("app.status", { id: info.development })]
     : info.trial ? [] : await call<Summary[]>("app.list");
-  desk = workspace(apps, { overview, installation, backups: backupsPage, perform }, !!info.rehearsal, info.development, info.station ? info.home : undefined);
+  desk = workspace(apps, { overview, installation, backups: backupsPage, perform }, !!info.rehearsal, info.development,
+    info.station ? { name: info.station, home: info.home } : undefined);
   if (info.station) {
-    el("intro").textContent = `Managing ${info.station}. Install from GitHub or choose an app to manage.`;
+    el("intro").textContent = "Install from GitHub or choose an app to manage.";
     if (computer) {
       const back = node("a", "t-btn quiet small", "Back to Base");
       back.href = "/";

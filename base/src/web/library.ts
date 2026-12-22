@@ -3,17 +3,26 @@ import { call, CallError } from "./client.ts";
 import type { Setup } from "../computer.ts";
 import type { Listing } from "../library.ts";
 import type { Installation } from "../registry.ts";
-import { detail } from "./locations.ts";
+import { addHelp, detail } from "./locations.ts";
 import type { Perform } from "./management.ts";
 import { button, load, node } from "./ui.ts";
 
-function field(label: string, value = "") {
+function field(label: string, value = "", help?: string) {
   const row = node("div", "t-row");
-  const field = node("label", "t-row-main");
+  const main = node("div", "t-row-main");
+  const title = node("label", "t-label", label);
   const input = node("input", "t-input");
+  input.id = crypto.randomUUID();
+  title.htmlFor = input.id;
   input.value = value;
-  field.append(node("span", "t-label", label), input);
-  row.append(field);
+  if (help) {
+    const heading = node("div", "t-cluster");
+    heading.append(title);
+    main.append(heading);
+    input.setAttribute("aria-describedby", addHelp(heading, main, help).id);
+  } else main.append(title);
+  main.append(input);
+  row.append(main);
   return { row, input };
 }
 
@@ -38,37 +47,68 @@ export function libraryPage(frame: Frame) {
   });
 }
 
-export function peersPage(frame: Frame) {
+function pairingCommand(instruction: string, command: string) {
+  return detail(instruction, `"${command}"`, { copy: command });
+}
+
+export function peersPage(frame: Frame, station: string) {
   return load(frame, async () => {
     const peers = await call<{ computer: string; address: string }[]>("computer.list");
     const rows = peers.map(({ computer, address }) => {
       const row = detail(computer, address);
-      const open = node("a", "t-btn small", "Manage");
+      const open = node("a", "t-btn small", "View apps");
       open.href = `/?computer=${encodeURIComponent(computer)}`;
-      row.append(open, action("Unpair", async () => {
-        if (!await ask({ title: `Unpair ${computer}?`, body: "Revoke Base access. Apps and data remain on this computer.", ok: "Unpair" })) return;
+      row.append(open, action("Disconnect", async () => {
+        if (!await ask({ title: `Disconnect ${computer}?`, body: `Base will lose access. Apps and data stay on ${computer}.`, ok: "Disconnect" })) return;
         await call("computer.unpair", { computer, address, confirm: true });
         frame.redraw();
       }));
       return row;
     });
-    const id = field("Computer ID");
-    const invitation = field("Invitation");
-    invitation.input.type = "password";
-    invitation.input.autocomplete = "off";
-    const pair = action("Pair computer", async () => {
-      const [address, code] = invitation.input.value.trim().split("/#pair=");
-      invitation.input.value = "";
-      if (!address || !code) { toast("Paste the invitation from the other computer."); return; }
-      const computer = id.input.value.trim();
-      if (!await ask({ title: `Manage ${computer} from Base?`, body: `Connect to ${address}. Base operators and authorized automation will be able to install and run code there.`, ok: "Pair" })) return;
-      await call("computer.pair", { computer, address, code, confirm: true });
-      frame.redraw();
-    });
-    return [settingsGroup("Paired computers", rows, rows.length ? undefined : "No computers paired."),
-      settingsGroup("Add a computer", [id.row, invitation.row],
-        "On the other computer, run Base with host tailscale, then run computer invite --confirm. Paste the invitation here within five minutes."), pair];
+    return [
+      settingsGroup("Where apps run", [
+        node("div", "t-row", `Base runs on ${station}. Apps you install from the home page run there, even when you open Base on a Mac. No extra setup is needed to use Base in a browser.`),
+        ...rows,
+      ]),
+      settingsGroup("Run apps on another computer", [
+        pageRow({ name: "Add a Windows PC", icon: "monitor", sub: "Let Base install and update apps on that PC" }, () => frame.push({ kind: "add-computer" })),
+      ], "To install apps on a Mac, the Mac needs a local service. The macOS service installer is not available yet."),
+    ];
   });
+}
+
+export function addComputerPage(frame: Frame, station: string) {
+  const id = field("Computer ID", "", "A unique nickname you choose in Base, not a Windows ID. Start with a lowercase letter. Use only lowercase letters, digits and hyphens (64 characters max).");
+  id.input.placeholder = "e.g. office-laptop";
+  const invitation = field("Invitation", "", "A private, single-use link from the PC you want to add. It lets Base install and update apps on that PC. It expires in five minutes.");
+  invitation.input.placeholder = "Paste the full invitation link";
+  invitation.input.type = "password";
+  invitation.input.autocomplete = "off";
+  const pair = action("Connect PC", async () => {
+    const [address, code] = invitation.input.value.trim().split("/#pair=");
+    invitation.input.value = "";
+    if (!address || !code) { toast("Paste the full invitation link from the PC you want to add, not its sign-in link."); return; }
+    const computer = id.input.value.trim();
+    if (!await ask({ title: `Connect ${computer} to Base?`, body: `Connect to ${address}. Base operators and authorized automation will be able to install and run code there.`, ok: "Connect" })) return;
+    await call("computer.pair", { computer, address, code, confirm: true });
+    if (frame.top?.kind !== "add-computer") return;
+    if (frame.stack.length > 1) frame.back();
+    else frame.reset([{ kind: "peers" }]);
+  });
+  const page = node("div", "t-stack");
+  page.append(
+    settingsGroup("1. On the Windows PC you want to add", [
+      node("div", "t-row", `On the new PC, not ${station}, sign in to the same Tailscale network. Open PowerShell in the Base folder containing base.cmd. Copy the commands without the quotes.`),
+      pairingCommand("First time only: set up Base on that PC.", ".\\base.cmd setup"),
+      pairingCommand("If Base isn't running on Tailscale, start it and leave this window open.", ".\\base.cmd host tailscale"),
+      pairingCommand("Open a second PowerShell window in the same folder and create an invitation.", ".\\base.cmd computer invite --confirm"),
+    ], "Copy the invitation link from the last command, not the sign-in link."),
+    settingsGroup("2. Back on this page", [
+      node("div", "t-row", "Choose a name for the new PC, paste its invitation within five minutes and select Connect PC."),
+      id.row, invitation.row,
+    ]), pair,
+  );
+  return page;
 }
 
 export function packagePage(frame: Frame, repository: string, home: string, installed: (app: Installation) => void) {

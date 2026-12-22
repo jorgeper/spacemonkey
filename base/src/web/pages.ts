@@ -5,7 +5,7 @@ import type { Locations } from "../locations.ts";
 import type { Network } from "../network.ts";
 import type { Installation } from "../registry.ts";
 import { buildGroup, detail, locationGroups } from "./locations.ts";
-import { computerPage, libraryPage, packagePage, peersPage, setupPage } from "./library.ts";
+import { addComputerPage, computerPage, libraryPage, packagePage, peersPage, setupPage } from "./library.ts";
 import { admin, type Perform, releasePage } from "./management.ts";
 import { networkPage } from "./network.ts";
 import { type Filters, issuesPage, sourcePage, sourceSummary } from "./source.ts";
@@ -88,7 +88,8 @@ type Controls = {
   installation: (app: Installation, editable: boolean) => { actions: HTMLElement; settings: HTMLElement };
 };
 
-export function workspace(initial: Summary[], controls: Controls, rehearsal: boolean, development?: string, stationHome?: string) {
+export function workspace(initial: Summary[], controls: Controls, rehearsal: boolean, development?: string, station?: { name: string; home: string }) {
+  const stationHome = station?.home;
   const home = document.getElementById("home")!;
   const inventory = document.getElementById("inventory")!;
   const rows = new Map(initial.map(row => [row.id, row]));
@@ -104,7 +105,8 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
     if (kind === "apps") return { title: "Apps", icon: "home", draw: () => home };
     if (stationHome && kind === "library") return { title: "Library", icon: "download", draw: libraryPage };
     if (stationHome && kind === "computer") return { title: "Development", icon: "code", draw: computerPage };
-    if (stationHome && !computer && kind === "peers") return { title: "Computers", icon: "monitor", draw: peersPage };
+    if (station && !computer && kind === "peers") return { title: "Computers", icon: "monitor", draw: frame => peersPage(frame, station.name) };
+    if (station && !computer && kind === "add-computer") return { title: "Add a Windows PC", icon: "monitor", draw: frame => addComputerPage(frame, station.name) };
     if (stationHome && kind === "package" && about) return { title: about, icon: "download",
       draw: frame => packagePage(frame, about, stationHome, app => {
         rows.set(app.id, app);
@@ -191,9 +193,10 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
     if (existing) desk.flash(existing);
     else drawer.open([ref]);
   }
-  if (stationHome) {
-    inventory.before(settingsGroup(computer ?? "This computer", [
-      ...(!computer ? [pageRow({ name: "Computers", icon: "monitor", sub: "Pair or manage another computer" }, () => open({ kind: "peers" }))] : []),
+  if (station) {
+    home.querySelector(".t-page-title")!.textContent = `Apps on ${station.name}`;
+    inventory.before(settingsGroup(computer ?? "Base", [
+      ...(!computer ? [pageRow({ name: "Computers", icon: "monitor", sub: "See where apps run or add a Windows PC" }, () => open({ kind: "peers" }))] : []),
       pageRow({ name: "Library", icon: "download", sub: "Find and install apps from GitHub" }, () => open({ kind: "library" })),
       pageRow({ name: "Development", icon: "code", sub: "Source folder and new projects" }, () => open({ kind: "computer" })),
     ]));
