@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-21
+
 ### Added
 
 - Every app has Administration at `/admin`, whether or not it declares `permissions`. The administrator is the person who installed the app; on a tailnet, the login `[admin] login` in config.toml names. Administration shows the app's version, the Space Monkey and Tofu versions, the build and the network.
