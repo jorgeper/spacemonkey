@@ -1,0 +1,164 @@
+// An installed app in the background: started and stopped from its command line, and started when the person
+// signs in to the computer. What runs is always the installed copy (`app` in the app's home), never the folder
+// the code is worked on in.
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, win32 } from "node:path";
+import { call, CliError } from "./client.ts";
+import type { AppDef } from "./core.ts";
+import { envName, paths } from "./home.ts";
+import { isDefaultHome, type Sys } from "./system.ts";
+
+const START_WAIT_MS = 30_000;
+const STOP_WAIT_MS = 10_000;
+const POLL_MS = 250;
+
+/** What `about` answers, as far as these commands read it. */
+export type About = { name: string; version: string | null; build: { kind: string; [more: string]: unknown } };
+
+/** The program an app's folder starts with: what its `package.json` names as its command. */
+export function entryOf(root: string, name: string): string {
+  try {
+    const bin = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { bin?: string | Record<string, string> }).bin;
+    const said = typeof bin === "string" ? bin : bin?.[name];
+    if (typeof said === "string" && said !== "") return said;
+  } catch {
+    // No package.json to read: the usual place.
+  }
+  return "src/main.ts";
+}
+
+/** The process of the core running in `home`, when there is one. */
+export function holder(home: string, name: string, sys: Sys): number | null {
+  let pid: number;
+  try {
+    pid = Number(readFileSync(paths(home, name).lock, "utf8").split("\n")[0]!.trim());
+  } catch {
+    return null;
+  }
+  return Number.isInteger(pid) && pid > 0 && sys.alive(pid) ? pid : null;
+}
+
+/** The last lines of a file, for saying why something did not start. */
+function tail(file: string, from: number, n = 8): string {
+  try {
+    return readFileSync(file).subarray(from).toString("utf8").trimEnd().split(/\r?\n/).slice(-n).join("\n");
+  } catch {
+    return "";
+  }
+}
+
+const notInstalled = (name: string) => new CliError(`${name} is not installed here. In the folder its code is in, run \`bun src/main.ts install\`.`, "not_installed");
+
+/** Starts the installed app and waits until its core answers. What it says about itself. */
+export async function startApp(def: AppDef, home: string, sys: Sys): Promise<About> {
+  const p = paths(home, def.name);
+  const entry = join(p.app, entryOf(p.app, def.name));
+  if (!existsSync(entry)) throw notInstalled(def.name);
+  const running = holder(home, def.name, sys);
+  if (running !== null) return await call<About>(def, "about", {}, { home });
+  rmSync(p.stop, { force: true });
+  // Only what this start says is its reason when it fails, not what the log held before.
+  const logged = existsSync(p.out) ? statSync(p.out).size : 0;
+  const child = sys.spawnDetached([sys.bun, entry, "serve"], p.app, p.out, { [`${envName(def.name)}_HOME`]: home });
+  const end = Date.now() + START_WAIT_MS;
+  for (;;) {
+    await sys.sleep(POLL_MS);
+    if (holder(home, def.name, sys) !== null) {
+      try {
+        return await call<About>(def, "about", {}, { home });
+      } catch (e) {
+        if (!(e instanceof CliError) || e.code !== "not_running") throw e;
+      }
+    }
+    const gone = !sys.alive(child) && holder(home, def.name, sys) === null;
+    if (gone || Date.now() >= end) {
+      const last = tail(p.out, logged);
+      throw new CliError(`${def.name} ${gone ? "stopped as it started" : `did not answer within ${START_WAIT_MS / 1000} seconds`}. See ${p.out}.${last === "" ? "" : `\nIts last lines:\n${last}`}`, "not_started");
+    }
+  }
+}
+
+/** Asks the running core to stop and waits until it is gone. False when none was running. */
+export async function stopApp(def: AppDef, home: string, sys: Sys): Promise<boolean> {
+  const pid = holder(home, def.name, sys);
+  if (pid === null) return false;
+  // Windows has no signal one program can send and another catch: the core watches for this file instead.
+  if (sys.platform === "win32") writeFileSync(paths(home, def.name).stop, String(pid));
+  else process.kill(pid, "SIGTERM");
+  const end = Date.now() + STOP_WAIT_MS;
+  while (sys.alive(pid)) {
+    if (Date.now() >= end) {
+      // A core from before the kit watched for the file, or one that hangs: ended the hard way.
+      sys.kill(pid);
+      await sys.sleep(POLL_MS * 2);
+      break;
+    }
+    await sys.sleep(POLL_MS);
+  }
+  rmSync(paths(home, def.name).stop, { force: true });
+  if (sys.alive(pid)) throw new CliError(`${def.name} (process ${pid}) could not be stopped.`, "not_stopped");
+  return true;
+}
+
+/** Whether this process is the one the stop file asks to stop. */
+export function stopAsked(home: string, name: string): boolean {
+  try {
+    return readFileSync(paths(home, name).stop, "utf8").trim() === String(process.pid);
+  } catch {
+    return false;
+  }
+}
+
+/** A text in single quotes for PowerShell. */
+const ps = (s: string) => `'${s.replaceAll("'", "''")}'`;
+
+/** The folder in Task Scheduler every app's task is in, and the task's name there: the app's. */
+const TASK_PATH = "\\Space Monkey\\";
+
+function powershell(sys: Sys, script: string): string {
+  // -Command exits 1 when its last command failed, even with the error silenced: only a thrown one fails here.
+  const wrapped = `$ErrorActionPreference = 'Stop'; try { ${script}; exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`;
+  const r = sys.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", wrapped], { timeout: 60_000 });
+  if (r.code !== 0) throw new CliError((r.stderr.trim() || r.stdout.trim() || `PowerShell ended with ${r.code}`).split("\n")[0]!.trim(), "task");
+  return r.stdout.trim();
+}
+
+function startupHere(def: AppDef, home: string, sys: Sys): void {
+  if (sys.platform !== "win32") throw new CliError("Starting at sign-in is built for Windows only, for now.", "unsupported");
+  if (!isDefaultHome(home, def.name)) throw new CliError(`Only the ${def.name} in its usual folder starts at sign-in, not one in ${home}.`, "unsupported");
+}
+
+/**
+ * The script that makes the task: when the person signs in to Windows, the installed app's `serve` under a
+ * console of its own that has no window (`conhost --headless`), as that person, with no time limit.
+ */
+export function taskScript(def: AppDef, home: string, sys: Sys): string {
+  const app = paths(home, def.name).app;
+  const conhost = win32.join(process.env.WINDIR ?? "C:\\Windows", "System32", "conhost.exe");
+  const args = `--headless "${sys.bun}" "${win32.join(app, win32.normalize(entryOf(app, def.name)))}" serve`;
+  return [
+    `$a = New-ScheduledTaskAction -Execute ${ps(conhost)} -Argument ${ps(args)} -WorkingDirectory ${ps(app)}`,
+    `$t = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME`,
+    `$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)`,
+    `Register-ScheduledTask -TaskPath ${ps(TASK_PATH)} -TaskName ${ps(def.name)} -Description ${ps(`Starts ${def.name} when you sign in.`)} -Action $a -Trigger $t -Settings $s -Force | Out-Null`,
+  ].join("; ");
+}
+
+/** Whether the app starts when the person signs in. */
+export function startupState(def: AppDef, home: string, sys: Sys): boolean {
+  if (sys.platform !== "win32" || !isDefaultHome(home, def.name)) return false;
+  return powershell(sys, `$t = Get-ScheduledTask -TaskPath ${ps(TASK_PATH)} -TaskName ${ps(def.name)} -ErrorAction SilentlyContinue; if ($t) { 'on' }`) === "on";
+}
+
+/** Makes the app start when the person signs in, or no longer. The running app is left as it is. */
+export function setStartup(def: AppDef, home: string, sys: Sys, on: boolean): void {
+  // Off is already so wherever it cannot be on.
+  if (!on && !startupState(def, home, sys)) return;
+  startupHere(def, home, sys);
+  if (on) {
+    if (!existsSync(paths(home, def.name).app)) throw notInstalled(def.name);
+    powershell(sys, taskScript(def, home, sys));
+  } else {
+    powershell(sys, `Unregister-ScheduledTask -TaskPath ${ps(TASK_PATH)} -TaskName ${ps(def.name)} -Confirm:$false`);
+  }
+}

@@ -7,6 +7,16 @@ const here = join(import.meta.dir,"..");
 /** The shared look a new app's page is given, pinned like everything an app depends on. */
 const LOOK = "github:jorgeper/tofu#v0.33.0";
 
+/**
+ * The port a new app is given, from its name: the same on every computer, and seldom another app's. Installing
+ * moves an app whose port is taken on a computer (`[core] port` in its config.toml there).
+ */
+export function portFor(name: string): number {
+  let h = 2166136261;
+  for (const c of name) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return 4100 + 2 * (h % 2450);
+}
+
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? files(join(dir, f)) : [join(dir, f)]));
 }
@@ -28,7 +38,7 @@ export function scaffold(name: string, dir: string, kit?: string): string {
   cpSync(join(here, "template"), dir, { recursive: true });
   renameSync(join(dir, "gitignore"), join(dir, ".gitignore"));
   for (const file of files(dir)) {
-    writeFileSync(file, readFileSync(file, "utf8").replaceAll("__name__", name).replaceAll("__Name__", title));
+    writeFileSync(file, readFileSync(file, "utf8").replaceAll("__name__", name).replaceAll("__Name__", title).replaceAll("__port__", String(portFor(name))));
   }
   const manifest = {
     name,
@@ -60,7 +70,7 @@ export function main(args: readonly string[], io: { out: (s: string) => void; er
   }
   try {
     const dir = scaffold(name, folder ?? name, kit);
-    io.out(`${name} is in ${dir}. Next:\n  cd ${dir} && bun install && bun link\n  ${name} setup\n  ${name} serve --as you`);
+    io.out(`${name} is in ${dir}. Next:\n  cd ${dir} && git init -b main && bun install\n  bun src/main.ts setup && bun src/main.ts serve --as you   (to try it where it is)\n  bun src/main.ts install          (once committed: installs it on this computer, with the command \`${name}\`)`);
     return 0;
   } catch (e) {
     io.err(e instanceof Error ? e.message : String(e));

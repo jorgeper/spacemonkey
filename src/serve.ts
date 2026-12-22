@@ -1,4 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
+import { stopAsked } from "./background.ts";
+import { beside } from "./network.ts";
+import type { Sys } from "./system.ts";
 import type { Clock } from "./clock.ts";
 import { type AppDef, Core, type Identify } from "./core.ts";
 import { tailscaleIdentity } from "./identity.ts";
@@ -128,7 +131,7 @@ function listenOn(port: number, listen: (port: number) => Front): Front {
  * `<name> serve`: starts the app, says each problem in one line on `err`, prints both addresses and waits for
  * SIGINT, SIGTERM or `signal`; then stops and returns 0. Returns 1 when it cannot start: one sentence, no trace.
  */
-export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: string; signal?: AbortSignal } = {}): Promise<number> {
+export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: string; signal?: AbortSignal; sys?: Sys } = {}): Promise<number> {
   const problem = loadConfig(home).problem;
   if (problem !== null) io.err(problem);
   let running: Running;
@@ -140,6 +143,11 @@ export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: s
   }
   const stopped = Promise.withResolvers<void>();
   const stop = () => stopped.resolve();
+  // `stop` asks through a file where no signal can be sent and caught. One left from before is for no one.
+  rmSync(paths(home, def.name).stop, { force: true });
+  const watch = setInterval(() => stopAsked(home, def.name) && stop(), 300);
+  // What the app's network needs running beside the core: its own tailnet node, or its tunnel.
+  const endBeside = opts.sys === undefined ? () => {} : await beside(def, home, opts.sys, io.err);
   try {
     io.out(`Core: http://127.0.0.1:${running.port}`);
     io.out(`Page: http://127.0.0.1:${running.pagePort}`);
@@ -151,6 +159,8 @@ export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: s
     await stopped.promise;
     return 0;
   } finally {
+    clearInterval(watch);
+    endBeside();
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
     opts.signal?.removeEventListener("abort", stop);

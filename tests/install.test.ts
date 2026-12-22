@@ -1,0 +1,174 @@
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { taskScript } from "../src/background.ts";
+import { run } from "../src/cli.ts";
+import type { AppDef } from "../src/core.ts";
+import { loadConfig, setConfig } from "../src/home.ts";
+import { readInstalled } from "../src/install.ts";
+import { method } from "../src/methods.ts";
+import { portFor, scaffold } from "../src/new.ts";
+import { realSys, type Sys } from "../src/system.ts";
+import { tmpEmptyDir, tmpHome } from "./helpers.ts";
+
+test("a setting is written in config.toml without touching the lines around it", () => {
+  const home = tmpHome('# mine\n[page]\norigins = ["https://crates.example.net"]\n\n[other]\nkept = true\n');
+  setConfig(home, "page", "port", 4801);
+  setConfig(home, "network", "mode", "tailscale");
+  setConfig(home, "network", "host", "crates.example.ts.net");
+  setConfig(home, "network", "mode", "local");
+  setConfig(home, "network", "host", null);
+  expect(readFileSync(join(home, "config.toml"), "utf8")).toBe('# mine\n[page]\norigins = ["https://crates.example.net"]\nport = 4801\n\n[other]\nkept = true\n\n[network]\nmode = "local"\n');
+  expect(loadConfig(home).values).toEqual({ page: { origins: ["https://crates.example.net"], port: 4801 }, other: { kept: true }, network: { mode: "local" } });
+  // A file that cannot be read is left alone.
+  const broken = tmpHome("[page\nport = 1\n");
+  expect(() => setConfig(broken, "page", "port", 2)).toThrow("by hand");
+  expect(readFileSync(join(broken, "config.toml"), "utf8")).toBe("[page\nport = 1\n");
+});
+
+test("a new app's port comes from its name", () => {
+  expect(portFor("photos")).toBe(portFor("photos"));
+  expect(portFor("photos")).not.toBe(portFor("albums"));
+  for (const name of ["photos", "albums", "notes", "a", "photo-box"]) {
+    expect(portFor(name) % 2).toBe(0);
+    expect(portFor(name)).toBeGreaterThanOrEqual(4100);
+    expect(portFor(name)).toBeLessThan(9000);
+  }
+  const dir = scaffold("photo-box", join(tmpEmptyDir(), "photo-box"));
+  expect(readFileSync(join(dir, "src/app.ts"), "utf8")).toContain(`port: ${portFor("photo-box")},`);
+});
+
+test("the task that starts an app at sign-in runs the installed copy, with no window", () => {
+  const sys = { ...realSys(tmpEmptyDir(), "crates"), bun: "C:\\Tools\\bun.exe" };
+  const script = taskScript({ name: "crates", port: 4800, methods: {} }, "C:\\Users\\ada\\.crates", sys);
+  expect(script).toContain(`--headless "C:\\Tools\\bun.exe" "C:\\Users\\ada\\.crates\\app\\src\\main.ts" serve`);
+  expect(script).toContain("-TaskPath '\\Space Monkey\\' -TaskName 'crates'");
+  expect(script).toContain("-AtLogOn");
+});
+
+// ---- A real install: a small app in a Git repository, installed into a home of its own and run from there ----
+
+const kit = pathToFileURL(join(import.meta.dir, "..", "src", "index.ts")).href;
+const git = (cwd: string, ...args: string[]) => {
+  const r = Bun.spawnSync(["git", "-c", "user.name=Ada", "-c", "user.email=ada@example.net", "-c", "core.autocrlf=false", ...args], { cwd });
+  if (!r.success) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout.toString().trim();
+};
+
+/** The app's code as its repository holds it: `tables` changes to its tables, and `extra` put in its definition. */
+function write(dir: string, port: number, tables: number, extra = ""): void {
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "crates", version: "1.0.0", type: "module", bin: { crates: "src/main.ts" } }));
+  writeFileSync(
+    join(dir, "src", "main.ts"),
+    `import { app, method } from ${JSON.stringify(kit)};
+const migrations = ["CREATE TABLE crate (id INTEGER PRIMARY KEY, label TEXT NOT NULL) STRICT", "ALTER TABLE crate ADD COLUMN weight INTEGER"].slice(0, ${tables});
+await app({ name: "crates", version: "1.0.0", port: ${port}, migrations, ${extra}
+  methods: {
+    "crate.add": method({ about: "Add a crate.", changes: true, run: ({ db }) => db.run("INSERT INTO crate (label) VALUES ('one')").changes }),
+    "crate.count": method({ about: "How many crates.", run: ({ db }) => db.query("SELECT count(*) AS n FROM crate").get() }),
+  },
+});
+`,
+  );
+}
+
+let stopLast: (() => Promise<unknown>) | undefined;
+afterAll(async () => void (await stopLast?.()));
+
+test(
+  "install copies the code, starts it, keeps the copy before and goes back to it, data and all",
+  async () => {
+    // Two free ports next to each other, as an app has.
+    const port = (() => {
+      for (let p = 21000 + Math.floor(Math.random() * 20000) * 2; ; p += 2) {
+        const sys = realSys(tmpEmptyDir(), "crates");
+        if (sys.portFree(p) && sys.portFree(p + 1)) return p;
+      }
+    })();
+    const repo = join(tmpEmptyDir(), "crates");
+    write(repo, port, 1);
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "first");
+    const first = git(repo, "rev-parse", "HEAD");
+
+    const home = join(tmpEmptyDir(), "home");
+    const sys: Sys = realSys(home, "crates");
+    const said: string[] = [];
+    const io = { out: (s: string) => void said.push(s), err: (s: string) => void said.push(s) };
+    const def = (root: string): AppDef => ({ name: "crates", version: "1.0.0", port, root, methods: { "crate.add": method({ about: "", run: () => 0 }), "crate.count": method({ about: "", run: () => 0 }) } });
+    const cli = (root: string, ...args: string[]) => run(def(root), args, io, { home }, sys);
+    stopLast = () => cli(repo, "stop");
+
+    // What it would do is said without doing any of it.
+    expect(await cli(repo, "install", "--plan")).toBe(0);
+    expect(JSON.parse(said.at(-1)!)).toMatchObject({ build: { kind: "main", commit: first }, first: true, installed: null, database: "same", backup: false });
+    expect(existsSync(join(home, "app"))).toBe(false);
+
+    // From the main checkout it is `main` that is installed: as committed, not as the folder happens to be.
+    writeFileSync(join(repo, "notes.txt"), "not committed");
+    expect(await cli(repo, "install")).toBe(0);
+    expect(existsSync(join(home, "app", "notes.txt"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(home, "app", "build.json"), "utf8"))).toMatchObject({ kind: "main", commit: first });
+    expect(loadConfig(home).values).toMatchObject({ core: { port }, page: { port: port + 1 } });
+    expect(await cli(repo, "about")).toBe(0);
+    expect(said.at(-1)).toContain(`main at ${first.slice(0, 7)}`);
+    await cli(repo, "crate", "add");
+
+    // A worktree is installed as its files are, changes not committed and all; a change to the tables saves the data first.
+    const tree = join(repo, "..", "7-weights");
+    git(repo, "worktree", "add", "-q", "-b", "work/7-weights", tree, "main");
+    write(tree, port, 2);
+    expect(await cli(tree, "install", "--plan")).toBe(0);
+    expect(JSON.parse(said.at(-1)!)).toMatchObject({ build: { kind: "worktree", name: "7-weights", dirty: true }, installed: { kind: "main" }, first: false, running: true, database: "changes", backup: true });
+    expect(await cli(tree, "install")).toBe(0);
+    expect(said.join("\n")).toContain("the data as it is now is saved in");
+    const now = readInstalled(home, "crates")!;
+    expect(now).toMatchObject({ build: { kind: "worktree", name: "7-weights", commit: first, dirty: true }, previous: { kind: "main", commit: first } });
+    expect(existsSync(join(now.backup!, "state", "crates.db"))).toBe(true);
+    expect(existsSync(join(home, "app.previous", "build.json"))).toBe(true);
+    await cli(tree, "crate", "add");
+    await cli(tree, "crate", "count", "--json");
+    expect(JSON.parse(said.at(-1)!)).toEqual({ n: 2 });
+
+    // Going back is the copy before and the data saved with it; what was added since is kept aside.
+    expect(await cli(tree, "rollback")).toBe(0);
+    expect(readInstalled(home, "crates")).toMatchObject({ build: { kind: "main" }, previous: { kind: "worktree" }, backup: null });
+    await cli(repo, "crate", "count", "--json");
+    expect(JSON.parse(said.at(-1)!)).toEqual({ n: 1 });
+
+    // A build that cannot start is taken back out, and what ran before runs again.
+    write(tree, port, 1, `started: () => { throw new Error("This build is broken."); },`);
+    expect(await cli(tree, "install")).toBe(1);
+    expect(said.join("\n")).toContain("This build is broken.");
+    expect(readInstalled(home, "crates")).toMatchObject({ build: { kind: "main" } });
+    expect(await cli(repo, "about")).toBe(0);
+    expect(said.at(-1)).toContain(`main at ${first.slice(0, 7)}`);
+
+    // Stop and start, from the command line.
+    expect(await cli(repo, "stop")).toBe(0);
+    expect(said.at(-1)).toBe("crates is stopped.");
+    expect(await cli(repo, "about")).toBe(1);
+    expect(await cli(repo, "start")).toBe(0);
+    expect(said.at(-1)).toBe(`crates is running: main at ${first.slice(0, 7)}.`);
+    expect(await cli(repo, "stop")).toBe(0);
+  },
+  180_000,
+);
+
+test("install says how it is used, and what it cannot install from where it is", async () => {
+  const home = tmpHome();
+  const said: string[] = [];
+  const io = { out: (s: string) => void said.push(s), err: (s: string) => void said.push(s) };
+  const def: AppDef = { name: "crates", port: 4800, root: tmpEmptyDir(), methods: {} };
+  expect(await run(def, ["install", "sideways"], io, { home })).toBe(2);
+  expect(await run(def, ["install", "--backup", "--no-backup"], io, { home })).toBe(2);
+  expect(await run(def, ["install"], io, { home })).toBe(1);
+  expect(said.at(-1)).toContain("not in a Git repository");
+  expect(await run(def, ["rollback"], io, { home })).toBe(1);
+  expect(said.at(-1)).toContain("no build before this one");
+  expect(await run(def, ["start"], io, { home })).toBe(1);
+  expect(said.at(-1)).toContain("not installed here");
+});

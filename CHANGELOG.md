@@ -8,6 +8,11 @@
 - Every app has an `about` method, for anyone let in: its version, the Space Monkey and Tofu versions, and the build it runs (a release, `main` at a commit, or a worktree by name), read from the `build.json` installing leaves beside the code.
 - An app that leaves `identify` out gets the kit's sign-in for the network `[network] mode` in config.toml names: Tailscale's word on a tailnet, and otherwise a link from `<app> web link` that signs one browser in, once, within five minutes. `<app> web sessions` and `<app> web revoke` list the browsers and sign them out.
 
+- `<app> install` installs an app on the computer: a copy of its code in the app's home, from the worktree it is run in (uncommitted changes included), from `main`, or from a release (`install release [<version>]`). It installs what the code depends on, starts it, checks it answers and records the build. The copy before is kept, `<app> rollback` goes back to it, and a build that does not start is taken out again by itself. `--plan` says what an install would do without doing it.
+- An install that changes the store's tables saves the data first, in `backups` in the app's home, and `rollback` puts it back. `--backup` and `--no-backup` decide it for one install, and `--remember` for every one after.
+- `<app> start`, `stop` and `restart` run the installed app in the background, and `<app> startup on` and `off` say whether it starts when you sign in to Windows. The first install turns that on unless it is given `--no-startup`.
+- `<app> network local`, `network tailscale` and `network dev-tunnel` set up how the page is reached and write it in config.toml: a device of the app's own on your tailnet, under its name, or a Dev Tunnel of its own. Where only you can go on, such as a sign-in in a browser, it says what to do and ends with exit code 3; run again, it goes on from there.
+- A new app is given ports from its name instead of the same two as every other, and installing moves an app whose ports are taken on a computer.
 - A page that uses tofu gets its settings from `settings()` in `spacemonkey/settings`: the theme, About with the versions and the build, the way to Administration for the administrator, and Sign out. An app adds its own pages with `groups`. A new app has a Settings button in its bar that opens them.
 
 ### Changed
@@ -17,6 +22,8 @@
 
 ### Breaking
 
+- `install`, `rollback`, `start`, `stop`, `restart`, `startup` and `network` are the kit's commands now. An app's own command of one of those names still takes its place, but a method with one of those names is no longer reached from the command line: rename it.
+- A new app is installed with `bun src/main.ts install`, not with `bun link`. Installing removes the command `bun link` made for the app, which ran the folder the code is worked on in.
 - `about` and every name starting with `admin.` are the kit's own: rename a method of your app that uses one.
 - An app with no `identify` used to let nobody call through the page port. It now uses the kit's sign-in. To keep the page closed, give `identify: () => null`.
 - Every app listens on its page port, the one after the core's, even with no page of its own.

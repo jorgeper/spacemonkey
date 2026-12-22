@@ -8,6 +8,11 @@ import { inert, safeJson } from "./inert.ts";
 import { serveStdio, toolsOf } from "./mcp.ts";
 import { inputSchema, type Method, type Table } from "./methods.ts";
 import { type Io, runServe } from "./serve.ts";
+import { setStartup, startApp, startupState, stopApp } from "./background.ts";
+import { buildWords } from "./build.ts";
+import { install, rollback } from "./install.ts";
+import { networkCommand } from "./network.ts";
+import { realSys, type Sys } from "./system.ts";
 
 const flagKey = (s: string) => s.toLowerCase().replace(/[-_]/g, "");
 const asFlag = (key: string) => `--${key.replace(/_/g, "-").replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
@@ -102,7 +107,12 @@ function usage(name: string, m: Method): string {
 /** The kit's own commands. An app's command of the same name takes the place of any of them. */
 const OWN: [string, string][] = [
   ["setup", "Make this app's folder and the owner's token."],
-  ["serve", "Run the core. `--as <login>` takes every visitor of the page to be that person, to try it on one computer."],
+  ["install", "Install it on this computer and start it: this worktree or `main` from the folder its code is in, or `release [<version>]`. `--plan` only says what would happen."],
+  ["rollback", "Go back to the build before the last install, with the data saved then."],
+  ["start", "Start the installed app in the background. Also `stop` and `restart`."],
+  ["startup", "Whether it starts when you sign in to this computer; `startup on` and `startup off` change it."],
+  ["network", "How the page is reached: `network local`, `network tailscale` or `network dev-tunnel` sets it up; alone, it says how it is."],
+  ["serve", "Run the core here, until stopped. `--as <login>` takes every visitor of the page to be that person, to try it on one computer."],
   ["mcp", "Serve the tools as an MCP server over stdio, for an agent."],
   ["help", "This list, or `help <command>` for one command. `--json` after any command prints its result as JSON."],
   ["version", "The version."],
@@ -196,7 +206,7 @@ function commandOf(commands: Commands, args: readonly string[]): { name: string;
  * before the kit's own: an app may have its own `serve` or `help`. `--json` among a method's words prints its result as JSON.
  * Everything printed is made inert first (see `inert`): what is stored is never a terminal's instruction.
  */
-export async function run(def: AppDef, args: readonly string[], given: Io, target: Target = {}): Promise<number> {
+export async function run(def: AppDef, args: readonly string[], given: Io, target: Target = {}, system?: Sys): Promise<number> {
   checkDef(def);
   const table = describe(def);
   const home = target.home ?? homeDir(def.name);
@@ -224,10 +234,36 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
       io.out(`${def.name} is set up in ${home}. Settings go in ${paths(home, def.name).config}. Start it with \`${def.name} serve\`.`);
       return 0;
     }
+    if (first === "_facts") {
+      // What installing asks of code it is about to install, before any of it runs.
+      io.out(JSON.stringify({ name: def.name, version: def.version ?? null, migrations: def.migrations?.length ?? 0, store: def.store ?? null }));
+      return 0;
+    }
+    if (first === "install" || first === "rollback" || first === "start" || first === "stop" || first === "restart" || first === "startup" || first === "network") {
+      const sys = system ?? realSys(home, def.name);
+      if (first === "network") return await networkCommand(def, home, rest, io, sys);
+      if (first === "install") return await install(def, home, rest, io, sys);
+      if (first === "rollback") return await rollback(def, home, rest, io, sys);
+      if (first === "startup") {
+        if (rest.length > 1 || (rest.length === 1 && rest[0] !== "on" && rest[0] !== "off")) throw usageError(`Use it as: ${def.name} startup [on | off]`);
+        if (rest.length === 1) setStartup(def, home, sys, rest[0] === "on");
+        io.out(startupState(def, home, sys) ? `${def.name} starts when you sign in to this computer.` : `${def.name} does not start when you sign in.`);
+        return 0;
+      }
+      if (rest.length > 0) throw usageError(`Use it as: ${def.name} ${first}`);
+      const stopped = first === "start" ? false : await stopApp(def, home, sys);
+      if (first === "stop") {
+        io.out(stopped ? `${def.name} is stopped.` : `${def.name} is not running.`);
+        return 0;
+      }
+      const about = await startApp(def, home, sys);
+      io.out(`${def.name} is running: ${buildWords(about.build as Parameters<typeof buildWords>[0])}.`);
+      return 0;
+    }
     if (first === "serve") {
       const as = rest[0] === "--as" ? rest[1] : rest[0]?.startsWith("--as=") ? rest[0].slice(5) : undefined;
       if (rest.length > 0 && !as) throw usageError(`Use it as: ${def.name} serve [--as <login>]`);
-      return await runServe(def, home, io, { as });
+      return await runServe(def, home, io, { as, sys: system ?? realSys(home, def.name) });
     }
     if (first === "mcp") {
       const token = process.env[mcpTokenName(def.name)];

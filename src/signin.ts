@@ -25,7 +25,9 @@ function via(req: Request, net: Network): Via | null {
   const h = req.headers;
   const forwardedHost = h.get("x-forwarded-host");
   const proxied = [...h.keys()].some((k) => k === "forwarded" || k.startsWith("x-forwarded-") || k.startsWith("tailscale-"));
-  if (net.mode === "dev-tunnel" && net.host !== null && forwardedHost === net.host) return { address: `https://${net.host}`, owner: installer() };
+  // A tunnel passes the name it was asked for under on: as the request's own host when it is set up to leave
+  // that as it was, or beside it. Both are only as true as what can reach this port, which is this computer.
+  if (net.mode === "dev-tunnel" && net.host !== null && (forwardedHost ?? url.hostname) === net.host) return { address: `https://${net.host}`, owner: installer() };
   if (!proxied && (url.hostname === "127.0.0.1" || url.hostname === "localhost")) return { address: url.origin, owner: "" };
   return null;
 }

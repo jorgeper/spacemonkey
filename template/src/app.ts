@@ -8,7 +8,7 @@ export const def: AppDef = {
   name: "__name__",
   version: "0.1.0",
   about: "__Name__ keeps short notes. Replace this sentence: people read it in `__name__ help` and agents are told it.",
-  port: 4900,
+  port: __port__,
   methods,
   ...(process.env.NOTES_ADMIN ? {
     permissions: {

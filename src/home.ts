@@ -19,6 +19,17 @@ export function paths(home: string, name: string) {
     db: join(home, "state", `${name}.db`),
     lock: join(home, "state", "core.lock"),
     log: join(home, "logs", "core.log"),
+    /** The installed code, a copy; the copy before it, kept for rolling back; and the one being made. */
+    app: join(home, "app"),
+    previous: join(home, "app.previous"),
+    next: join(home, "app.next"),
+    backups: join(home, "backups"),
+    /** What installing last did here: the build, the one before it, where the code comes from. */
+    installed: join(home, "install.json"),
+    /** What the running core is asked to stop through, where no signal can be sent and caught. */
+    stop: join(home, "state", "core.stop"),
+    /** What `serve` and the programs it keeps running beside the core (a tailnet node, a tunnel) say. */
+    out: join(home, "logs", "serve.log"),
   };
 }
 
@@ -113,7 +124,7 @@ export type Config = {
   problem: string | null;
 };
 
-/** `config.toml` of a home: `{}` when there is none. The kit reads the file and never writes it. */
+/** `config.toml` of a home: `{}` when there is none. */
 export function loadConfig(home: string): Config {
   const file = join(home, "config.toml");
   if (!existsSync(file)) return { values: {}, problem: null };
@@ -122,6 +133,42 @@ export function loadConfig(home: string): Config {
   } catch (e) {
     return { values: {}, problem: `config.toml could not be read: ${e instanceof Error ? e.message : String(e)}` };
   }
+}
+
+const tomlValue = (v: string | number | boolean | readonly string[]): string => (Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(", ")}]` : JSON.stringify(v));
+
+/**
+ * Writes one setting in config.toml (`[section] key = value`), leaving every other line as the person wrote
+ * it; `null` takes the setting out. The file is written only when what would be written can be read back.
+ */
+export function setConfig(home: string, section: string, key: string, value: string | number | boolean | readonly string[] | null): void {
+  const file = join(home, "config.toml");
+  const before = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const lines = before.split(/\r?\n/);
+  const header = lines.findIndex((l) => new RegExp(`^\\s*\\[${section}\\]\\s*(#.*)?$`).test(l));
+  const entry = value === null ? null : `${key} = ${tomlValue(value)}`;
+  if (header === -1) {
+    if (entry === null) return;
+    while (lines.length > 0 && lines.at(-1)!.trim() === "") lines.pop();
+    lines.push(...(lines.length > 0 ? [""] : []), `[${section}]`, entry);
+  } else {
+    let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
+    if (end === -1) end = lines.length;
+    const at = lines.findIndex((l, i) => i > header && i < end && new RegExp(`^\\s*${key}\\s*=`).test(l));
+    if (at !== -1) lines.splice(at, 1, ...(entry === null ? [] : [entry]));
+    else if (entry !== null) {
+      let last = end;
+      while (last > header + 1 && lines[last - 1]!.trim() === "") last--;
+      lines.splice(last, 0, entry);
+    }
+  }
+  const text = lines.join("\n").replace(/\n*$/, "\n");
+  try {
+    Bun.TOML.parse(text);
+  } catch {
+    throw new Error(`config.toml could not be changed: check ${file} by hand first.`);
+  }
+  if (text !== before) writeFileSync(file, text, { mode: 0o600 });
 }
 
 const isPort = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 65535;

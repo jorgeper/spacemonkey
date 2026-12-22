@@ -15,17 +15,17 @@ Cedar for permissions, OAuth 2 Server for app connections and tofu for the admin
 
 ```sh
 bunx github:jorgeper/spacemonkey new photos
-cd photos && bun install && bun link
+cd photos && git init -b main && bun install
+git add -A && git commit -m "A new app"
 
-photos setup              # makes ~/.photos and the owner's token
-photos serve --as you     # the core, and the page on http://127.0.0.1:4901
+bun src/main.ts install   # a copy in ~/.photos/app, started, with the command `photos`
 ```
 
-On Windows, use a new, dedicated local folder for the app's home. Setup gives the
+On Windows, use a new, dedicated local folder for the app's home. Installing gives the
 current account private access to a new folder. If you supply a populated folder,
-check its access rules first. Setup preserves the existing Windows permissions.
+check its access rules first. Its existing Windows permissions are kept.
 
-In another terminal:
+Then, anywhere:
 
 ```sh
 photos note add "milk and eggs"
@@ -177,7 +177,56 @@ Serve adds (with `{ nobody: "guest" }`, a request with no login is a person with
 to a person. These headers are only as true as the proxy: any program on the same machine can reach the page
 port and write them itself.
 
-`photos serve --as you` takes everyone who opens the page to be `you`, for trying an app on one computer.
+`bun src/main.ts setup` and then `bun src/main.ts serve --as you`, in the folder the code is in, run it
+there without installing it, and take everyone who opens the page to be `you`: for trying a change.
+
+## Installing, and what runs
+
+The folder an app's code is worked on in is never what runs. Installing copies the code into the app's home,
+installs what it depends on, starts it and checks that it answers:
+
+```sh
+bun src/main.ts install            # in a worktree: its files as they are, uncommitted changes and all
+bun src/main.ts install            # in the main checkout: `main`, as it is committed
+photos install main                # anywhere, once installed: `main` of the folder it was installed from
+photos install release             # the newest release (the highest `vX.Y.Z` tag where the code is published)
+photos install release 1.4.0
+photos install main --plan         # what it would do, as JSON, and nothing done
+photos rollback                    # back to the build before
+```
+
+- The copy before is kept (`app.previous`), and `rollback` changes the two over: run again, it goes forward.
+- A build that does not start is taken out again, and what ran before runs again.
+- When the new build changes the store's tables, the data is saved in `backups` first, and `rollback` puts it
+  back (what was written since is kept beside it). `--no-backup` skips it, `--backup` asks for it, and
+  `--remember` with either settles it for this app (`[install] backup` in config.toml).
+- The first install gives the app its command, and makes it start when you sign in to the computer
+  (`--no-startup` leaves that out; `photos startup on` and `off` change it later). On Windows that is a task
+  in Task Scheduler, under `Space Monkey`, that runs the app with no window.
+- An app's ports come from its name when it is made. When another program has them on a computer, installing
+  moves the app to the next free pair and writes them in config.toml.
+- `photos start`, `stop` and `restart` are the installed app in the background; what it says goes to
+  `logs/serve.log`.
+
+## How the page is reached
+
+```sh
+photos network                 # how it is now
+photos network local           # this computer only
+photos network tailscale       # https://photos.<your tailnet>.ts.net, for the people of your tailnet
+photos network dev-tunnel      # https://<tunnel>.devtunnels.ms, for the account that made the tunnel
+```
+
+Each sets up everything a program can, and writes `[network]` in config.toml. Where only you can go on (a
+sign-in in a browser, approving a new device) it says what to do in one sentence and ends with exit code 3;
+run it again afterwards and it goes on from there. The core and the page never listen anywhere but on this
+computer.
+
+- **Tailscale.** The app gets a device of its own on your tailnet, under its own name: a second Tailscale
+  that runs beside the app, in the app's home, with no network adapter and no administrator rights. Tailscale
+  says who is looking, and the login that set it up is written as the app's administrator (`[admin] login`).
+- **Dev Tunnel.** The app gets a tunnel of its own, which only the account that made it can open, and the
+  tunnel's host runs beside the app. In the browser, `photos web link` then signs you in to the app itself.
 
 ## What every app has
 
@@ -334,10 +383,16 @@ JSON still works in hosts without views. Errors and tools without `ui` keep thei
 
 | | |
 |---|---|
+| `~/.photos/app` | The installed code, a copy, with `build.json` saying which build it is. |
+| `~/.photos/app.previous` | The copy before it, for `rollback`. |
+| `~/.photos/install.json` | What installing last did: the build, the one before, where the code comes from. |
 | `~/.photos/.env` | The owner's token. |
-| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode` and `host`, and `[admin] login` are the kit's; other sections are the app's, given to each method as `ctx.config`. |
+| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode`, `host` and `tunnel`, `[admin] login` and `[install] backup` are the kit's, and the kit writes them; other sections are the app's, given to each method as `ctx.config`. |
 | `~/.photos/state/photos.db` | The store. |
+| `~/.photos/backups` | The data as it was before an install that changed its tables. |
+| `~/.photos/tailnet` | The app's own Tailscale device, when it is on a tailnet. |
 | `~/.photos/logs/core.log` | One JSON line per event; anything that looks like a secret is left out. |
+| `~/.photos/logs/serve.log` | What the app in the background says, and the programs beside it. |
 
 `PHOTOS_HOME`, `PHOTOS_PORT` and `PHOTOS_PAGE_PORT` override the folder and the ports.
 
@@ -349,11 +404,11 @@ In an app's tests, `open(def, home)` is the app with no ports: `core.call(...)` 
 
 ## Not built yet
 
-- An install command: copying an app's code into its home from a worktree, `main` or a release, recording
-  the build, checking it answers, and rolling back to the copy before it.
-- A command that sets an app's network (it is written in config.toml by hand for now, and the Tailscale or
-  Dev Tunnel side is set up by hand), and starting the app at Windows sign-in.
-- A new app gets no `AGENTS.md`, README, changelog or icons, and every new app is given the same ports.
+- Installing, the network and starting at sign-in are built and tried on Windows only. There is no start
+  at sign-in anywhere else yet.
+- `network dev-tunnel` follows the Dev Tunnel tool's own help, and has not been run against a real tunnel
+  yet: it ends by asking the page through the tunnel, and says so when that does not answer.
+- A new app gets no `AGENTS.md`, README, changelog or icons.
 - The page's fonts are written into its stylesheet, which makes a tofu page's sheet about 500 KB.
 
 ## Working on it
