@@ -12,9 +12,12 @@ export class LockHeldError extends Error {
   }
 }
 
-/** A live process as `ps` tells it: when it started (`lstart`) and its command line. */
+/**
+ * A live process as the system tells it: when it started and its command line. The start is `ps`'s `lstart`
+ * text on Unix and a count of seconds since 1970 on Windows; a lock only ever compares two of the same computer.
+ */
 export type ProcInfo = { start: string; command: string };
-/** Reads a process; null when it cannot be told (gone, or ps failed). */
+/** Reads a process; null when it cannot be told (gone, or the system could not be asked). */
 export type ProcOf = (pid: number) => ProcInfo | null;
 /**
  * How a lock's holder is checked: `procOf` reads a process, `isOurs` says whether a command line is the program
@@ -25,7 +28,7 @@ export type LockCheck = { procOf: ProcOf; isOurs: (command: string) => boolean }
 
 const PS_TIMEOUT_MS = 2_000;
 /** PowerShell takes about a second to start, and longer on a computer that is busy. */
-const WINDOWS_TIMEOUT_MS = 10_000;
+const POWERSHELL_TIMEOUT_MS = 10_000;
 
 /** One `ps -o <field>= -p <pid>` (an argv array), in the C locale and UTC so every caller reads the same text. */
 function psField(pid: number, field: string): string | null {
@@ -64,7 +67,7 @@ function windowsProc(pid: number): ProcInfo | null {
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",
-      timeout: WINDOWS_TIMEOUT_MS,
+      timeout: POWERSHELL_TIMEOUT_MS,
       windowsHide: true,
     });
     return r.exitCode === 0 ? windowsProcFrom(r.stdout.toString()) : null;
@@ -74,7 +77,7 @@ function windowsProc(pid: number): ProcInfo | null {
 }
 
 /** Reads a process as the system tells it. This process is known without asking, the same on every read. */
-export const psProc: ProcOf = (pid) => {
+export const systemProc: ProcOf = (pid) => {
   if (process.platform === "win32") {
     return pid === process.pid ? { start: ownStart, command: process.argv.join(" ") } : windowsProc(pid);
   }
@@ -84,7 +87,7 @@ export const psProc: ProcOf = (pid) => {
 };
 
 /** The check a core's lock uses: its holder is the core when its command line ends in `serve`. */
-export const CORE_LOCK: LockCheck = { procOf: psProc, isOurs: (command) => /\sserve(\s|$)/.test(command) };
+export const CORE_LOCK: LockCheck = { procOf: systemProc, isOurs: (command) => /\sserve(\s|$)/.test(command) };
 
 const errno = (e: unknown) => (e as NodeJS.ErrnoException).code;
 const unique = (path: string, what: string) => `${path}.${process.pid}.${randomBytes(4).toString("hex")}.${what}`;
@@ -158,13 +161,15 @@ function sameStart(a: string, b: string): boolean {
 /**
  * The holder of a lock read as `cur`, or null when there is none. The rule:
  * - a dead pid, or one with no pid, holds nothing;
- * - with a recorded start time, a live pid whose start time matches (within a second) holds it, whatever its
+ * - with a recorded start time, a live pid whose start time matches (see `sameStart`) holds it, whatever its
  *   command; only another start time (the pid was reused) makes the lock stale;
  * - a pid that cannot be read holds it (never taken on a guess);
- * - a lock from before start times (a pid alone) is held while the pid lives, except when it names this very
- *   process, which did not write it (the pid was reused, say after a reboot).
- * `verified` only when the system confirms the holder runs the program (`isOurs`): what may be called "the
- * core", and the only process that is ever stopped for it.
+ * - a lock from before start times (a pid alone) is held while the pid lives and runs the program. It is
+ *   stale when it names this very process, which did not write it, or a process that is read and runs
+ *   something else (the pid was reused, say after a reboot).
+ * `verified` only when the process is the one that wrote the lock, by its start time, and the system confirms
+ * it runs the program (`isOurs`): what may be called "the core", and the only process that is ever stopped
+ * for it. A pid alone never shows that: another program of the same kind may have been given the number.
  */
 function holderOf(cur: { pid: number | null; start: string | null }, check?: LockCheck): { pid: number; verified: boolean } | null {
   if (cur.pid === null || !alive(cur.pid)) return null;
@@ -172,7 +177,8 @@ function holderOf(cur: { pid: number | null; start: string | null }, check?: Loc
   if (cur.start === null && cur.pid === process.pid) return null;
   const info = check.procOf(cur.pid);
   if (info === null) return { pid: cur.pid, verified: false };
-  if (cur.start !== null && !sameStart(info.start, cur.start)) return null;
+  if (cur.start === null) return check.isOurs(info.command) ? { pid: cur.pid, verified: false } : null;
+  if (!sameStart(info.start, cur.start)) return null;
   return { pid: cur.pid, verified: check.isOurs(info.command) };
 }
 
@@ -200,7 +206,7 @@ function tryLink(path: string, start: string | null): boolean {
  *
  * A break file is never taken from a live process, however long it holds it: it is abandoned only when its
  * writer died, by the lock's own rule (`holderOf`: a dead pid, or a reused one per its start time), not by its
- * age, so a slow holder (asleep, stopped, waiting on ps) is not overtaken. An abandoned one is not removed (that
+ * age, so a slow holder (asleep, stopped, waiting on the system) is not overtaken. An abandoned one is not removed (that
  * removal would race exactly as a stale lock's did); the next number is used instead. The abandoned ones are
  * cleared once the lock file they guarded is removed: after that no break holder for it can find it again.
  */

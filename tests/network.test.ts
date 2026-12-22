@@ -31,6 +31,7 @@ function fakeSys(answer: (argv: string[]) => Partial<Ran> | undefined, programs 
     sleep: async () => {},
     portFree: () => true,
     which: (name) => (programs.includes(name) ? name : null),
+    command: () => null,
   };
   return { sys, ran, started };
 }

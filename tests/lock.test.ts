@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { acquireLock, CORE_LOCK, type LockCheck, LockHeldError, lockHolder, type ProcInfo, psProc, releaseLock, windowsProcFrom } from "../src/lock.ts";
+import { acquireLock, CORE_LOCK, type LockCheck, LockHeldError, lockHolder, type ProcInfo, systemProc, releaseLock, windowsProcFrom } from "../src/lock.ts";
 import { tmpHome } from "./helpers.ts";
 
 // The parent is a live process other than this one on both Windows and Unix.
@@ -205,13 +205,21 @@ test("the same start time and the core's command: held. A pid ps cannot read is 
   expect(read(p)).toBe(`${LIVE_PID}\n${START}`);
 });
 
-test("a lock from before start times (a pid alone) is held while the pid lives, as before; confirmed only by its command", () => {
+test("a lock from before start times (a pid alone) is held while the pid runs the program, and never shown to be the core", () => {
   const p = lockIn();
   writeFileSync(p, String(LIVE_PID));
-  expect(() => acquireLock(p, { check: check({ [LIVE_PID]: { start: START, command: "/sbin/launchd" } }) })).toThrow(LockHeldError);
-  expect(lockHolder(p, check({ [LIVE_PID]: { start: START, command: "/sbin/launchd" } }))).toEqual({ pid: LIVE_PID, verified: false });
-  expect(lockHolder(p, check({ [LIVE_PID]: core() }))).toEqual({ pid: LIVE_PID, verified: true });
+  // The program, as far as its command says: held, so no second core starts beside it. But nothing shows it
+  // is the process that wrote the lock, so it is never the one that may be stopped.
+  expect(lockHolder(p, check({ [LIVE_PID]: core() }))).toEqual({ pid: LIVE_PID, verified: false });
+  expect(() => acquireLock(p, { check: check({ [LIVE_PID]: core() }) })).toThrow(LockHeldError);
+  // A process that cannot be read: held, never taken on a guess.
+  expect(lockHolder(p, check({}))).toEqual({ pid: LIVE_PID, verified: false });
   expect(read(p)).toBe(String(LIVE_PID));
+  // Some other program has the number now: the lock is stale, and taken over.
+  const other = check({ [LIVE_PID]: { start: START, command: "/sbin/launchd" }, [process.pid]: core() });
+  expect(lockHolder(p, other)).toBeNull();
+  acquireLock(p, { check: other });
+  expect(read(p)).toBe(`${process.pid}\n${START}`);
 });
 
 test("the core's command ends in serve, run by bun or directly", () => {
@@ -249,11 +257,11 @@ test("start times counted in seconds are the same process within two seconds, an
 });
 
 test("another live process is read, on every system: when it started and what it runs", () => {
-  const info = psProc(LIVE_PID);
+  const info = systemProc(LIVE_PID);
   expect(info).not.toBeNull();
   expect(info!.start).not.toBe("");
   // The same process read twice started at the same time.
-  expect(psProc(LIVE_PID)!.start).toBe(info!.start);
+  expect(systemProc(LIVE_PID)!.start).toBe(info!.start);
   // A lock that names it with another start time is nobody's.
   const p = lockIn();
   writeFileSync(p, `${LIVE_PID}\n${process.platform === "win32" ? "1000000000" : "Mon Nov 16 08:00:00 2026"}`);

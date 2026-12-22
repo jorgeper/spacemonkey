@@ -249,10 +249,16 @@ async function restart(def: AppDef, home: string, io: Io, sys: Sys): Promise<boo
 function current(def: AppDef, home: string, sys: Sys): string {
   const config = loadConfig(home).values;
   const net = network(config);
-  const running = holder(home, def.name) !== null;
+  // Whether it runs is said when it can be told; how the page is reached is said either way.
+  let running: boolean | null = null;
+  try {
+    running = holder(home, def.name) !== null;
+  } catch {
+    // The lock names a process that could not be read.
+  }
   const page = `http://127.0.0.1:${ports(def.name, config, def).page}`;
   const where = net.mode === "local" ? `on this computer only, at ${page}` : net.host === null ? `set to ${net.mode}, but not set up: run \`${def.name} network ${net.mode}\`` : net.mode === "tailscale" ? `on your tailnet at https://${net.host}` : `through a Dev Tunnel at https://${net.host}`;
-  return `${def.name} is ${where}${running ? "" : " (it is not running)"}.`;
+  return `${def.name} is ${where}${running === null ? " (whether it is running could not be told)" : running ? "" : " (it is not running)"}.`;
 }
 
 /** `<app> network [local | tailscale | dev-tunnel]`. */

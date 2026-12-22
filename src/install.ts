@@ -190,7 +190,7 @@ function dependencies(sys: Sys, dir: string): void {
 
 /** Asks the staged code about itself. Null from code built on a kit that could not say yet. */
 function factsOf(def: AppDef, home: string, sys: Sys, dir: string): Facts | null {
-  const r = sys.run([sys.bun, join(dir, entryOf(dir, def.name)), "_facts"], { cwd: dir, timeout: 60_000 });
+  const r = sys.run([sys.bun, ...BUN_FLAGS, join(dir, entryOf(dir, def.name)), "_facts"], { cwd: dir, timeout: 60_000 });
   try {
     const said = JSON.parse(r.stdout) as { migrations?: unknown; store?: unknown };
     if (r.code !== 0 || typeof said.migrations !== "number") return null;
@@ -278,8 +278,14 @@ function writeCommand(def: AppDef, home: string, sys: Sys): string | null {
  */
 export function commandBefore(name: string, sys: Sys): string | null {
   if (sys.binDir === null) return null;
-  const found = sys.which(name);
+  const found = sys.command(name);
   return found !== null && !samePath(dirname(found), sys.binDir) ? found : null;
+}
+
+/** Says so, in one line, when the command just written is not the one a shell would run. */
+function sayCommandBefore(name: string, sys: Sys, io: Io): void {
+  const ahead = commandBefore(name, sys);
+  if (ahead !== null) io.err(`Another \`${name}\` comes first on the PATH: ${ahead}. Until ${dirname(ahead)} is taken off the PATH, \`${name}\` runs that one and not the installed copy.`);
 }
 
 const sameBuild = (a: Build, b: Build) => {
@@ -307,6 +313,8 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   if (source === null) throw usageError(`Say what to install: \`${def.name} install main\`, or \`${def.name} install release\` for the newest release.`);
   const before = readInstalled(home, def.name);
   const first = !existsSync(p.app);
+  // Asked before anything is fetched: when it cannot be told whether the app runs, nothing is begun.
+  const running = holder(home, def.name) !== null;
   // A plan changes nothing here: what it looks at is put together in a folder of its own, and thrown away.
   const staged = asked.plan ? join(mkdtempSync(join(tmpdir(), `${def.name}-plan-`)), "app") : p.next;
   if (!asked.plan) {
@@ -334,7 +342,6 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   const database: Plan["database"] = had === null ? "same" : facts === null ? "unknown" : facts.migrations === had ? "same" : facts.migrations < had ? "older" : "changes";
   const remembered = (loadConfig(home).values.install as { backup?: unknown } | undefined)?.backup;
   const backup = (database === "changes" || database === "unknown") && (asked.backup ?? (typeof remembered === "boolean" ? remembered : true));
-  const running = holder(home, def.name) !== null;
   const configured = ports(def.name, loadConfig(home).values, def);
 
   if (asked.plan) {
@@ -407,9 +414,8 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   io.out(`${def.name} runs ${buildWords(build)}.${previous === null ? "" : ` Before it: ${buildWords(previous)}; \`${def.name} rollback\` goes back.`}`);
   const command = writeCommand(def, home, sys);
   if (first && command !== null) io.out(`Its command is \`${def.name}\` (${command}).`);
-  const ahead = commandBefore(def.name, sys);
-  if (ahead !== null) io.err(`Another \`${def.name}\` comes first on the PATH: ${ahead}. Until ${dirname(ahead)} is taken off the PATH, \`${def.name}\` runs that one and not the installed copy.`);
-  if (first && command === null) io.out(`No \`${def.name}\` command was made (this is not its usual folder, or no folder of your own is on the PATH). Run it as \`bun ${join(p.app, entryOf(p.app, def.name))}\`.`);
+  sayCommandBefore(def.name, sys, io);
+  if (first && command === null) io.out(`No \`${def.name}\` command was made (this is not its usual folder, or no folder of your own is on the PATH). Run it as \`bun ${BUN_FLAGS.join(" ")} ${join(p.app, entryOf(p.app, def.name))}\`.`);
   const startup = asked.startup ?? (first ? true : null);
   if (startup !== null) {
     try {
@@ -420,6 +426,9 @@ export async function install(def: AppDef, home: string, args: readonly string[]
       if (asked.startup !== null) throw e;
       io.out(`It does not start when you sign in: ${e instanceof Error ? e.message : String(e)}`);
     }
+  } else if (startupState(def, home, sys)) {
+    // The task is written again as this kit writes it: one from an earlier install may start the app another way.
+    setStartup(def, home, sys, true);
   }
   // The tailnet or the tunnel still points at the port the page had: it is pointed at the new one.
   const mode = network(loadConfig(home).values).mode;
@@ -486,6 +495,7 @@ export async function rollback(def: AppDef, home: string, args: readonly string[
   }
   writeFileSync(p.installed, `${JSON.stringify({ source: before?.source ?? null, origin: before?.origin ?? null, build: to, previous: from, backup: saved, store: knows?.store ?? store } satisfies Installed, null, 2)}\n`);
   writeCommand(def, home, sys);
+  sayCommandBefore(def.name, sys, io);
   if (startupState(def, home, sys)) setStartup(def, home, sys, true);
   io.out(`${def.name} is back on ${buildWords(to)}. \`${def.name} rollback\` again returns to ${buildWords(from)}${restore !== null ? ", without the data that was replaced" : ""}.`);
   return 0;

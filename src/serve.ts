@@ -25,7 +25,7 @@ export type Running = { core: Core; port: number; pagePort: number; stop(): void
  * Ends what an app's `started` gave back, then does `after`: at once when the app closes at once, and when its
  * closing is done when that takes time. `after` is done even when the closing fails.
  */
-function close(ended: void | Ended, after: () => void): void | Promise<void> {
+function endThen(ended: void | Ended, after: () => void): void | Promise<void> {
   let closing: void | Promise<void>;
   try {
     closing = ended?.();
@@ -83,7 +83,7 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
       fetch: async (req, srv) => withHeaders(core, (await route(req, srv)) ?? new Response(null, { status: 400 })),
       stop() {
         who.signIn?.close();
-        return close(ended, () => core.stop());
+        return endThen(ended, () => core.stop());
       },
     };
   } catch (e) {
@@ -121,7 +121,7 @@ export async function start(
   const stop = () => {
     for (const f of fronts) f.stop();
     signIn?.close();
-    return close(ended, () => {
+    return endThen(ended, () => {
       core?.stop();
       releaseLock(p.lock);
     });
@@ -201,6 +201,8 @@ export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: s
   } finally {
     clearInterval(watch);
     endBeside();
+    // The signals are let go before the wait: asked a second time, the program ends at once, which is the
+    // person's way out of a close that hangs.
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
     opts.signal?.removeEventListener("abort", stop);

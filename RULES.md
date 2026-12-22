@@ -130,7 +130,8 @@ drawing replaces them under the same names.
 - The checks are `bun run typecheck`, `bun test` and `bun run standard`.
 - A change a person using the app would notice gets its line under `## Unreleased`, in the same commit.
 - Nothing secret is committed, said in an answer or an error, or logged. Secrets are in `~/.<app>/.env` or
-  the keychain, and the code reads them from there.
+  the keychain, and the code reads them from there. A `.env` beside the code, or in the folder a command is
+  typed in, is not read by the installed app.
 - Trying a change is installing the worktree (`bun src/main.ts install` in it); `<app> install main` puts
   `main` back.
 - Installing and releasing are two things, each done when asked. A release is a tag, `vX.Y.Z`, with the

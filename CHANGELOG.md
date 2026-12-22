@@ -10,11 +10,15 @@
 ### Changed
 
 - A core is given thirty seconds to stop, up from ten, before it is ended the hard way.
-- The installed app is run with `--no-env-file`, from its command, in the background and at sign-in: a `.env` in the folder the command is typed in is no longer read. An app's secrets are in the `.env` in its home, as before.
+- Installing or going back writes the task that starts an app at sign-in again when there is one, so it starts the app as this version does.
 
 ### Fixed
 
-- `stop`, `restart`, `install` and `rollback` no longer take whatever process a leftover lock names for the app. On Windows the lock's process is now checked by when it started and what it runs, so a number the system gave to another program after a core ended badly is not stopped, and no longer keeps the app from starting.
+- `stop`, `restart`, `install` and `rollback` no longer take whatever process a leftover lock names for the app. On Windows the lock's process is now checked by when it started and what it runs, so a number the system gave to another program after a core ended badly is not stopped, and no longer keeps the app from starting. When it cannot be told whether the process the lock names is the app, those commands, and `start`, change nothing and say so, with the file to delete when the app is not running.
+
+### Breaking
+
+- The installed app is run with `--no-env-file`, from its command, in the background and at sign-in: a `.env` in the folder the command is typed in, or beside the app's code, is no longer read. An app that counted on it reads the `.env` in its home (`readEnv`), where an app's secrets already are.
 
 ## 0.13.0 - 2026-12-22
 

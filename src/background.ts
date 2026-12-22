@@ -42,6 +42,18 @@ export function entryOf(root: string, name: string): string {
  * name a number the system has since given to another program, and that one is never taken for the core.
  */
 export function holder(home: string, name: string): number | null {
+  const lock = paths(home, name).lock;
+  const held = lockHolder(lock, CORE_LOCK);
+  // Neither shown to be the core nor shown not to be: nothing is done on a guess either way. Taking it for
+  // the core could end another program; taking it for nothing would change the app's files under a core that runs.
+  if (held !== null && !held.verified) {
+    throw new CliError(`${lock} names process ${held.pid}, and it could not be told whether that is ${name} running. Nothing was changed. Run this again; when ${name} is not running, delete that file first.`, "not_shown");
+  }
+  return held?.pid ?? null;
+}
+
+/** The core, for asking again and again while one starts: a process not yet shown to be it is not one yet. */
+function shownCore(home: string, name: string): number | null {
   const held = lockHolder(paths(home, name).lock, CORE_LOCK);
   return held !== null && held.verified ? held.pid : null;
 }
@@ -71,14 +83,14 @@ export async function startApp(def: AppDef, home: string, sys: Sys): Promise<Abo
   const end = Date.now() + START_WAIT_MS;
   for (;;) {
     await sys.sleep(POLL_MS);
-    if (holder(home, def.name) !== null) {
+    if (shownCore(home, def.name) !== null) {
       try {
         return await call<About>(def, "about", {}, { home });
       } catch (e) {
         if (!(e instanceof CliError) || e.code !== "not_running") throw e;
       }
     }
-    const gone = !sys.alive(child) && holder(home, def.name) === null;
+    const gone = !sys.alive(child) && shownCore(home, def.name) === null;
     if (gone || Date.now() >= end) {
       const last = tail(p.out, logged);
       throw new CliError(`${def.name} ${gone ? "stopped as it started" : `did not answer within ${START_WAIT_MS / 1000} seconds`}. See ${p.out}.${last === "" ? "" : `\nIts last lines:\n${last}`}`, "not_started");
@@ -89,11 +101,9 @@ export async function startApp(def: AppDef, home: string, sys: Sys): Promise<Abo
 /** Asks the running core to stop and waits until it is gone. False when none was running. */
 export async function stopApp(def: AppDef, home: string, sys: Sys): Promise<boolean> {
   const p = paths(home, def.name);
-  const held = lockHolder(p.lock, CORE_LOCK);
-  if (held === null) return false;
   // Only a process shown to be the core is asked to stop, and later ended. Any other is left alone.
-  if (!held.verified) throw new CliError(`${p.lock} names process ${held.pid}, which could not be shown to be ${def.name}. Nothing was stopped. If ${def.name} is not running, delete that file.`, "not_stopped");
-  const pid = held.pid;
+  const pid = holder(home, def.name);
+  if (pid === null) return false;
   // Windows has no signal one program can send and another catch: the core watches for this file instead.
   if (sys.platform === "win32") writeFileSync(p.stop, String(pid));
   else process.kill(pid, "SIGTERM");
@@ -102,7 +112,7 @@ export async function stopApp(def: AppDef, home: string, sys: Sys): Promise<bool
     if (Date.now() >= end) {
       // A core from before the kit watched for the file, or one that hangs: ended the hard way, when it is
       // still the core that has that number.
-      if (holder(home, def.name) === pid) sys.kill(pid);
+      if (shownCore(home, def.name) === pid) sys.kill(pid);
       await sys.sleep(POLL_MS * 2);
       break;
     }

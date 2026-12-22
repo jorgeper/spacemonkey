@@ -1,7 +1,7 @@
 // Everything installing, starting and the network commands do to the computer goes through a `Sys`, so the
 // tests start no program, register no task and write no command.
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 
@@ -31,6 +31,11 @@ export type Sys = {
   portFree(port: number): boolean;
   /** Where the program `name` is, or null. */
   which(name: string): string | null;
+  /**
+   * The file a shell would run for the command `name`: the first on the PATH with that name, with an ending
+   * Windows runs or with none (a script for a Unix shell, which Git Bash runs by its bare name). Null when none.
+   */
+  command(name: string): string | null;
 };
 
 /** Whether two paths are the same place: Windows does not tell capitals from small letters. */
@@ -108,6 +113,20 @@ export function realSys(home: string, name: string): Sys {
       } catch {
         return false;
       }
+    },
+    command(name) {
+      const endings = process.platform === "win32" ? [".cmd", ".exe", ".bat", ".com", ""] : [""];
+      for (const dir of (process.env.PATH ?? "").split(delimiter).filter((p) => p !== "")) {
+        for (const end of endings) {
+          const file = join(dir, name + end);
+          try {
+            if (statSync(file).isFile()) return file;
+          } catch {
+            // Not in this folder.
+          }
+        }
+      }
+      return null;
     },
     which(name) {
       // Tailscale's programs are installed on Windows without all of them being put on the PATH.

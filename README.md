@@ -250,7 +250,9 @@ photos rollback --keep-data        # back to the build before, with the data as 
   waits for it before it closes the store and ends.
 - Only the app's own core is ever stopped. The home's lock says which process that is, with when it started; a
   lock left behind by a core that ended badly may name a number the system has since given to another
-  program, and that one is left alone.
+  program, and that one is left alone. When it cannot be told which it is, `stop`, `start`, `install` and
+  `rollback` change nothing and name the lock: run the command again, or delete the file when the app is not
+  running.
 - The installed app is run with `--no-env-file`: a `.env` in the folder the command is typed in is not read.
   An app's secrets are in the `.env` in its home.
 

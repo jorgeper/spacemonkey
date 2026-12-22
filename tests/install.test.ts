@@ -219,16 +219,28 @@ test("a lock that names some other live program is never taken for the core, and
   writeFileSync(lock, `${process.ppid}\n1000000000`);
   expect(holder(home, "crates")).toBeNull();
   expect(await stopApp(crates, home, sys)).toBe(false);
-  // A lock with no start time naming a live program that is no core: nothing shows it to be the app.
+  // A lock with no start time, as an early kit wrote it, naming a live program that is no core: stale too.
   writeFileSync(lock, String(process.ppid));
   expect(holder(home, "crates")).toBeNull();
-  await expect(stopApp(crates, home, sys)).rejects.toThrow("could not be shown to be crates");
+  expect(await stopApp(crates, home, sys)).toBe(false);
   expect(killed).toEqual([]);
+  // The same lock naming a live program that may be a core, by its command: neither shown to be this app's nor
+  // shown not to be. Nothing is done on a guess: it is not stopped, and the app is not taken for stopped.
+  const other = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 60000)", "serve"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  try {
+    writeFileSync(lock, String(other.pid));
+    expect(() => holder(home, "crates")).toThrow("could not be told whether that is crates running");
+    await expect(stopApp(crates, home, sys)).rejects.toThrow("Nothing was changed");
+    expect(killed).toEqual([]);
+    expect(other.exitCode).toBeNull();
+  } finally {
+    other.kill();
+  }
   expect(existsSync(paths(home, "crates").stop)).toBe(false);
 });
 
 test("install says when another command of the same name is found first", () => {
-  const sys = (binDir: string | null, found: string | null): Sys => ({ ...realSys(tmpEmptyDir(), "crates"), binDir, which: () => found });
+  const sys = (binDir: string | null, found: string | null): Sys => ({ ...realSys(tmpEmptyDir(), "crates"), binDir, command: () => found });
   const bin = tmpEmptyDir();
   expect(commandBefore("crates", sys(bin, join(bin, "crates.cmd")))).toBeNull();
   const old = join(tmpEmptyDir(), "bin", "crates.cmd");
@@ -236,4 +248,18 @@ test("install says when another command of the same name is found first", () => 
   // No command was made, or none is found at all: nothing to say.
   expect(commandBefore("crates", sys(null, old))).toBeNull();
   expect(commandBefore("crates", sys(bin, null))).toBeNull();
+  // The command is looked for as a shell does: the first folder of the PATH that has it, with an ending
+  // Windows runs or, for a Unix shell, with none.
+  const [early, late] = [tmpEmptyDir(), tmpEmptyDir()];
+  writeFileSync(join(late, "crates.cmd"), "");
+  writeFileSync(join(early, "crates"), "");
+  mkdirSync(join(early, "crates.cmd"));
+  const path = process.env.PATH;
+  try {
+    process.env.PATH = [early, late].join(process.platform === "win32" ? ";" : ":");
+    expect(realSys(tmpEmptyDir(), "crates").command("crates")).toBe(join(early, "crates"));
+    expect(realSys(tmpEmptyDir(), "crates").command("no-such-command")).toBeNull();
+  } finally {
+    process.env.PATH = path;
+  }
 });
