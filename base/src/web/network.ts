@@ -2,6 +2,7 @@ import { ask, type Frame, pageRow, settingsGroup } from "tofu";
 import type { Network } from "../network.ts";
 import type { Provider } from "../page-bridge.ts";
 import type { Installation } from "../registry.ts";
+import { computer } from "./client.ts";
 import { detail } from "./locations.ts";
 import { admin, external, type Perform } from "./management.ts";
 import { button, node } from "./ui.ts";
@@ -39,7 +40,7 @@ export function networkPage(app: Installation, network: Network, frame: Frame, k
       "Local stays available while the app runs. Tailscale and Dev Tunnel are independent. Neither grants app permissions."), refresh, links];
   }
   if (kind === "local") {
-    const rows = [address("Page on this computer", local, healthy),
+    const rows = [address("Page on this computer", local, healthy && !computer && location.hostname === "127.0.0.1"),
       detail("Private core", corePort ? `127.0.0.1:${corePort}` : "Not recorded", {
         help: "Only the app page can be shared. The owner and agent core stays on this computer.",
       })];

@@ -20,6 +20,7 @@ tofu-shell { display: flex; flex-direction: column; height: 100dvh; }
 .records small { display: block; margin-top: var(--t-1); }
 .records td:first-child { min-width: 7rem; }
 .records .t-select { display: block; max-width: 12rem; }
+.controls .t-select, .t-row .t-input { max-width: 100%; min-width: 0; }
 .filters .t-input { flex: 1 1 15rem; min-width: 0; }
 .filters .t-select { max-width: 100%; }
 .problem { color: var(--t-danger); }

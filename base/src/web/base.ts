@@ -1,9 +1,10 @@
 import { ask, getMotion, getTheme, setMotion, setTheme, Settings, settingsGroup, toast } from "tofu";
 import { version } from "../../package.json";
-import { call, CallError } from "../../../src/web/client.ts";
+import { call, CallError, computer } from "./client.ts";
 import type { Candidate } from "../maintenance.ts";
 import type { Network } from "../network.ts";
 import type { Installation } from "../registry.ts";
+import type { Source } from "../source.ts";
 import { compactPath, detail } from "./locations.ts";
 import { type Summary, workspace } from "./pages.ts";
 import { button, node, placeholders } from "./ui.ts";
@@ -13,8 +14,7 @@ const controls = document.querySelector<HTMLTemplateElement>("#controls")!;
 let desk: ReturnType<typeof workspace>;
 const message = el("message");
 const time = (value: string) => new Date(value).toLocaleTimeString();
-let id: string;
-let info: { home: string; preview: boolean; trial?: string; rehearsal?: "ready" | "installed" | "uninstalled"; development?: string;
+let info: { home: string; preview: boolean; station?: string; address?: string; trial?: string; rehearsal?: "ready" | "installed" | "uninstalled"; development?: string;
   windowsStartup?: boolean; removed?: Pick<Installation, "home" | "backupFolder"> };
 
 function choice<T extends string>(name: string, options: T[], current: T, change: (value: T) => void) {
@@ -54,12 +54,12 @@ const settings = new Settings({
 });
 el("settings").onclick = () => settings.open();
 
-async function checkUpdate(button: HTMLButtonElement, release: boolean) {
+async function checkUpdate(id: string, button: HTMLButtonElement, release: boolean, selected?: string) {
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
   let candidate: Candidate;
   try {
-    candidate = await call<Candidate>("app.candidate", { id });
+    candidate = await call<Candidate>("app.candidate", { id, folder: selected });
     message.textContent = "";
   } catch (error) {
     errorMessage(error);
@@ -78,25 +78,37 @@ async function checkUpdate(button: HTMLButtonElement, release: boolean) {
     body: `Switch from ${installed.slice(0, 12)} to ${commit.slice(0, 12)} from ${folder}. ` +
       "Base will back up the data and run the new code to check it, even if stopped. Only proceed if you trust this checkout.",
     ok: release ? "Switch to trial" : "Update trial",
-  })) await perform("apply", button, { ...candidate, confirm: true });
+  })) await perform(id, "apply", button, { ...candidate, confirm: true });
 }
 
 function installation(app: Installation, editable: boolean) {
-  const { previous, snapshot, startup, home, backupFolder } = app;
+  const { id, previous, snapshot, startup, home, backupFolder } = app;
   const actions = node("div", "controls t-cluster");
   const startupRow = detail("Startup", startup === "scheduled-task" ? "At Windows sign-in" :
     startup === "launch-agent" ? "At macOS login" : startup === "manual" ? "Manual" : "Not recorded");
   const settings = settingsGroup("On this computer", [detail("Installation ID", app.id), startupRow]);
   settings.classList.add("controls");
   const installed = snapshot?.commit;
-  if (!editable || !info.trial || (snapshot?.kind !== "trial" && snapshot?.kind !== "release") || !installed) {
+  if (!editable || !(info.trial || info.station) || (snapshot?.kind !== "trial" && snapshot?.kind !== "release") || !installed) {
     actions.hidden = true;
     if (snapshot?.kind === "trial") settings.append(node("p", "t-group-foot", "Open Manage.cmd to change this trial."));
     return { actions, settings };
   }
   const release = snapshot.kind === "release";
-  const update = button(release ? "Review local trial" : "Check local update", () => checkUpdate(update, release));
-  if (app.source) actions.append(update);
+  if (app.source) {
+    const tree = node("select", "t-select");
+    tree.setAttribute("aria-label", "Local trial source");
+    tree.add(new Option(app.source.folder, app.source.folder));
+    tree.hidden = true;
+    const update = button(release ? "Review local trial" : "Check local update", () => checkUpdate(id, update, release, tree.value));
+    actions.append(tree, update);
+    if (info.station) void call<Source>("app.source", { id }).then(source => {
+      for (const item of source.trees) {
+        if (item.path !== app.source?.folder) tree.add(new Option(item.branch ?? item.path, item.path));
+      }
+      tree.hidden = tree.length < 2;
+    }).catch(errorMessage);
+  }
   if (previous) {
     const rollback = button("Roll back", async () => {
       if (await ask({
@@ -104,7 +116,7 @@ function installation(app: Installation, editable: boolean) {
         body: `Replace ${installed.slice(0, 12)} with v${previous.version} / ${previous.commit.slice(0, 12)}. ` +
           "Base will back up the current data and run the previous build to check it. This does not restore older data.",
         ok: "Roll back",
-      })) await perform("rollback", rollback, { commit: previous.commit, kind: previous.kind ?? "trial", confirm: true });
+      })) await perform(id, "rollback", rollback, { commit: previous.commit, kind: previous.kind ?? "trial", confirm: true });
     });
     actions.append(rollback);
   }
@@ -116,7 +128,7 @@ function installation(app: Installation, editable: boolean) {
         body: manual ? `Create a scheduled task for this Windows account to start ${snapshot.folder} at sign-in, even if Base is closed.`
           : "Remove this installation's sign-in task on this computer. The running app will not stop.",
         ok: change.textContent!,
-      })) await perform("startup", change, { mode: manual ? "scheduled-task" : "manual", installed, confirm: true });
+      })) await perform(id, "startup", change, { mode: manual ? "scheduled-task" : "manual", installed, confirm: true });
     });
     startupRow.append(change);
   } else if (info.rehearsal) {
@@ -129,7 +141,7 @@ function installation(app: Installation, editable: boolean) {
         `Keep app home: ${home}. Keep backups: ${backupFolder}. The checkout is unchanged.` +
         (info.rehearsal ? " Closing the rehearsal will delete all temporary data." : ""),
       ok: "Uninstall", danger: true,
-    })) await perform("uninstall", uninstall, { installed, confirm: true });
+    })) await perform(id, "uninstall", uninstall, { installed, confirm: true });
   }, "danger");
   uninstall.disabled = !manual;
   const remove = detail("Remove installed code", manual ? "Keep the app home and backups." : "Switch to manual startup first.");
@@ -150,7 +162,7 @@ function overview(app: Installation, editable: boolean, routes?: Network) {
   const page = panel.querySelector<HTMLAnchorElement>("#page")!;
   el("diagnostics").textContent = diagnostics;
   for (const action of ["start", "restart", "stop", "health"]) {
-    if (editable) el(action).onclick = () => perform(action, el(action));
+    if (editable) el(action).onclick = () => perform(app.id, action, el(action));
     else el(action).hidden = true;
   }
   const { runtime, snapshot } = app;
@@ -172,9 +184,10 @@ function overview(app: Installation, editable: boolean, routes?: Network) {
   if (address) el("copy-address").dataset.copy = address;
   el("core").textContent = app.corePort?.toString() ?? "Unknown";
   el("checked").textContent = runtime ? editable ? time(runtime.observedAt) : new Date(runtime.observedAt).toLocaleString() : "Not checked";
-  open.hidden = !healthy || !address;
+  const reachable = healthy && !!address && (!address.startsWith("http://127.0.0.1:") || (!computer && location.hostname === "127.0.0.1"));
+  open.hidden = !reachable;
   for (const link of [open, page]) {
-    if (healthy && address) link.href = address;
+    if (reachable) link.href = address;
     else link.removeAttribute("href");
   }
   if (editable) {
@@ -189,10 +202,10 @@ function backupsPage(app: Installation, editable: boolean) {
   const panel = document.importNode(content, true).firstElementChild as HTMLElement;
   const el = (id: string) => panel.querySelector<HTMLElement>(`#${id}`)!;
   const template = panel.querySelector<HTMLTemplateElement>("#backup-row")!;
-  const { backups, snapshot } = app;
+  const { id, backups, snapshot } = app;
   el("preview-tip").hidden = !info.preview;
   el("backup").hidden = !editable;
-  if (editable) el("backup").onclick = () => perform("backup", el("backup"));
+  if (editable) el("backup").onclick = () => perform(id, "backup", el("backup"));
   const list = el("backups");
   if (!backups) el("empty").textContent = "Backup inventory not recorded.";
   el("empty").hidden = !!backups?.length;
@@ -216,7 +229,7 @@ function backupsPage(app: Installation, editable: boolean) {
     else copy.hidden = true;
     const restore = row.querySelector<HTMLButtonElement>(".restore")!;
     restore.hidden = !editable;
-    if (info.trial && (item.commit !== snapshot?.commit || item.appVersion !== snapshot?.version)) {
+    if ((info.trial || info.station) && (item.commit !== snapshot?.commit || item.appVersion !== snapshot?.version)) {
       restore.disabled = true;
       restore.textContent = "Other build";
       restore.title = "Restore requires the same app version and commit as this backup.";
@@ -226,7 +239,7 @@ function backupsPage(app: Installation, editable: boolean) {
         title: `Restore ${id} on this computer from ${label.textContent}?`,
         body: "This replaces the current data. Base will save the replaced data as another backup first.",
         ok: "Restore", danger: true,
-      })) await perform("restore", restore, { backup: item.id, confirm: true });
+      })) await perform(id, "restore", restore, { backup: item.id, confirm: true });
     };
     list.append(row);
   }
@@ -243,7 +256,7 @@ function errorMessage(error: unknown) {
   if (document.querySelector(".t-drawer[open]")) toast(message.textContent!);
 }
 
-async function perform(action: string, trigger?: HTMLElement, params = {}) {
+async function perform(id: string, action: string, trigger?: HTMLElement, params = {}) {
   const buttons = document.querySelectorAll<HTMLButtonElement>(".controls button:enabled, #install:enabled");
   const links = document.querySelectorAll<HTMLElement>(".controls a");
   buttons.forEach((button) => button.disabled = true);
@@ -267,7 +280,7 @@ async function perform(action: string, trigger?: HTMLElement, params = {}) {
     }
   } catch (error) {
     errorMessage(error);
-    if (!app && error instanceof CallError && (info.trial || ["start_failed", "internal"].includes(error.code))) {
+    if (!app && error instanceof CallError && (info.trial || info.station || ["start_failed", "internal"].includes(error.code))) {
       try {
         app = await call<Installation>("app.status", { id });
       } catch (statusError) {
@@ -292,12 +305,12 @@ const loading = setTimeout(() => {
 try {
   const key = location.hash.slice(1);
   if (key) {
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname + location.search);
     const login = await fetch("/signin", { method: "POST", headers: { authorization: `Bearer ${key}` } });
     if (!login.ok) throw new CallError("signed_out", "Sign-in failed.");
   }
   info = await call<typeof info>("base.info");
-  el("mode").textContent = info.development ? "Source" : info.rehearsal ? "Rehearsal" : info.preview ? "Preview" : info.trial ? "Manage" : "Read only";
+  el("mode").textContent = info.station ?? (info.development ? "Source" : info.rehearsal ? "Rehearsal" : info.preview ? "Preview" : info.trial ? "Manage" : "Read only");
   el("mode").hidden = false;
   if (info.removed) {
     el("mode").textContent = "Uninstalled";
@@ -323,20 +336,28 @@ try {
 async function connect() {
   const apps = info.development ? [await call<Summary>("app.status", { id: info.development })]
     : info.trial ? [] : await call<Summary[]>("app.list");
-  desk = workspace(apps, { overview, installation, backups: backupsPage, perform }, !!info.rehearsal, info.development);
+  desk = workspace(apps, { overview, installation, backups: backupsPage, perform }, !!info.rehearsal, info.development, info.station ? info.home : undefined);
+  if (info.station) {
+    el("intro").textContent = `Managing ${info.station}. Install from GitHub or choose an app to manage.`;
+    if (computer) {
+      const back = node("a", "t-btn quiet small", "Back to Base");
+      back.href = "/";
+      el("intro").append(back);
+    }
+    return;
+  }
   if (info.preview || info.trial) {
     el("intro").textContent = info.preview ? "This local preview is temporary. Press Ctrl+C in its terminal to delete the app and backups."
       : `Managing ${info.trial} only. Closing Base leaves the app and its data on this computer.`;
     const selected = info.trial ?? apps[0]?.id;
     if (!selected) throw new CallError("empty", "No preview app is registered.");
-    id = selected;
     if (info.rehearsal === "ready") {
       el("intro").textContent = "Try installing and updating an app on this computer. Ctrl+C in the terminal deletes this rehearsal.";
       el("rehearsal").append(detail("Temporary Base home", info.home, { copy: info.home }));
       el("rehearsal").hidden = false;
       const install = el("install");
-      install.onclick = () => perform("rehearse", install, { confirm: true });
-    } else await perform("health");
+      install.onclick = () => perform(selected, "rehearse", install, { confirm: true });
+    } else await perform(selected, "health");
   } else {
     el("intro").textContent = info.development ? "Source controls are enabled for this checkout only. Installed code will not change."
       : "Choose an app to inspect its recorded installation. Check local sources to compare branches with their last fetched upstream.";

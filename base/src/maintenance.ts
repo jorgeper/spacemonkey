@@ -9,6 +9,7 @@ import { checkoutSource } from "./install.ts";
 import { inspectSource } from "./inspect.ts";
 import { summary } from "./inventory.ts";
 import { observe } from "./lifecycle.ts";
+import { worktrees } from "./locations.ts";
 import { Folder, Installation, InstallationId } from "./registry.ts";
 import { Review, verifyRelease } from "./releases.ts";
 import { checkoutHead, installDependencies, snapshot, writeFiles } from "./snapshot.ts";
@@ -96,7 +97,7 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
   const receipt = join(app.root, "started.json");
   const oldTrial = await readFile(trial);
   const oldReceipt = await readFile(receipt);
-  const original = { source: row.source, snapshot: row.snapshot, previous: row.previous, history: row.history };
+  const original = { source: row.source, snapshot: row.snapshot, previous: row.previous, history: row.history, lastRelease: row.lastRelease };
   await app.stop();
   const undo: (() => Promise<void>)[] = [];
   let replacement: TrialProcess | undefined;
@@ -124,6 +125,9 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
     undo.push(() => writeFile(receipt, oldReceipt));
     row.source = next.source;
     row.snapshot = { folder: app.folder, kind, version: next.version, commit: next.commit, digest: next.digest };
+    if (row.repository && kind === "release" && next.digest) {
+      row.lastRelease = { version: next.version, commit: next.commit, digest: next.digest };
+    }
     row.previous = previous;
     replacement = await trialProcess(base, row);
     await replacement.start();
@@ -157,6 +161,14 @@ async function switchBuild(base: string, row: Installation, save: () => Promise<
 
 type Update = { folder: string; expected?: Candidate } | { release: Review; build: Awaited<ReturnType<typeof verifyRelease>> };
 
+async function connectedFolder(row: Installation, folder: string) {
+  if (row.source?.folder === folder) return;
+  const main = row.source?.main;
+  if (!main || !(await worktrees(main)).some(tree => tree.path === folder)) {
+    throw new RpcError("changed", "Choose a worktree of the connected clone.");
+  }
+}
+
 function changeBuild(base: string, id: string, request: Update | { commit: string; kind?: "trial" | "release" }) {
   return withTrial(base, id, async (row, save, app) => {
     const previous = row.previous;
@@ -184,9 +196,10 @@ function changeBuild(base: string, id: string, request: Update | { commit: strin
           await writeFiles(folder, build.files);
           next = { folder, version: release.version, commit: build.commit, source: row.source, kind: "release", digest: release.digest };
         } else {
-          if (request.expected && (row.source?.folder !== request.folder || app.commit !== request.expected.installed)) {
+          if (request.expected && app.commit !== request.expected.installed) {
             throw new RpcError("changed", "The installation changed. Check for an update again.");
           }
+          if (request.expected) await connectedFolder(row, request.folder);
           const { name, source } = await checkoutSource(base, request.folder);
           if (request.expected && source.folder !== request.folder) throw new RpcError("changed", "The source folder has moved.");
           if (name !== row.name) throw new RpcError("invalid", "Choose a checkout of the installed app.");
@@ -219,12 +232,15 @@ export const maintenance = {
   }),
   "app.candidate": method({
     about: "Compare the installed trial with the current commit of its recorded checkout.",
-    input: z.object({ id: InstallationId }), output: Candidate,
-    async run(ctx, { id }) {
-      const { source, snapshot } = Installation.parse(await ctx.call("app.status", { id }));
+    input: z.object({ id: InstallationId, folder: Folder.optional() }), output: Candidate,
+    async run(ctx, { id, folder }) {
+      const row = Installation.parse(await ctx.call("app.status", { id }));
+      const { source, snapshot } = row;
       if (!["trial", "release"].includes(snapshot?.kind ?? "") || !source || !snapshot?.commit) throw new RpcError("unsupported", "Select an installation with a recorded checkout.");
+      folder ??= source.folder;
+      await connectedFolder(row, folder);
       try {
-        return { folder: source.folder, installed: snapshot.commit, commit: await checkoutHead(source.folder) };
+        return { folder, installed: snapshot.commit, commit: await checkoutHead(folder) };
       } catch (error) {
         if (!(error instanceof RpcError || (error instanceof Error && "code" in error))) throw error;
         throw new RpcError("unavailable", "Cannot read the recorded checkout. Use the owner CLI to choose another trusted checkout.");
@@ -266,7 +282,11 @@ export const maintenance = {
         moved = true;
         await observe(row, null);
         rows.splice(rows.indexOf(row), 1);
-        if (row.repository) retained.push({ ...row, previous: undefined });
+        if (row.repository) {
+          // A trial may have replaced both build slots. All switches checked migration compatibility.
+          const snapshot = row.lastRelease ? { ...row.lastRelease, folder: app.folder, kind: "release" as const } : row.snapshot;
+          retained.push({ ...row, snapshot, previous: undefined });
+        }
         await save();
       } catch (error) {
         if (moved) await move(retired, app.folder);

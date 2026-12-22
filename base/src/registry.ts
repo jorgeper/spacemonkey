@@ -41,6 +41,7 @@ export const Installation = z.strictObject({
   id: InstallationId,
   name: AppName,
   repository: Repository.optional(),
+  lastRelease: z.strictObject({ version: Version, commit: Commit, digest: Digest }).optional(),
   sourceOnly: z.literal(true).optional(),
   source: Source.nullable().default(null),
   snapshot: z.strictObject({

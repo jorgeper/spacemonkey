@@ -1,10 +1,11 @@
 import { Desk, Drawer, type Frame, pageRow, type PageLookup, type PageRef, settingsGroup } from "tofu";
-import { call, CallError } from "../../../src/web/client.ts";
+import { call, CallError, computer } from "./client.ts";
 import type { Activity } from "../activity.ts";
 import type { Locations } from "../locations.ts";
 import type { Network } from "../network.ts";
 import type { Installation } from "../registry.ts";
 import { buildGroup, detail, locationGroups } from "./locations.ts";
+import { computerPage, libraryPage, packagePage, peersPage, setupPage } from "./library.ts";
 import { admin, type Perform, releasePage } from "./management.ts";
 import { networkPage } from "./network.ts";
 import { type Filters, issuesPage, sourcePage, sourceSummary } from "./source.ts";
@@ -81,13 +82,13 @@ function build({ snapshot }: Summary) {
 }
 
 type Controls = {
-  perform: Perform;
+  perform: (id: string, ...args: Parameters<Perform>) => Promise<void>;
   overview: (app: Installation, editable: boolean, routes?: Network) => HTMLElement;
   backups: (app: Installation, editable: boolean) => HTMLElement;
   installation: (app: Installation, editable: boolean) => { actions: HTMLElement; settings: HTMLElement };
 };
 
-export function workspace(initial: Summary[], controls: Controls, rehearsal: boolean, development?: string) {
+export function workspace(initial: Summary[], controls: Controls, rehearsal: boolean, development?: string, stationHome?: string) {
   const home = document.getElementById("home")!;
   const inventory = document.getElementById("inventory")!;
   const rows = new Map(initial.map(row => [row.id, row]));
@@ -101,23 +102,38 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
   }
   const pages: PageLookup = ({ kind, about }) => {
     if (kind === "apps") return { title: "Apps", icon: "home", draw: () => home };
+    if (stationHome && kind === "library") return { title: "Library", icon: "download", draw: libraryPage };
+    if (stationHome && kind === "computer") return { title: "Development", icon: "code", draw: computerPage };
+    if (stationHome && !computer && kind === "peers") return { title: "Computers", icon: "monitor", draw: peersPage };
+    if (stationHome && kind === "package" && about) return { title: about, icon: "download",
+      draw: frame => packagePage(frame, about, stationHome, app => {
+        rows.set(app.id, app);
+        draw();
+        frame.push({ kind: "setup", about: app.id });
+      }) };
     const row = about && rows.get(about);
     if (!row) return null;
     const { id, name } = row;
     const label = title(name);
-    const editable = selected?.id === id;
-    const status = () => selected?.id === id ? selected : call<Installation>("app.status", { id });
+    const editable = stationHome ? !row.sourceOnly && ["release", "trial"].includes(row.snapshot?.kind ?? "") : selected?.id === id;
+    const perform: Perform = (...args) => controls.perform(id, ...args);
+    const status = () => !stationHome && selected?.id === id ? selected : call<Installation>("app.status", { id });
+    if (stationHome && kind === "setup") return { title: `${label} · Setup`, icon: "server",
+      draw: frame => load(frame, async () => setupPage(frame, await status(), perform)) };
     const paths = () => call<Locations>("app.locations", { id });
     if (kind === "app") return { title: label, icon: "server", draw: frame => load(frame, async () => {
       const [app, routes] = await Promise.all([status(), editable && !rehearsal && row.snapshot?.kind !== "preview"
         ? call<Network>("app.network", { id, sessionOnly: true }) : undefined]);
-      return [controls.overview(app, editable, routes), ...navigation(app, frame)];
+      const setup = stationHome && app.repository ? [settingsGroup(undefined, [
+        pageRow({ name: "Setup", icon: "server", sub: "Startup, network and development clone" }, () => frame.push({ kind: "setup", about: id })),
+      ])] : [];
+      return [controls.overview(app, editable, routes), ...setup, ...navigation(app, frame)];
     }) };
     if (!row.sourceOnly && (kind === "network" || kind === "local" || kind === "tailscale" || kind === "dev-tunnel")) {
       const title = { network: "Network", local: "Local", tailscale: "Tailscale", "dev-tunnel": "Dev Tunnel" }[kind];
       return { title: `${label} · ${title}`, icon: "link", draw: frame => load(frame, async () => {
         const [app, network, logs] = await Promise.all([status(), call<Network>("app.network", { id }), activity(id, frame, "Network")]);
-        return [...networkPage(app, network, frame, kind, editable ? controls.perform : undefined), logs];
+        return [...networkPage(app, network, frame, kind, editable ? perform : undefined), logs];
       }) };
     }
     if (kind === "installation" && !row.sourceOnly) return { title: `${label} · Installation`, icon: "server", draw: frame => load(frame, async () => {
@@ -130,7 +146,7 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
       const health = detail("Page health", app.runtime ? new Date(app.runtime.observedAt).toLocaleString() : "Not checked",
         { status: app.runtime?.health ?? app.runtime?.state ?? "Unknown", tone: app.runtime?.health === "unhealthy" ? "danger" : "muted" });
       if (editable) {
-        const check = button("Check health", () => controls.perform("health", check));
+        const check = button("Check health", () => perform("health", check));
         health.append(check);
       }
       const diagnosis = settingsGroup("Diagnostics", [health], app.runtime?.health === "unhealthy" ?
@@ -141,7 +157,7 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
     }) };
     if (kind === "releases" && !row.sourceOnly) return { title: `${label} · Releases`, icon: "download", draw: frame => load(frame, async () => {
       const [app, report] = await Promise.all([status(), paths()]);
-      const published = await releasePage(app, editable && !rehearsal ? controls.perform : undefined);
+      const published = await releasePage(app, editable && !rehearsal ? perform : undefined);
       return [published, buildGroup(report), controls.installation(app, editable).actions, historyGroup(app), admin(app, "overview")];
     }) };
     if (kind === "backups" && !row.sourceOnly) return { title: `${label} · Backups`, icon: "archive", draw: frame => load(frame, async () => {
@@ -167,13 +183,20 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
       }) };
     return null;
   };
-  const desk = new Desk({ element: document.getElementById("desk")!, pages, fixed: { kind: "apps" }, key: "base.desk" });
+  const desk = new Desk({ element: document.getElementById("desk")!, pages, fixed: { kind: "apps" }, key: computer ? `base.desk.${computer}` : "base.desk" });
   const drawer = new Drawer({ pages, desk });
   document.getElementById("arrange")!.append(desk.arrangeButton());
   function open(ref: PageRef) {
     const existing = desk.isWide && desk.find(ref);
     if (existing) desk.flash(existing);
     else drawer.open([ref]);
+  }
+  if (stationHome) {
+    inventory.before(settingsGroup(computer ?? "This computer", [
+      ...(!computer ? [pageRow({ name: "Computers", icon: "monitor", sub: "Pair or manage another computer" }, () => open({ kind: "peers" }))] : []),
+      pageRow({ name: "Library", icon: "download", sub: "Find and install apps from GitHub" }, () => open({ kind: "library" })),
+      pageRow({ name: "Development", icon: "code", sub: "Source folder and new projects" }, () => open({ kind: "computer" })),
+    ]));
   }
   function draw() {
     const apps = Map.groupBy(rows.values(), row => row.name);

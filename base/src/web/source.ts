@@ -1,5 +1,5 @@
 import { ask, askText, drawPager, type Frame, icon, settingsGroup, toast } from "tofu";
-import { call, CallError } from "../../../src/web/client.ts";
+import { call, CallError } from "./client.ts";
 import type { Locations } from "../locations.ts";
 import type { Issue, Live, Source } from "../source.ts";
 import { detail, locationGroups } from "./locations.ts";

@@ -18,6 +18,12 @@ $action = $definition.Actions.Create(0)
 $action.Path = $env:BASE_BUN
 $action.WorkingDirectory = Join-Path $env:BASE_ROOT 'snapshot'
 $action.Arguments = '--no-install "' + (Join-Path $env:BASE_ROOT 'login.js') + '"'
+if ($env:BASE_STATION) {
+    $action.WorkingDirectory = $env:BASE_ROOT
+    $action.Arguments = '--no-install "' + $env:BASE_MAIN + '" host ' + $env:BASE_STATION + ' --scheduled'
+    $definition.Settings.RestartCount = 5
+    $definition.Settings.RestartInterval = 'PT1M'
+}
 if ($env:BASE_MODE -eq 'validate') {
     [void]$definition.XmlText
     exit 0

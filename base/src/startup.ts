@@ -10,12 +10,13 @@ import { checkSelection, withTrial } from "./trial.ts";
 const Mode = z.enum(["manual", "scheduled-task"]);
 type Mode = z.infer<typeof Mode>;
 
-export async function windowsTask(root: string, mode: Mode | "validate") {
+export async function windowsTask(root: string, mode: Mode | "validate", station?: "local" | "tailscale" | "dev-tunnel") {
   if (process.platform !== "win32") throw new RpcError("unsupported", "Scheduled tasks require Windows.");
   const shell = join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const name = "SpaceMonkey-" + createHash("sha256").update(root.toLowerCase()).digest("hex").slice(0, 24);
   const child = Bun.spawn([shell, "-NoProfile", "-NonInteractive", "-File", join(import.meta.dir, "startup.ps1")], {
-    env: { ...process.env, BASE_TASK: name, BASE_BUN: process.execPath, BASE_ROOT: root, BASE_MODE: mode },
+    env: { ...process.env, BASE_TASK: name, BASE_BUN: process.execPath, BASE_ROOT: root, BASE_MODE: mode,
+      BASE_STATION: station, BASE_MAIN: join(import.meta.dir, "main.ts") },
     stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 15_000, windowsHide: true,
   });
   const code = await child.exited;

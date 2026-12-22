@@ -60,6 +60,7 @@ async function install(ctx: Ctx, input: z.infer<typeof Install>) {
     const kind = "release";
     const row = Installation.parse({
       id, name, repository, snapshot: { kind, version, commit, folder, digest }, home, backupFolder,
+      lastRelease: { version, commit, digest },
       startup: "manual", network: "local", corePort, pagePort, backups: old?.backups ?? [], source: old?.source,
       history: [{ at, action: "install", kind, version, commit }, ...(old?.history ?? []).slice(0, 49)],
     });

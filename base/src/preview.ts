@@ -18,6 +18,10 @@ import { sources } from "./source.ts";
 import { trials, withTrial } from "./trial.ts";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+export const pageHeaders = {
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'self'; font-src 'self' data:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+};
 
 export async function launchPreview(def: AppDef) {
   const home = await mkdtemp(join(tmpdir(), "spacemonkey-preview-"));
@@ -162,10 +166,7 @@ export async function launchDashboard(def: AppDef, home: string, { demo, trial, 
     });
     server = await start({
       ...def, methods: { ...(demo ?? def.methods), ...pageMethods, "base.info": info }, web: join(import.meta.dir, "web"),
-      headers: {
-        "referrer-policy": "no-referrer",
-        "content-security-policy": "default-src 'self'; font-src 'self' data:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
-      },
+      headers: pageHeaders,
       gate(req) {
         if (!origin || req.headers.get("host") !== new URL(origin).host ||
           [...req.headers.keys()].some((h) => h === "forwarded" || h.startsWith("x-forwarded-")) ||

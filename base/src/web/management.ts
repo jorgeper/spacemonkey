@@ -1,5 +1,5 @@
 import { ask, icon, settingsGroup, toast } from "tofu";
-import { call, CallError } from "../../../src/web/client.ts";
+import { call, CallError, computer } from "./client.ts";
 import type { Installation } from "../registry.ts";
 import type { Releases, Review } from "../releases.ts";
 import type { Source } from "../source.ts";
@@ -27,7 +27,8 @@ export function admin(app: Installation, ...tabs: (keyof typeof destinations)[])
   const origin = app.runtime?.admin;
   const address = origin === "local" && app.pagePort ? `http://127.0.0.1:${app.pagePort}`
     : origin && origin !== "local" ? origin : origin === undefined ? app.origin : null;
-  const available = address && app.runtime?.state !== "stopped";
+  const available = address && app.runtime?.state !== "stopped" &&
+    (!address.startsWith("http://127.0.0.1:") || (!computer && location.hostname === "127.0.0.1"));
   const links = node("div", "t-row t-cluster");
   if (available) {
     for (const tab of tabs) links.append(external(destinations[tab], `${address.replace(/\/$/, "")}/admin${tab === "overview" ? "" : `#${tab}`}`));

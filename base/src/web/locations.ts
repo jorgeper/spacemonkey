@@ -1,5 +1,5 @@
 import { type IconName, settingsGroup } from "tofu";
-import { call, CallError } from "../../../src/web/client.ts";
+import { call, CallError, computer } from "./client.ts";
 import type { Locations } from "../locations.ts";
 
 function iconButton(name: IconName, title: string) {
@@ -93,7 +93,7 @@ function pathRow({ label, path, state, branch, commit }: Locations["files"][numb
       commit && `Commit: ${commit.slice(0, 10)}`].filter(Boolean).join(" · ");
     row.querySelector(".value")!.before(git);
   }
-  if (state === "present" && fileManager) {
+  if (state === "present" && fileManager && !computer && location.hostname === "127.0.0.1") {
     const open = iconButton("folder", `Open in ${fileManager}`);
     open.setAttribute("aria-label", `Open ${label} in ${fileManager}`);
     open.onclick = async () => {

@@ -1,8 +1,59 @@
 # Space Monkey Base
 
-Base is a separate app built against the framework in this checkout. It inspects
-source folders, reads this computer's installation inventory and installs local
-trials on request.
+Base is a Space Monkey app. Its host runs on each computer you manage. Each
+home owns its own settings, authorization, data, installation registry and backups.
+
+## Run the Windows host
+
+From the kit root, use `bun .\base\src\main.ts` in place of `.\base.cmd` below.
+To prepare a private folder for a machine without a checkout, run
+`bun .\base\src\pack.ts C:\Tools\Base` on the build machine with the dependencies
+cached. It packages the current **committed** code and Windows Bun runtime for
+the same architecture. Use a new folder. No home, accounts or settings travel
+with it. Keep it separate from app data. GitHub operations need GitHub CLI
+signed in on the target. Only development needs Git.
+
+1. Run `.\base.cmd setup` once. To choose the installation root, set
+   `SPACEMONKEY_BASE_HOME` to an absolute private folder before setup and use
+   the same setting for the CLI. Apps live under `state\app-<id>` in that home.
+2. Run `.\base.cmd host local` for loopback only, `.\base.cmd host tailscale`
+   for a private Serve route, or `.\base.cmd host dev-tunnel` for an authenticated
+   development tunnel. Sign in to the provider first. Only the page is shared;
+   the owner core stays on loopback. Each browser needs a one-time link.
+3. Open the five-minute link privately. Use `.\base.cmd station link` to make
+   another, `station link --local` for local recovery, or `station revoke --confirm`
+   to sign out all browsers. The operator can install and run code as this OS
+   user. Grant access only to people you trust with this computer.
+4. To run at sign-in use `.\base.cmd station startup scheduled-task --confirm`.
+   Keep the program folder in place. Remove the matching task with
+   `station startup manual --confirm` while hosting the same way. To stop the
+   current host, use `station stop --confirm` or Ctrl+C. Apps keep running;
+   host-owned routes end. Recheck addresses after a restart.
+
+**Computers.** On another computer run setup and `host tailscale` as above.
+In a second terminal run `.\base.cmd computer invite --confirm`. Paste the
+invitation directly into Computers on the controlling Base. This authorizes
+one controller, not the whole tailnet. The controller stores its client
+credential in its private `.env`; the target stores a hash bound to the
+controller's Tailscale login. Manage uses the target's own GitHub account and
+folders. Unpair while online or run `computer revoke --confirm` on the target
+and `computer unpair --forget` with matching details on the controller.
+Pairing requires Tailscale HTTPS; independent local and Dev Tunnel hosts do not
+need to pair. Keep home and work separate.
+
+**Library** installs stopped. Setup leads to Start, startup, networking and an
+optional clone. Development sets a source root directly under the user folder.
+Create a project locally, optionally create an empty private GitHub repository
+and add the topic, then open the folder in your editor. Install dependencies
+and commit there. GitHub publication and installation are separate decisions.
+
+**Automation.** Base ships two skills in `base\skills`. The same methods back
+the CLI, browser and MCP. For an agent you trust to install and run code, create
+a dedicated Base token and explicitly list its name under `[automation]` in
+the private `config.toml`, for example `agents = ["helper"]`. Restart the host.
+Use `.\base.cmd mcp` with `SPACEMONKEY_BASE_MCP_TOKEN` supplied privately.
+Revoke the token and remove its grant when no longer needed. Sign-in links,
+invitations, pairing and host control are not agent tools.
 
 ## Try Base on Windows
 

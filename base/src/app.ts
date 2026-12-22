@@ -2,6 +2,7 @@ import { z } from "zod";
 import { type AppDef, method } from "../../src/index.ts";
 import { name, version } from "../package.json";
 import { activityStore } from "./activity.ts";
+import { computer } from "./computer.ts";
 import { connect, editSource } from "./development.ts";
 import { inspectSource, SourceReport } from "./inspect.ts";
 import { inventory } from "./inventory.ts";
@@ -22,6 +23,7 @@ export const def: AppDef = {
   migrations: [activityStore],
   methods: {
     ...inventory,
+    ...computer,
     ...library,
     ...trials,
     ...maintenance,
