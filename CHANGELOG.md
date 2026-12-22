@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.12.0 - 2026-12-22
+
 ### Added
 
 - `anyone` in an app's definition names the requests its `routes` also answer for someone who is not signed in: a page that is public, a webhook.
