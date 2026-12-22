@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.14.0 - 2026-12-22
+
 ### Added
 
 - `spacemonkey check` finds more of what an app does itself: a launcher in `bin` (`own-launcher`), commands under the kit's names such as `start` and `stop` (`own-commands`), a start through the Startup folder, scripts named `setup`, `trial` or `try`, a theme menu written in the page, a page with no `<tofu-shell>` (`bar`), a version written out in the code (`own-version`), the ports read from config.toml, and a `package.json` with no version or no `standard` script. The page's `index.html` is read as its code is. An app that passed before may have findings now; each says what puts it right.
