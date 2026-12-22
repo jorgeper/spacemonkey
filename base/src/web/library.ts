@@ -1,10 +1,10 @@
 import { ask, type Frame, pageRow, settingsGroup, toast } from "tofu";
 import { call, CallError } from "./client.ts";
-import type { Setup } from "../computer.ts";
+import type { Setup, Status } from "../computer.ts";
 import type { Listing } from "../library.ts";
 import type { Installation } from "../registry.ts";
 import { addHelp, detail } from "./locations.ts";
-import type { Perform } from "./management.ts";
+import { external, type Perform } from "./management.ts";
 import { button, load, node } from "./ui.ts";
 
 function field(label: string, value = "", help?: string) {
@@ -53,7 +53,32 @@ function pairingCommand(instruction: string, command: string) {
 
 export function peersPage(frame: Frame, station: string) {
   return load(frame, async () => {
-    const peers = await call<{ computer: string; address: string }[]>("computer.list");
+    const [status, peers] = await Promise.all([
+      call<Status>("computer.status", { check: true }),
+      call<{ computer: string; address: string }[]>("computer.list"),
+    ]);
+    const checks: HTMLElement[] = [detail(station, "Base engine", { status: "Running", tone: "ok" })];
+    if (status.install === "ready") {
+      checks.push(pageRow({ name: "Install apps", icon: "download", value: "Ready", sub: "Open Library" },
+        () => frame.push({ kind: "library" })));
+    } else {
+      const reason = status.install === "unsupported" ? "No app packages support this platform."
+        : status.install === "missing-cli" ? `Install GitHub CLI on ${station}, then sign in.`
+        : `Check the connection on ${station}. To sign in to GitHub, run "gh auth login".`;
+      const install = detail("Install apps", reason, { status: "Not ready", tone: "warn" });
+      if (status.install === "missing-cli") install.append(external("Get GitHub CLI", "https://cli.github.com/"));
+      checks.push(install);
+    }
+    if (status.development === "missing-git") {
+      const development = detail("Development", `Install Git on ${station}.`, { status: "Not ready", tone: "warn" });
+      development.append(external("Get Git", "https://git-scm.com/downloads"));
+      checks.push(development);
+    } else {
+      const ready = status.development === "ready" && status.root;
+      const sub = ready || (status.development === "check-folder" ? "Choose an accessible source folder." : "Choose a source folder to create projects.");
+      checks.push(pageRow({ name: "Development", icon: "code", sub, value: ready ? "Ready" : "Set up" },
+        () => frame.push({ kind: "computer" })));
+    }
     const rows = peers.map(({ computer, address }) => {
       const row = detail(computer, address);
       const open = node("a", "t-btn small", "View apps");
@@ -66,13 +91,12 @@ export function peersPage(frame: Frame, station: string) {
       return row;
     });
     return [
-      settingsGroup("Where apps run", [
-        node("div", "t-row", `Base runs on ${station}. Apps you install from the home page run there, even when you open Base on a Mac. No extra setup is needed to use Base in a browser.`),
-        ...rows,
+      settingsGroup("Computer status", checks),
+      button("Check again", () => frame.redraw()),
+      ...(rows.length ? [settingsGroup("Connected computers", rows)] : []),
+      settingsGroup("Advanced", [
+        pageRow({ name: "Manual setup", icon: "monitor", sub: "Connect an additional Windows PC" }, () => frame.push({ kind: "add-computer" })),
       ]),
-      settingsGroup("Run apps on another computer", [
-        pageRow({ name: "Add a Windows PC", icon: "monitor", sub: "Let Base install and update apps on that PC" }, () => frame.push({ kind: "add-computer" })),
-      ], "To install apps on a Mac, the Mac needs a local service. The macOS service installer is not available yet."),
     ];
   });
 }

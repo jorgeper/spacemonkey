@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { mkdir, realpath } from "node:fs/promises";
+import { constants, existsSync } from "node:fs";
+import { access, lstat, mkdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { z } from "zod";
@@ -8,12 +8,18 @@ import { scaffold } from "../../src/new.ts";
 import { AppName } from "./inspect.ts";
 import { checkoutSource } from "./install.ts";
 import { discover } from "./library.ts";
+import { machine } from "./package.ts";
 import { Folder, Installation, InstallationId, Repository, withRegistry } from "./registry.ts";
 import { git, safePath } from "./snapshot.ts";
 import { github } from "./source.ts";
 
 const Setup = z.object({ root: Folder.nullable(), suggested: Folder, git: z.boolean(), github: z.boolean() });
 export type Setup = z.infer<typeof Setup>;
+const Status = Setup.extend({
+  install: z.enum(["ready", "unsupported", "missing-cli", "check-github"]).optional(),
+  development: z.enum(["ready", "missing-git", "choose-folder", "check-folder"]).optional(),
+});
+export type Status = z.infer<typeof Status>;
 const confirmed = z.object({ root: Folder, confirm: z.literal(true) });
 const project = confirmed.extend({ name: AppName });
 const setting = "development-root";
@@ -21,6 +27,31 @@ const setting = "development-root";
 function setup(ctx: Ctx): Setup {
   const row = ctx.db.query<{ value: string }, [string]>("SELECT value FROM spacemonkey_meta WHERE key = ?").get(setting);
   return { root: row?.value ?? null, suggested: join(homedir(), "src"), git: !!Bun.which("git"), github: !!Bun.which("gh") };
+}
+
+async function installStatus(tools: Setup) {
+  if (!machine) return "unsupported";
+  if (!tools.github) return "missing-cli";
+  try {
+    await github(["api", "--hostname", "github.com", "user", "--silent"]);
+    return "ready";
+  } catch (error) {
+    if (error instanceof RpcError && error.code === "unavailable") return "check-github";
+    throw error;
+  }
+}
+
+async function developmentStatus({ root, git }: Setup) {
+  if (!git) return "missing-git";
+  if (!root) return "choose-folder";
+  try {
+    if (!(await lstat(root)).isDirectory() || relative(root, await realpath(root))) return "check-folder";
+    await access(root, constants.W_OK);
+    return "ready";
+  } catch (error) {
+    if (error instanceof Error && "code" in error) return "check-folder";
+    throw error;
+  }
 }
 
 async function destination(ctx: Ctx, root: string, name: string) {
@@ -34,7 +65,14 @@ async function destination(ctx: Ctx, root: string, name: string) {
 
 export const computer = {
   "computer.status": method({
-    about: "Show development tools and the source root on this computer.", output: Setup, run: setup,
+    about: "Show development tools and the source root. Use --check to verify GitHub access and the development folder.",
+    input: z.object({ check: z.boolean().optional() }), output: Status,
+    async run(ctx, { check }) {
+      const tools = setup(ctx);
+      if (!check) return tools;
+      const [install, development] = await Promise.all([installStatus(tools), developmentStatus(tools)]);
+      return { ...tools, install, development };
+    },
   }),
   "computer.development": method({
     about: "Choose a local source directory for new projects and clones. Existing projects stay where they are.",

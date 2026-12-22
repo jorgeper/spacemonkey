@@ -3,10 +3,11 @@ import { rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { def } from "../base/src/app.ts";
+import { machine } from "../base/src/package.ts";
 import * as source from "../base/src/source.ts";
 import * as providers from "../base/src/providers.ts";
 import { station } from "../base/src/station.ts";
-import { ensureHome, ensureToken } from "../src/index.ts";
+import { ensureHome, ensureToken, RpcError } from "../src/index.ts";
 import { AGENT, OWNER, tmpEmptyDir } from "./helpers.ts";
 
 function prepare() {
@@ -17,6 +18,38 @@ function prepare() {
 }
 
 const host = () => station({ ...def, port: 0 });
+
+test("computer checks separate GitHub access from a usable development folder", async () => {
+  const home = prepare();
+  const profile = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const previous = process.env[profile];
+  const root = join(home, "src");
+  const page = await host().launch(home, "local");
+  const github = spyOn(source, "github").mockResolvedValue("");
+  const which = spyOn(Bun, "which").mockReturnValue(process.execPath);
+  try {
+    process.env[profile] = home;
+    const core = page.server.core;
+    const check = () => core.call(OWNER, "computer.status", { check: true });
+    await core.call(OWNER, "computer.status", {});
+    expect(github).not.toHaveBeenCalled();
+    expect(await check()).toMatchObject({ install: machine ? "ready" : "unsupported", development: "choose-folder" });
+    await core.call(OWNER, "computer.development", { root, confirm: true });
+    github.mockRejectedValue(new RpcError("unavailable", "Offline"));
+    expect(await check()).toMatchObject({ install: machine ? "check-github" : "unsupported", development: "ready" });
+    rmSync(root, { recursive: true });
+    expect(await check()).toMatchObject({ development: "check-folder" });
+    which.mockReturnValue(null);
+    expect(await check()).toMatchObject({ install: machine ? "missing-cli" : "unsupported", development: "missing-git" });
+  } finally {
+    which.mockRestore();
+    github.mockRestore();
+    if (previous === undefined) delete process.env[profile];
+    else process.env[profile] = previous;
+    await page.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test("development setup generates a local project and only creates a private repository on separate approval", async () => {
   const home = prepare();

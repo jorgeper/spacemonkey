@@ -5,7 +5,7 @@
 ### Added
 
 - Base can use an existing dedicated Tailscale node's HTTPS name without changing this computer's Serve routes.
-- Run an operator page locally or through a private provider, optionally at Windows sign-in. Computers shows which PC runs Base, with copyable pairing commands for the new PC and help for both fields.
+- Run an operator page locally or through a private provider, optionally at Windows sign-in. Computers checks GitHub access and development setup on the named PC. Advanced keeps the manual commands and field help for connecting another Windows PC.
 - Install from Library, choose development worktrees and provision new projects. Pairing, installation and development forms show labels above their inputs so they stay readable in narrow panels. Base skills use the same permission-checked operations.
 - Library finds accessible `spacemonkey-app` repositories. Install and update from verified release bundles without Git or a dependency cache, and explicitly reconnect kept data when reinstalling.
 - Open Network for Local, Tailscale and Dev Tunnel details. Connect supported apps for a Manage session, disconnect each route separately and review network activity without replacing existing routes.

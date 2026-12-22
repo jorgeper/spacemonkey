@@ -196,7 +196,7 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
   if (station) {
     home.querySelector(".t-page-title")!.textContent = `Apps on ${station.name}`;
     inventory.before(settingsGroup(computer ?? "Base", [
-      ...(!computer ? [pageRow({ name: "Computers", icon: "monitor", sub: "See where apps run or add a Windows PC" }, () => open({ kind: "peers" }))] : []),
+      ...(!computer ? [pageRow({ name: "Computers", icon: "monitor", sub: `Check setup for ${station.name}` }, () => open({ kind: "peers" }))] : []),
       pageRow({ name: "Library", icon: "download", sub: "Find and install apps from GitHub" }, () => open({ kind: "library" })),
       pageRow({ name: "Development", icon: "code", sub: "Source folder and new projects" }, () => open({ kind: "computer" })),
     ]));
