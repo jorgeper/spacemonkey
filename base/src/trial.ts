@@ -8,7 +8,10 @@ import { lockHolder } from "../../src/lock.ts";
 import { lifecycle, operate } from "./lifecycle.ts";
 import { type Installation, withRegistry } from "./registry.ts";
 
-const Started = z.object({ run: z.uuid(), pid: z.int().positive(), canBackup: z.boolean(), admin: z.string().nullish() });
+const Started = z.object({
+  run: z.uuid(), pid: z.int().positive(), canBackup: z.boolean(), admin: z.string().nullish(),
+  proxies: z.array(z.enum(["tailscale", "dev-tunnel"])).optional(),
+});
 const unmanaged = () => new RpcError("unmanaged", "Expected a local trial installed by this Base home with matching folders, build and ports.");
 
 async function record(file: string) {

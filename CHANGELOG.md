@@ -4,6 +4,7 @@
 
 ### Added
 
+- Apps can opt in to temporary, independent Tailscale Serve and authenticated Dev Tunnel routes in Base. Network keeps the local page available and links to the app's own access controls.
 - Review published app packages in Base, verify a local tag against the matching GitHub release, and switch between releases and trials with a backup and rollback. App Admin links open diagnostics, storage, permissions and audit in the app itself.
 - Browse apps, source and GitHub issues side by side in Base. Connect an app without installing it, compare commits and manage a selected checkout.
 - Open an app's grouped pages in Base to compare installed versions, see paths and activity, change Windows sign-in or uninstall a trial without removing its data. The app list follows the header width, and slower pages show a preview of their layout while loading.

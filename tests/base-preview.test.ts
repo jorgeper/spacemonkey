@@ -39,6 +39,10 @@ test("the rehearsal installs and updates generated Notes, then restores after ro
     expect((await rpc(origin, "base.info", {})).result).toMatchObject({ home, rehearsal: "installed" });
     expect((await rpc(origin, "app.rehearse", { id, confirm: true })).error?.code).toBe("taken");
     expect((await run("start")).runtime).toMatchObject({ health: "healthy", admin: "local" });
+    expect((await rpc(origin, "app.network", { id })).result).toMatchObject({
+      tailscale: { state: "local-only" }, "dev-tunnel": { state: "local-only" },
+    });
+    expect((await rpc(origin, "app.route", { id })).error?.code).toBe("forbidden");
     address = `http://127.0.0.1:${installed.pagePort}`;
     expect((await fetch(`${address}/admin`)).status).toBe(200);
     expect((await rpc(address, "admin.inspect", {})).result).toMatchObject({ service: "notes", version: "0.1.0" });
@@ -110,7 +114,7 @@ test("the signed-in dashboard reads the selected registry without granting trial
         files: expect.arrayContaining([{ label: "Installed code", path: row.snapshot.folder, state: "missing" }]),
       } });
       expect(await rpc("app.logs")).toMatchObject({ result: [] });
-      for (const command of ["app.start", "app.startup", "app.uninstall", "source.inspect", "source.connect", "source.change", "app.update", "token.create"]) {
+      for (const command of ["app.start", "app.startup", "app.uninstall", "source.inspect", "source.connect", "source.change", "app.update", "app.route", "app.release", "token.create"]) {
         expect(await rpc(command)).toMatchObject({ error: { code: "forbidden" } });
       }
     } finally {

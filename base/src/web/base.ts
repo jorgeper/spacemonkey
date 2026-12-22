@@ -2,6 +2,7 @@ import { ask, getMotion, getTheme, setMotion, setTheme, Settings, settingsGroup,
 import { version } from "../../package.json";
 import { call, CallError } from "../../../src/web/client.ts";
 import type { Candidate } from "../maintenance.ts";
+import type { Network } from "../network.ts";
 import type { Installation } from "../registry.ts";
 import { compactPath, detail } from "./locations.ts";
 import { type Summary, workspace } from "./pages.ts";
@@ -139,7 +140,7 @@ function installation(app: Installation, editable: boolean) {
 
 let diagnostics = "";
 
-function overview(app: Installation, editable: boolean) {
+function overview(app: Installation, editable: boolean, routes?: Network) {
   if (app.sourceOnly) {
     return settingsGroup("Source only", [detail("Source ID", app.id)], "This checkout is connected without an installation.");
   }
@@ -161,8 +162,11 @@ function overview(app: Installation, editable: boolean) {
   el("state").className = `t-chip ${healthy ? "ok" : runtime?.health === "unhealthy" ? "danger" : "muted"}`;
   el("state").textContent = !runtime ? "Unknown" : healthy ? "Running / Healthy" : running ?
     runtime.health === "unhealthy" ? "Running / Unhealthy" : "Running" : "Stopped";
-  el("network").textContent = app.network === "local" ? "Local only" : app.network ?? "Unknown";
-  const address = app.origin ?? (app.network === "local" && app.pagePort ? `http://127.0.0.1:${app.pagePort}/` : "");
+  const tail = routes?.tailscale.state === "active" && routes.tailscale.supported ? routes.tailscale.address : null;
+  const tunnel = routes?.["dev-tunnel"].state === "active" && routes["dev-tunnel"].supported ? routes["dev-tunnel"].address : null;
+  el("network").textContent = [app.pagePort && "Local", (tail || app.network === "tailscale") && "Tailscale",
+    (tunnel || app.network === "dev-tunnel") && "Dev Tunnel"].filter(Boolean).join(" · ") || "Unknown";
+  const address = tail ?? app.origin ?? tunnel ?? (app.pagePort ? `http://127.0.0.1:${app.pagePort}/` : "");
   page.textContent = address || "Not recorded";
   el("copy-address").hidden = !address;
   if (address) el("copy-address").dataset.copy = address;

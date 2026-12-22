@@ -99,9 +99,9 @@ use the selector to switch between records for the same app. Choose the app
 name for its status card and grouped pages. Pages open in
 a drawer. On wide screens pop a page out beside the table, resize the gap
 or choose **Arrange**. On phones use Back and Close. **Manage.cmd** still
-controls only the chosen trial; opening Source there does not grant Git writes.
+controls only the chosen installation; opening Source there does not grant Git writes.
 
-- **On this computer**: Installation and Backups. These are absent for a
+- **On this computer**: Installation, Network and Backups. These are absent for a
   checkout that was connected without installing the app.
 - **Development**: Source and Issues. Switch Source between **On this computer**
   and **GitHub**. Repository and issue links open in a new tab.
@@ -298,14 +298,42 @@ Base creates separate `snapshot` and `home` folders under `state/app-<id>` in
 its private home. Keep that directory when removing Base's code. The trial can
 outlive its checkout. An existing installation or folder is never replaced.
 
-## Manage a Windows trial
+## Network and app administration
 
-To control **one installed trial** from the browser, close the Base `serve`
+**Network** separates Local, Tailscale and Dev Tunnel. The page and private
+core stay on loopback. The read-only dashboard shows recorded routes as
+recorded, not live. An existing Serve handler for the page is not an invitation
+to replace it. Change routes created outside Base with their original provider.
+
+**Manage** can connect a running app for the lifetime of this management
+session. Both providers can run together. Sign in with the respective CLI
+first. Review the installation and confirm on the provider's page. Tailscale
+Serve uses a free HTTPS port, not Funnel. Dev Tunnel creates a temporary,
+authenticated development tunnel, not an anonymous or permanent address.
+**Disconnect** ends only that provider's foreground process. Closing Manage
+ends both temporary routes, not the installed app. Don't use temporary tunnels
+as permanent app-to-app addresses.
+
+Only opt in a build that checks its users. Set `pageProxies: ["tailscale"]`
+on the app definition for an app with `identify: tailscaleIdentity()`. Add
+`"dev-tunnel"` only if the app also has a `gate` and authenticates users
+independently of Tailscale. The bridge forwards page requests and events,
+not core calls. It requires the Serve login for Tailscale and strips proxy
+identity headers on Dev Tunnel. While stopped or on an unsupported build,
+forwarding pauses. Preview and Rehearse cannot share a page.
+
+**App Admin** links open the app's own portal, not a second permission editor.
+The app must enable permissions and recognize your administrator sign-in.
+Older app versions may open the portal overview instead of a particular tab.
+
+## Manage a Windows installation
+
+To control **one installed app** from the browser, close the Base `serve`
 or dashboard terminal first. Double-click `Manage.cmd` and type a listed
-trial ID, or run `bun base/src/main.ts manage <id> --open`. This is not
-the disposable preview. The one-time link grants control of that trial until
+installation ID, or run `bun base/src/main.ts manage <id> --open`. This is not
+the disposable preview. The one-time link grants control of that app until
 you close Base. Opening the page checks health without starting a stopped
-trial. The normal `Dashboard.cmd` remains read-only.
+app. The normal `Dashboard.cmd` remains read-only.
 
 - Start, restart or stop the trial, check health and inspect Activity.
 - Back up its state. Backups from a different version or commit are marked

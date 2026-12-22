@@ -64,7 +64,9 @@ export function placeholders(kind: string) {
   toolbar.append(skeleton(kind === "apps" ? "15%" : "48%", "2rem"), node("div", "t-spacer"), skeleton("25%", "2rem"));
   switch (kind) {
     case "apps": panel.append(skeleton("65%"), toolbar, records(["5rem", "13rem", "4rem", "7rem"])); break;
-    case "app": panel.append(skeleton("100%", "10rem"), rows(2), rows(2)); break;
+    case "app": panel.append(skeleton("100%", "10rem"), rows(3), rows(2)); break;
+    case "network": panel.append(rows(3), toolbar, rows(1)); break;
+    case "releases": panel.append(rows(1), toolbar, rows(4)); break;
     case "source": panel.append(toolbar, rows(2), skeleton("30%"), records(["6rem", "10rem", "5rem"])); break;
     case "issues": panel.append(skeleton("45%"), toolbar, skeleton("25%"), records(["10rem", "4rem", "5rem"])); break;
     case "backups": panel.append(rows(1), toolbar, skeleton("80%"), rows(3, true)); break;

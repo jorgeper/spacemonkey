@@ -28,6 +28,7 @@ const temp = join(root, `started-${run}`);
 writeFileSync(temp, JSON.stringify({
   ...trial, run, pid: process.pid, canBackup: def.backup === "state",
   admin: def.permissions ? def.permissions.origin ?? "local" : null,
+  proxies: def.identify ? def.pageProxies?.filter(p => p === "tailscale" || (p === "dev-tunnel" && def.gate)) : [],
 }), { flag: "wx", mode: 0o600 });
 renameSync(temp, join(root, "started.json"));
 // Only this launch responds, even if Windows has since reused an old process ID.

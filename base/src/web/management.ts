@@ -60,7 +60,13 @@ async function review(selection: Review, machine: string, trigger: HTMLButtonEle
 export async function releasePage(app: Installation, perform?: Perform) {
   const { id, snapshot } = app;
   const installed = snapshot?.commit;
-  const { repository } = await call<Source>("app.source", { id });
+  let repository: string | null;
+  try {
+    ({ repository } = await call<Source>("app.source", { id }));
+  } catch (error) {
+    if (!(error instanceof CallError) || error.code !== "unavailable") throw error;
+    return settingsGroup("Published releases", [], error.message);
+  }
   if (!repository) return settingsGroup("Published releases", [], "No GitHub repository connected. Local commits and tags are not published packages.");
   const box = node("div", "t-stack");
   const check = button("Check GitHub", async () => {

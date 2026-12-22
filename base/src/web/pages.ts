@@ -2,16 +2,18 @@ import { Desk, Drawer, type Frame, pageRow, type PageLookup, type PageRef, setti
 import { call, CallError } from "../../../src/web/client.ts";
 import type { Activity } from "../activity.ts";
 import type { Locations } from "../locations.ts";
+import type { Network } from "../network.ts";
 import type { Installation } from "../registry.ts";
 import { buildGroup, detail, locationGroups } from "./locations.ts";
 import { admin, type Perform, releasePage } from "./management.ts";
+import { networkPage } from "./network.ts";
 import { type Filters, issuesPage, sourcePage, sourceSummary } from "./source.ts";
 import { button, chip, load, loadError, node, skeleton, table } from "./ui.ts";
 
 export type Summary = Pick<Installation, "id" | "name" | "snapshot" | "runtime" | "sourceOnly">;
 const title = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
-type Area = "Installation" | "Development" | "Backups";
+type Area = "Installation" | "Development" | "Backups" | "Network";
 const sourceActions: Partial<Record<Activity["action"], string>> = {
   connect: "Connect checkout", fetch: "Fetch", pull: "Pull", create: "Create worktree",
   remove: "Remove worktree", delete: "Delete branch",
@@ -22,7 +24,8 @@ async function activity(id: string, frame: Frame, area?: Area) {
     const events = await call<Activity[]>("app.logs", { id });
     const rows = events.flatMap(({ at, action, result }) => {
       const source = sourceActions[action];
-      const section = source ? "Development" : action === "backup" || action === "restore" ? "Backups" : "Installation";
+      const section = source ? "Development" : action === "backup" || action === "restore" ? "Backups" :
+        action === "share" || action === "disconnect" ? "Network" : "Installation";
       if (area && area !== section) return [];
       const row = detail(source ?? title(action), new Date(at).toLocaleString(), { status: area ? undefined : section });
       row.append(chip(result.replaceAll("_", " "), ["healthy", "completed", "stopped"].includes(result) ? "muted" : "danger"));
@@ -42,9 +45,9 @@ function navigation(app: Installation, frame: Frame) {
   const groups = [];
   if (!app.sourceOnly) groups.push(settingsGroup("On this computer", [
     pageRow({ name: "Installation", icon: "server", sub: "Code, app home, releases and rollback" }, () => go("installation")),
+    pageRow({ name: "Network", icon: "link", sub: "Local, Tailscale and Dev Tunnel" }, () => go("network")),
     pageRow({ name: "Backups", icon: "archive", sub: "Save or restore app data", value: app.backups?.length.toString() }, () => go("backups")),
   ]));
-  if (!app.sourceOnly) groups.push(admin(app, "overview"));
   if (app.source) groups.push(settingsGroup("Development", [
     pageRow({ name: "Source", icon: "code", sub: "Main clone, worktrees and GitHub" }, () => go("source")),
     pageRow({ name: "Issues", icon: "inbox", sub: "Search and filter GitHub issues" }, () => go("issues")),
@@ -53,13 +56,15 @@ function navigation(app: Installation, frame: Frame) {
     pageRow({ name: "Locations", icon: "folder", sub: "All app paths in one place" }, () => go("locations")),
     pageRow({ name: "Activity", icon: "activity", sub: "Changes across the app" }, () => go("activity")),
   ]));
+  if (!app.sourceOnly) groups.push(admin(app, "overview"));
   return groups;
 }
 
 function historyGroup(app: Installation) {
   const rows = (app.history ?? []).map(({ at, version, commit, kind, action }, index) => {
-    const current = index === 0 && app.snapshot?.commit === commit;
-    const status = current ? "Current" : app.previous?.commit === commit ? "Rollback available" : "History only";
+    const current = index === 0 && app.snapshot?.commit === commit && app.snapshot.kind === kind;
+    const rollback = app.previous?.commit === commit && (app.previous.kind ?? "trial") === kind;
+    const status = current ? "Current" : rollback ? "Rollback available" : "History only";
     return detail(`v${version} · ${commit.slice(0, 12)}`, `${title(kind)} · ${title(action)} · ${new Date(at).toLocaleString()}`,
       { copy: commit, status, tone: current ? "ok" : "muted" });
   });
@@ -77,7 +82,7 @@ function build({ snapshot }: Summary) {
 
 type Controls = {
   perform: Perform;
-  overview: (app: Installation, editable: boolean) => HTMLElement;
+  overview: (app: Installation, editable: boolean, routes?: Network) => HTMLElement;
   backups: (app: Installation, editable: boolean) => HTMLElement;
   installation: (app: Installation, editable: boolean) => { actions: HTMLElement; settings: HTMLElement };
 };
@@ -104,9 +109,17 @@ export function workspace(initial: Summary[], controls: Controls, rehearsal: boo
     const status = () => selected?.id === id ? selected : call<Installation>("app.status", { id });
     const paths = () => call<Locations>("app.locations", { id });
     if (kind === "app") return { title: label, icon: "server", draw: frame => load(frame, async () => {
-      const app = await status();
-      return [controls.overview(app, editable), ...navigation(app, frame)];
+      const [app, routes] = await Promise.all([status(), editable && !rehearsal && row.snapshot?.kind !== "preview"
+        ? call<Network>("app.network", { id, sessionOnly: true }) : undefined]);
+      return [controls.overview(app, editable, routes), ...navigation(app, frame)];
     }) };
+    if (!row.sourceOnly && (kind === "network" || kind === "local" || kind === "tailscale" || kind === "dev-tunnel")) {
+      const title = { network: "Network", local: "Local", tailscale: "Tailscale", "dev-tunnel": "Dev Tunnel" }[kind];
+      return { title: `${label} · ${title}`, icon: "link", draw: frame => load(frame, async () => {
+        const [app, network, logs] = await Promise.all([status(), call<Network>("app.network", { id }), activity(id, frame, "Network")]);
+        return [...networkPage(app, network, frame, kind, editable ? controls.perform : undefined), logs];
+      }) };
+    }
     if (kind === "installation" && !row.sourceOnly) return { title: `${label} · Installation`, icon: "server", draw: frame => load(frame, async () => {
       const [app, report, logs] = await Promise.all([status(), paths(), activity(id, frame, "Installation")]);
       const { actions, settings } = controls.installation(app, editable);

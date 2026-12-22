@@ -13,7 +13,7 @@ const Failure = z.enum(["start_failed", "stop_failed", "incompatible_backup", "i
   "migration_required", "insufficient_space", "recovered", "recovery_required", "startup_failed", "changed"]);
 export const Activity = z.object({
   at: z.iso.datetime(), action: Action.or(z.enum(["install", "startup", "update", "release", "rollback", "uninstall",
-    "connect", "fetch", "pull", "create", "remove", "delete"])),
+    "connect", "fetch", "pull", "create", "remove", "delete", "share", "disconnect"])),
   result: Failure.or(z.enum(["healthy", "unhealthy", "stopped", "completed"])),
 });
 export type Activity = z.infer<typeof Activity>;

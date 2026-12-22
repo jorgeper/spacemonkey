@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { join, resolve } from "node:path";
 import { def } from "../base/src/app.ts";
 import { type Locations, releaseTags } from "../base/src/locations.ts";
+import { networkMethods } from "../base/src/network.ts";
+import { pageHeaders } from "../base/src/page-bridge.ts";
+import * as providers from "../base/src/providers.ts";
 import { launchDashboard } from "../base/src/preview.ts";
 import { Installation, readRegistry } from "../base/src/registry.ts";
 import { buildPackage, catalog } from "../base/src/releases.ts";
@@ -84,6 +87,82 @@ function nextBuild(extra: string) {
   return git("rev-parse", "HEAD");
 }
 
+test("provider checks distinguish occupied Serve handlers, private routes and authenticated tunnel addresses", () => {
+  const host = "notes.example.ts.net";
+  const serve = { TCP: { "443": { HTTPS: true } }, Web: { [`${host}:443`]: {
+    Handlers: { "/": { Proxy: "http://127.0.0.1:4901" } },
+  } } };
+  expect(providers.tailRoute(host, { Foreground: { task: serve } }, 4901)).toEqual({ state: "external", address: `https://${host}` });
+  expect(providers.tailRoute(host, serve, 4902)).toEqual({ state: "ready", address: `https://${host}:8443` });
+  expect(providers.tailRoute(host, { ...serve, AllowFunnel: { [`${host}:443`]: true } }, 4901)).toEqual({ state: "conflict" });
+  expect(providers.tunnelAddress("Hosting port 4901 at https://app-4901.usw2.devtunnels.ms/\n", 4901)).toBe("https://app-4901.usw2.devtunnels.ms");
+  expect(providers.tunnelAddress("https://app-4901.usw2.devtunnels.ms.example.net/", 4901)).toBeUndefined();
+  const headers = new Headers({ "tailscale-user-login": "member", "x-forwarded-host": "other.example.net", forwarded: "other" });
+  const received = pageHeaders("dev-tunnel", "https://notes.example.net", headers)!;
+  expect(received.has("tailscale-user-login")).toBe(false);
+  expect(received.has("forwarded")).toBe(false);
+  expect(received.get("x-forwarded-host")).toBe("notes.example.net");
+  headers.set("origin", "https://other.example.net");
+  expect(pageHeaders("tailscale", "https://notes.example.net", headers)).toBeNull();
+});
+
+test("independent private routes reach only the selected page and stop forwarding while the app is stopped", async () => {
+  checkout();
+  const installed = nextBuild(`pageProxies: ["tailscale", "dev-tunnel"], identify: () => ({id:"fixture", role:"member"}), gate: () => undefined`);
+  const session = networkMethods(id);
+  const core = new Core({ ...def, methods: { ...def.methods, "app.network": session.network, "app.route": session.route } }, home);
+  const tail = "https://notes.example.ts.net";
+  const tunnel = "https://notes-4901.usw2.devtunnels.ms";
+  const status = spyOn(providers, "providerStatus").mockImplementation(async key =>
+    key === "tailscale" ? { state: "ready", address: tail } : { state: "ready" });
+  const listeners = new Map<string, number>();
+  const host = spyOn(providers, "host").mockImplementation(async (key, port) => {
+    const address = key === "tailscale" ? tail : tunnel;
+    listeners.set(address, port);
+    const done = Promise.withResolvers<number>();
+    return { address, exited: done.promise, async close() { listeners.delete(address); done.resolve(0); } };
+  });
+  try {
+    const row = Installation.parse(await core.call(OWNER, method, { id, folder, ...ports() }));
+    useTestFramework(row);
+    const input = { id, installed, pagePort: row.pagePort, action: "share", provider: "tailscale", address: tail, confirm: true };
+    await expect(core.call(OWNER, "app.route", input)).rejects.toMatchObject({ code: "unsupported" });
+    await core.call(OWNER, "app.start", { id });
+    await expect(core.call(AGENT, "app.route", input)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(core.call(OWNER, "app.route", { ...input, pagePort: row.corePort })).rejects.toMatchObject({ code: "changed" });
+    await expect(core.call(OWNER, "app.route", { ...input, confirm: false })).rejects.toMatchObject({ code: "invalid" });
+    expect(host).not.toHaveBeenCalled();
+    await core.call(OWNER, "app.route", input);
+    await core.call(OWNER, "app.route", { ...input, provider: "dev-tunnel", address: undefined });
+    expect(await core.call(OWNER, "app.network", { id })).toMatchObject({
+      tailscale: { state: "active", address: tail }, "dev-tunnel": { state: "active", address: tunnel },
+    });
+    for (const port of listeners.values()) expect([row.pagePort, row.corePort]).not.toContain(port);
+    const page = (address: string, headers?: Record<string, string>) => fetch(`http://127.0.0.1:${listeners.get(address)}/`, { headers });
+    expect((await page(tail)).status).toBe(403);
+    expect(await (await page(tail, { "tailscale-user-login": "member" })).text()).toContain("Notes");
+    expect(await (await page(tunnel)).text()).toContain("Notes");
+    const Socket = WebSocket as typeof WebSocket & { new(url: string, options: Bun.WebSocketOptions): WebSocket };
+    const ws = new Socket(`ws://127.0.0.1:${listeners.get(tunnel)}/events`, { headers: { origin: tunnel } });
+    await new Promise<void>((resolve, reject) => {
+      ws.onopen = () => resolve();
+      ws.onerror = () => reject(new Error("Could not open app event stream through the tunnel."));
+    });
+    ws.close();
+    await core.call(OWNER, "app.route", { ...input, action: "disconnect" });
+    expect(Array.from(listeners.keys())).toEqual([tunnel]);
+    await core.call(OWNER, "app.stop", { id });
+    expect((await page(tunnel)).status).toBe(503);
+    await session.close();
+    expect(listeners.size).toBe(0);
+  } finally {
+    await session.close();
+    host.mockRestore();
+    status.mockRestore();
+    try { await core.call(OWNER, "app.stop", { id }); } finally { core.stop(); }
+  }
+}, 30_000);
+
 test("the management page controls just one trial and applies only the checkout commit confirmed", async () => {
   const original = checkout();
   const core = new Core(def, home);
@@ -123,7 +202,7 @@ test("the management page controls just one trial and applies only the checkout 
       expect((await rpc("app.uninstall", installed)).error?.code).toBe("invalid");
       expect((await rpc("app.startup", { ...installed, mode: "manual" })).result).toMatchObject({ startup: "manual" });
     } else expect((await rpc("app.startup", schedule)).error?.code).toBe("forbidden");
-    for (const command of ["app.start", "app.status", "app.candidate", "app.locations", "app.logs", "app.source", "app.releases", "app.verify"]) {
+    for (const command of ["app.start", "app.status", "app.candidate", "app.locations", "app.logs", "app.source", "app.network", "app.releases", "app.verify"]) {
       expect((await rpc(command, { id: "other", repository: "example/notes", digest: "sha256:" + "0".repeat(64),
         version: "1.0.0", installed: original })).error?.code).toBe("forbidden");
     }

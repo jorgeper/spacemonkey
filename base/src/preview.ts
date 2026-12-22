@@ -9,6 +9,7 @@ import { editSource } from "./development.ts";
 import { inventory } from "./inventory.ts";
 import { reveal } from "./locations.ts";
 import { maintenance } from "./maintenance.ts";
+import { networkMethods } from "./network.ts";
 import { previewApp } from "./preview-app.ts";
 import { rehearsalInstall } from "./rehearsal.ts";
 import { Folder, Installation, InstallationId, readRegistry } from "./registry.ts";
@@ -71,7 +72,9 @@ function scopedControls(id: string, rehearsal?: Rehearsal, development?: string,
   let closing = false;
   let removed: Pick<Installation, "home" | "backupFolder"> | undefined;
   const pending = new Set<Promise<unknown>>();
+  const network = networkMethods(development ? undefined : id, !!rehearsal);
   const allowed: Table = {
+    "app.network": network.network,
     ...releaseReads,
     ...sources, "app.status": inventory["app.status"], "app.locations": inventory["app.locations"], "app.reveal": reveal,
     "app.logs": trials["app.logs"],
@@ -81,7 +84,10 @@ function scopedControls(id: string, rehearsal?: Rehearsal, development?: string,
     "app.uninstall": maintenance["app.uninstall"],
   });
   if (startup) allowed["app.startup"] = startup;
-  if (!development && !rehearsal) allowed["app.release"] = maintenance["app.release"];
+  if (!development && !rehearsal) {
+    allowed["app.release"] = maintenance["app.release"];
+    allowed["app.route"] = network.route;
+  }
   if (development || rehearsal) allowed["source.change"] = editSource;
   if (rehearsal) allowed["app.rehearse"] = rehearsal;
   const controls: Table = {};
@@ -93,6 +99,7 @@ function scopedControls(id: string, rehearsal?: Rehearsal, development?: string,
         if (removed && ctx.caller.kind !== "owner") throw new RpcError("not_found", "This trial was uninstalled. Close the dashboard.");
         const target = name === "source.change" ? input.request.id : input.id;
         if (ctx.caller.kind !== "owner" && target !== id) throw new RpcError("forbidden", "This dashboard manages only the selected app.");
+        if (name === "app.uninstall" && network.active) throw new RpcError("busy", "Disconnect the app's private routes before uninstalling.");
         const operation = Promise.resolve(action.run(ctx, input));
         pending.add(operation);
         try {
@@ -112,6 +119,7 @@ function scopedControls(id: string, rehearsal?: Rehearsal, development?: string,
     async finish() {
       closing = true;
       await Promise.allSettled(pending);
+      await network.close();
     },
   };
 }
@@ -138,7 +146,8 @@ export async function launchDashboard(def: AppDef, home: string, { demo, trial, 
     let pending = digest(key);
     const expires = Date.now() + 5 * 60_000;
     let origin = "";
-    const reads = Object.fromEntries(Object.entries({ ...inventory, "app.logs": trials["app.logs"] }).map(([name, m]) => [name, { ...m, who: ["operator"] }]));
+    const reads = Object.fromEntries(Object.entries({ ...inventory, "app.logs": trials["app.logs"],
+      "app.network": networkMethods(undefined, !!demo).network }).map(([name, m]) => [name, { ...m, who: ["operator"] }]));
     const pageMethods = management?.controls ?? { ...reads, "app.reveal": reveal };
     const info = method({
       about: "Show this Base home and whether it is disposable.", who: ["operator"],
