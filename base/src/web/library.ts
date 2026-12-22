@@ -193,7 +193,7 @@ export function computerPage(frame: Frame) {
       open.classList.add("quiet", "icon");
       open.title = `Open in ${fileManager}`;
       open.setAttribute("aria-label", open.title);
-      open.append(icon("folder"));
+      open.append(icon("folder", 16));
       folder.append(open);
     }
     const tools = node("div", "t-cluster development-tools");
@@ -229,6 +229,6 @@ export function computerPage(frame: Frame) {
     create.disabled = !root || !git || !github;
     create.classList.remove("small");
     create.classList.add("primary");
-    return [settingsGroup(undefined, [folder]), create, tools, result];
+    return [tools, settingsGroup(undefined, [folder]), create, result];
   });
 }
