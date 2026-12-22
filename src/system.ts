@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { systemProc, type ProcInfo } from "./lock.ts";
 
 /** What a program that was run to its end said. */
 export type Ran = { code: number; stdout: string; stderr: string };
@@ -25,6 +26,8 @@ export type Sys = {
   /** Starts `argv` on its own, with no window, what it says appended to `logFile`. Its process id. */
   spawnDetached(argv: string[], cwd: string, logFile: string, env?: Record<string, string>): number;
   alive(pid: number): boolean;
+  /** What the process `pid` runs: null when it is gone, or could not be read. */
+  proc(pid: number): ProcInfo | null;
   kill(pid: number): void;
   sleep(ms: number): Promise<void>;
   /** Whether nothing listens on `port` of this computer. */
@@ -90,6 +93,7 @@ export function realSys(home: string, name: string): Sys {
         closeSync(fd);
       }
     },
+    proc: systemProc,
     alive(pid) {
       try {
         process.kill(pid, 0);

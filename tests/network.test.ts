@@ -11,7 +11,7 @@ import { tmpHome } from "./helpers.ts";
 const notes: AppDef = { name: "notes", port: 4800, methods: {} };
 
 /** A computer where every program answers what `answer` says, and nothing is started: what was run is kept. */
-function fakeSys(answer: (argv: string[]) => Partial<Ran> | undefined, programs = ["tailscale", "tailscaled", "devtunnel"]) {
+function fakeSys(answer: (argv: string[]) => Partial<Ran> | undefined, programs = ["tailscale", "tailscaled", "devtunnel"], more: Partial<Sys> = {}) {
   const ran: string[] = [];
   const started: string[] = [];
   const sys: Sys = {
@@ -27,11 +27,13 @@ function fakeSys(answer: (argv: string[]) => Partial<Ran> | undefined, programs 
       return 4242;
     },
     alive: () => false,
+    proc: () => null,
     kill: () => {},
     sleep: async () => {},
     portFree: () => true,
     which: (name) => (programs.includes(name) ? name : null),
     command: () => null,
+    ...more,
   };
   return { sys, ran, started };
 }
@@ -145,13 +147,19 @@ test("tailscale --from goes on as the device the app already has, and never whil
   writeFileSync(join(old, "tailscaled.state"), JSON.stringify({ _machinekey: "a", "profile-ab12": "b" }));
   writeFileSync(join(old, "certs", "notes-win.example.ts.net.crt"), "c");
   const daemon = (pid: number, folder: string) => `${pid} "C:\\Program Files\\Tailscale\\tailscaled.exe" --tun=userspace-networking --statedir=${folder} --socket=\\\\.\\pipe\\notes`;
-  const computer = (listing: Partial<Ran>, statuses: object[]) => {
+  const computer = (listing: Partial<Ran>, statuses: object[], prefs?: object, more: Partial<Sys> = {}) => {
     let asked = 0;
-    return fakeSys((argv) => {
-      if (argv[0] === "powershell.exe") return listing;
-      if (argv.includes("serve")) return { stdout: "{}" };
-      if (argv.includes("status")) return { stdout: JSON.stringify(statuses[Math.min(asked++, statuses.length - 1)]) };
-    });
+    return fakeSys(
+      (argv) => {
+        if (argv[0] === "powershell.exe") return listing;
+        // What the node's own settings say, when it says.
+        if (argv.includes("prefs")) return prefs === undefined ? { code: 1 } : { stdout: JSON.stringify(prefs) };
+        if (argv.includes("serve")) return { stdout: "{}" };
+        if (argv.includes("status")) return { stdout: JSON.stringify(statuses[Math.min(asked++, statuses.length - 1)]) };
+      },
+      undefined,
+      more,
+    );
   };
   const running = { BackendState: "Running", HaveNodeKey: true, Self: { DNSName: "notes-win.example.ts.net.", HostName: "notes-win", UserID: 7 }, User: { "7": { LoginName: "ada@example.net" } } };
 
@@ -172,27 +180,100 @@ test("tailscale --from goes on as the device the app already has, and never whil
   expect(await run(notes, ["network", "tailscale", "--from"], io, { home }, busy.sys)).toBe(2);
   expect(await run(notes, ["network", "local", "--from", old], io, { home }, busy.sys)).toBe(2);
 
+  // One runs whose folder the system does not show: it may be this one, so nothing is copied.
+  expect(await run(notes, ["network", "tailscale", "--from", old], io, { home }, computer({ stdout: "4400 \r\n" }, [running]).sys)).toBe(1);
+  expect(lines.at(-1)).toContain("whose folder is not shown (process 4400");
+  expect(existsSync(join(home, "tailnet"))).toBe(false);
+  // The app's own node runs, on a folder its device was deleted from: the copy would be written over.
+  expect(await run(notes, ["network", "tailscale", "--from", old], io, { home }, computer({ stdout: `${daemon(4500, join(home, "tailnet"))}\r\n` }, [running]).sys)).toBe(1);
+  expect(lines.at(-1)).toContain("notes's own tailnet node is running (process 4500)");
+  expect(existsSync(join(home, "tailnet"))).toBe(false);
+
   // None runs there (another device's daemon does, in a folder whose name begins the same, and the computer's
-  // own, whose command line is not shown): the device is copied, and waited for while it starts. It is not
-  // signed in again and keeps its name, which is not the app's.
-  const free = computer({ stdout: `${daemon(4200, `${old}-Old`)}\r\n4300 \r\n` }, [{ BackendState: "NoState" }, { BackendState: "Starting" }, running]);
+  // own Tailscale service): the device is copied, and waited for while it starts. It is not signed in again
+  // and keeps its name, which is not the app's.
+  const free = computer({ stdout: `${daemon(4200, `${old}-Old`)}\r\n4300 service\r\n` }, [{ BackendState: "NoState" }, { BackendState: "Starting" }, running]);
   expect(await run(notes, ["network", "tailscale", "--from", old], io, { home }, free.sys)).toBe(0);
   expect(readFileSync(join(home, "tailnet", "certs", "notes-win.example.ts.net.crt"), "utf8")).toBe("c");
+  expect(JSON.parse(readFileSync(join(home, "tailnet", "tailscaled.state"), "utf8"))).toEqual({ _machinekey: "a", "profile-ab12": "b" });
+  expect(existsSync(join(home, "tailnet", "tailscaled.state.part"))).toBe(false);
   expect(free.started).toEqual([]);
   expect(free.ran.some((line) => line.includes(" up "))).toBe(false);
   expect(lines).toContain("This device keeps the name it has on the tailnet: notes-win.");
   expect(loadConfig(home).values.network).toEqual({ mode: "tailscale", host: "notes-win.example.ts.net" });
-  // The folder it came from is left as it was, and the person is told never to start it again.
-  expect(existsSync(join(old, "tailscaled.state"))).toBe(true);
-  expect(lines.some((line) => line.includes("Never start a Tailscale daemon on"))).toBe(true);
+  // The folder it came from no longer holds the device under the name a daemon looks for, and says why.
+  expect(existsSync(join(old, "tailscaled.state"))).toBe(false);
+  expect(existsSync(join(old, "tailscaled.state.carried"))).toBe(true);
+  expect(lines.some((line) => line.includes("is now named tailscaled.state.carried"))).toBe(true);
+  expect(await run(notes, ["network", "tailscale", "--from", old], io, { home }, free.sys)).toBe(1);
+  expect(lines.at(-1)).toContain("was carried into an app before");
 
   // The app has its device now: another is not copied over it.
-  expect(await run(notes, ["network", "tailscale", "--from", old], io, { home }, free.sys)).toBe(1);
+  const other = join(tmpEmptyDir(), "Tailscale-Other");
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, "tailscaled.state"), JSON.stringify({ "profile-cd34": "d" }));
+  expect(await run(notes, ["network", "tailscale", "--from", other], io, { home }, free.sys)).toBe(1);
   expect(lines.at(-1)).toContain("already has a device of its own");
+  expect(existsSync(join(other, "tailscaled.state"))).toBe(true);
 
-  // A device whose sign-in ran out is signed in again under the name it has, not the app's.
-  const expired = computer({}, [{ BackendState: "NeedsLogin", HaveNodeKey: true, Self: { DNSName: "notes-win.example.ts.net." } }, { BackendState: "NeedsLogin", AuthURL: "https://login.tailscale.com/a/5678", Self: { DNSName: "notes-win.example.ts.net." } }]);
+  // A device whose sign-in ran out is signed in again under the name it asked for before, which its node
+  // says: not the app's, and not this computer's, which is all a node with no tailnet knows.
+  const needs = { BackendState: "NeedsLogin", HaveNodeKey: true, Self: { HostName: "desk" } };
+  const address = { ...needs, AuthURL: "https://login.tailscale.com/a/5678" };
+  const expired = computer({}, [needs, address], { Hostname: "notes-win" });
   expect(await run(notes, ["network", "tailscale"], io, { home }, expired.sys)).toBe(WAITING);
   expect(expired.started).toEqual([expect.stringContaining("up --hostname=notes-win --unattended=true")]);
   expect(lines.at(-1)).toContain('again, as the device "notes-win"');
+  // Its node does not say: the name it has on the tailnet, when that is known.
+  const named = computer({}, [{ ...needs, Self: { DNSName: "notes-win.example.ts.net." } }, address]);
+  expect(await run(notes, ["network", "tailscale"], io, { home }, named.sys)).toBe(WAITING);
+  expect(named.started).toEqual([expect.stringContaining("up --hostname=notes-win --unattended=true")]);
+  // Neither is known: it is not brought up on a guess.
+  const unnamed = computer({}, [needs]);
+  expect(await run(notes, ["network", "tailscale"], io, { home }, unnamed.sys)).toBe(1);
+  expect(unnamed.started).toEqual([]);
+  expect(lines.at(-1)).toContain("did not say what name it has");
+  // One that never asked for a name is given none.
+  const plain = computer({}, [needs, address], { Hostname: "" });
+  expect(await run(notes, ["network", "tailscale"], io, { home }, plain.sys)).toBe(WAITING);
+  expect(plain.started).toEqual([expect.stringContaining(" up --unattended=true")]);
+  // Still starting after the wait: it is not signed in again, and nothing is changed.
+  const slow = computer({}, [{ BackendState: "Starting", HaveNodeKey: true }]);
+  expect(await run(notes, ["network", "tailscale"], io, { home }, slow.sys)).toBe(1);
+  expect(slow.started).toEqual([]);
+  expect(lines.at(-1)).toContain("is still starting (Starting)");
+  // Tailscale would not bring it up: what it said is repeated.
+  const refused = computer({}, [needs], { Hostname: "notes-win" }, {
+    spawnDetached(_argv, _cwd, logFile) {
+      mkdirSync(join(logFile, ".."), { recursive: true });
+      writeFileSync(logFile, "Error: changing settings via 'tailscale up' requires mentioning all\nnon-default flags.\n");
+      return 4243;
+    },
+  });
+  expect(await run(notes, ["network", "tailscale"], io, { home }, refused.sys)).toBe(1);
+  expect(lines.at(-1)).toContain("It said: Error: changing settings via 'tailscale up' requires mentioning all non-default flags.");
+
+  // Back on this computer only: the device to remove is named as the tailnet names it.
+  expect(await run(notes, ["network", "local"], io, { home }, free.sys)).toBe(0);
+  expect(lines.at(-1)).toContain('remove the device "notes-win" in Tailscale\'s admin console');
+});
+
+test("a program started beside the core is ended only when the number written down for it still is that program", async () => {
+  const { existsSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { io } = said();
+  const ended = async (proc: { start: string; command: string } | null) => {
+    const home = tmpHome();
+    mkdirSync(join(home, "state"), { recursive: true });
+    writeFileSync(join(home, "state", "tailnet.pid"), "4242");
+    const killed: number[] = [];
+    const { sys } = fakeSys(() => undefined, undefined, { alive: () => true, proc: () => proc, kill: (pid) => void killed.push(pid) });
+    expect(await run(notes, ["network", "local"], io, { home }, sys)).toBe(0);
+    return { killed, kept: existsSync(join(home, "state", "tailnet.pid")) };
+  };
+  expect(await ended({ start: "", command: '"C:\\Program Files\\Tailscale\\tailscaled.exe" --tun=userspace-networking' })).toEqual({ killed: [4242], kept: false });
+  // The number was given to another program since: it is left alone, and the number forgotten.
+  expect(await ended({ start: "", command: "C:\\Windows\\notepad.exe" })).toEqual({ killed: [], kept: false });
+  // It runs and could not be read: it is left, and so is its number, to be ended another time.
+  expect(await ended(null)).toEqual({ killed: [], kept: true });
 });

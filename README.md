@@ -290,9 +290,15 @@ computer.
   An app that already had a device, from an installer of its own, goes on as that one: stop the Tailscale
   daemon that runs on the device's folder and take away what starts it at sign-in, then give the folder with
   `--from`. What the device is, is copied into the app's home, so its name and address stay as they were and
-  nobody signs in again; nothing is copied while a daemon still runs there, as two must never run as one
-  device. A device that was signed in before is never named again: it keeps the name it has on the tailnet,
-  whether or not that is the app's.
+  nobody signs in again. Two must never run as one device: nothing is copied while a daemon still runs
+  there, or while one runs whose folder the system does not show (one started as administrator), and
+  afterwards the old folder's `tailscaled.state` is renamed `tailscaled.state.carried`, so that nothing
+  started there is that device again. A device that was signed in before is never named again: it keeps the
+  name it has on the tailnet, whether or not that is the app's, and is waited for while it starts. One that
+  has to be signed in again, its key having run out, is signed in under the name it had.
+  When the app has already joined as a second device (`photos-1`, the old one holding the name): run
+  `photos network local`, delete `~/.photos/tailnet`, run `photos network tailscale --from <folder>`, and
+  remove `photos-1` in Tailscale's admin console.
 - **Dev Tunnel.** The app gets a tunnel of its own, which only the account that made it can open, and the
   tunnel's host runs beside the app. In the browser, `photos web link` then signs you in to the app itself.
 
