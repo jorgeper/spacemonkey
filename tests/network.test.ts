@@ -99,7 +99,7 @@ test("dev-tunnel stops at the sign-in, then makes a tunnel of the app's own and 
   });
   expect(await run(notes, ["network", "dev-tunnel"], io, { home }, signedIn.sys)).toBe(0);
   // The page is told the name it was asked for under and the browser's own origin: its sign-in checks both.
-  expect(signedIn.ran).toContainEqual("devtunnel port create x7k2m9q.usw2 --port-number 4801 --protocol http --host-header unchanged --origin-header unchanged");
+  expect(signedIn.ran).toContainEqual("devtunnel port create x7k2m9q.usw2 -p 4801 --protocol http --host-header unchanged --origin-header unchanged");
   expect(loadConfig(home).values.network).toEqual({ mode: "dev-tunnel", host: "x7k2m9q-4801.usw2.devtunnels.ms", tunnel: "x7k2m9q.usw2" });
   expect(lines.at(-1)).toContain("notes is at https://x7k2m9q-4801.usw2.devtunnels.ms.");
   expect(tunnelHost("nowhere", 1)).toBeNull();

@@ -128,6 +128,9 @@ async function tailscale(def: AppDef, home: string, io: Io, sys: Sys): Promise<v
 }
 
 // ---- A Dev Tunnel ----
+// The commands are as Microsoft's reference gives them where it does (`create -d`, `port create -p --protocol`,
+// `host`, `show`, `token --scopes`, `user show`). `--json`, and `--host-header` and `--origin-header` with
+// `unchanged` on `port create`, are in the tool's own help (1.0.2214) and not in the reference.
 
 type Tunnel = { tool: string; id: string | null; pid: string };
 
@@ -156,14 +159,14 @@ async function devTunnel(def: AppDef, home: string, io: Io, sys: Sys): Promise<v
   let shown = id === null ? null : dt(["show", id, "--json"]);
   if (shown === null || shown.code !== 0) {
     // A tunnel of the app's own, that only the account that made it may open. It lasts while it is used.
-    const made = dt(["create", "--json", "--description", `${def.name} (Space Monkey)`]);
+    const made = dt(["create", "--json", "-d", `${def.name} (Space Monkey)`]);
     id = /"tunnelId"\s*:\s*"([^"]+)"/.exec(made.stdout)?.[1] ?? null;
     if (made.code !== 0 || id === null) throw new CliError(`The tunnel could not be made: ${(made.stderr.trim() || made.stdout.trim()).split("\n")[0] ?? ""}`, "dev-tunnel");
     shown = dt(["show", id, "--json"]);
   }
   if (!new RegExp(`"portNumber"\\s*:\\s*${page}\\b`).test(shown.stdout)) {
     // The page is told the name it was asked for under, and the browser's own origin, as its sign-in checks both.
-    const port = dt(["port", "create", id!, "--port-number", String(page), "--protocol", "http", "--host-header", "unchanged", "--origin-header", "unchanged"]);
+    const port = dt(["port", "create", id!, "-p", String(page), "--protocol", "http", "--host-header", "unchanged", "--origin-header", "unchanged"]);
     if (port.code !== 0 && !/already exists|conflict/i.test(port.stderr + port.stdout)) throw new CliError(`The tunnel's port could not be made: ${(port.stderr.trim() || port.stdout.trim()).split("\n")[0] ?? ""}`, "dev-tunnel");
   }
   const host = tunnelHost(id!, page);
