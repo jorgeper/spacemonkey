@@ -22,8 +22,11 @@ here reaches an app only when that app's tag is bumped.
 - **Four dependencies: zod, Cedar, OAuth 2 Server and Tofu.** Anything else needs a reason written in the commit.
 - **For app pages, use Tofu's patterns first.** Check the installed version for settings, lists, copy controls
   and progress. Mark the active `.t-btn` with `aria-busy="true"` so its spinner keeps the layout steady.
-- **`template/` is what `spacemonkey new` writes.** It is not run in place: `__name__`, `__Name__` and
-  `__port__` are put in when it is copied. After changing it, make an app from it and run that app's tests.
+- **`template/` is what `spacemonkey new` writes.** It is not run in place: `__name__`, `__Name__`, `__port__`
+  and `__color__` are put in when it is copied, and the icons are drawn beside it. After changing it, make an
+  app from it and run that app's tests.
+- **`RULES.md` is what an app's agents are told, and `spacemonkey check` is how an app is held to it.** It
+  ships in the package. A change to what every app has changes the rules, the check and the template together.
 - Comments say what a thing is for, in plain sentences, as the rest of the code does.
 
 ## Checks

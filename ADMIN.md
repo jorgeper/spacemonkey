@@ -1,11 +1,36 @@
 # Service access
 
 Generate a project with `bun bin/spacemonkey new notes`. For local development use
-`--kit file:<path-to-kit>` and install there. The sample opts in with NOTES_ADMIN set
-to a fixed member login and NOTES_ORIGIN set to the canonical page URL without a trailing
-slash. Use HTTPS or 127.0.0.1 for a private trial. Only a trusted proxy may supply identity
+`--kit file:<path-to-kit>` and install there. A new app declares no `permissions`. To get roles,
+people and connected apps, declare them in the app's definition, with a fixed member login as
+`admin` and the canonical page URL, without a trailing slash, as `origin`. For Notes:
+
+```ts
+export const def: AppDef = {
+  // …
+  permissions: {
+    admin: "ada@example.net",
+    origin: "https://notes.example.net",
+    provider: "Trusted proxy",
+    actions: ["read", "add", "remove"].map((id) => ({ id, label: `${id} notes`, resource: "book" })),
+    resources: () => [{ id: "notes", label: "Notes", type: "book" }],
+    roles: { Reader: ["read"] },
+    person: (_, id) => ({ id, role: "member" }),
+    facts: (_, caller) => ({ member: true, legacy: caller.kind === "agent" }),
+    event: (core, caller) => core.allowed(caller, "read", "notes"),
+  },
+  methods: {
+    "note.list": { ...methods["note.list"]!, permissions: [{ action: "read", targets: () => ["notes"] }], remote: true },
+    "note.add": { ...methods["note.add"]!, permissions: [{ action: "add", targets: () => ["notes"] }], remote: true },
+    "note.remove": { ...methods["note.remove"]!, permissions: [{ action: "remove", targets: () => ["notes"] }] },
+  },
+};
+```
+
+Use HTTPS or 127.0.0.1 for a private trial. Only a trusted proxy may supply identity
 headers. Never publish serve --as. Recover by changing the installation identity and restarting.
-Every app has Administration, with or without this opt-in: an app that declares no permissions has its
+
+Every app has Administration, with or without this: an app that declares no permissions has its
 Overview with the versions and the build, Interfaces, Audit, Diagnostics and Data, and its administrator is
 the person who installed it (see "What every app has" in the README).
 There is one installation administrator, outside roles. The owner retains local recovery

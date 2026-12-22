@@ -1,0 +1,157 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, extname, join, relative, resolve } from "node:path";
+import kit from "../package.json" with { type: "json" };
+import { ICON_FILES } from "./icons.ts";
+
+/**
+ * Where an app's folder departs from what every Space Monkey app has, as RULES.md says it. It reads the
+ * folder's files and runs none of them, so it can be pointed at any app, whatever kit that app pins. A
+ * finding is something to look at, said in one sentence, with what puts it right.
+ */
+export type Finding = { id: string; says: string; fix: string };
+
+export type Checked = {
+  /** The name in the folder's package.json. */
+  app: string;
+  folder: string;
+  /** The Space Monkey release the app pins (null when it is not pinned to one), and the one checking it. */
+  kit: { pinned: string | null; current: string };
+  /** The same for Tofu: `current` is the release this kit is itself pinned to. */
+  look: { pinned: string | null; current: string | null };
+  findings: Finding[];
+};
+
+const tagOf = (pin: string | undefined, pkg: string): string | null => new RegExp(`^github:[\\w.-]+/${pkg}#v(\\d+\\.\\d+\\.\\d+)$`).exec(pin ?? "")?.[1] ?? null;
+
+/** Whether release `a` is older than release `b`. */
+function older(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => v.split(".").map(Number)) as [number[], number[]];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! < y[i]!;
+  return false;
+}
+
+/** A dependency as it may be shown: a login written into an address is left out. */
+const shown = (pin: string): string => pin.replace(/\/\/[^/@\s]+@/, "//");
+
+const SKIPPED = new Set(["node_modules", "dist", "build", "coverage", "tests", "test"]);
+const CODE = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".sh", ".ps1", ".cmd", ".bat", ".service", ".plist"]);
+
+/** The app's own code and scripts, by path from its folder: not what it depends on, its tests or its documents. */
+function ownCode(folder: string, dir = folder): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return name.startsWith(".") || SKIPPED.has(name) ? [] : ownCode(folder, path);
+    return CODE.has(extname(name)) ? [relative(folder, path).replaceAll("\\", "/")] : [];
+  });
+}
+
+/** What an app does for itself that the kit does for every app: how it is recognised in the app's code. */
+const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[] = [
+  {
+    id: "own-startup",
+    pattern: /Register-ScheduledTask|New-ScheduledTask|\bschtasks\b|\blaunchctl\b/i,
+    says: "has its own way of starting when you sign in",
+    fix: "Remove it, and use `<app> startup on`.",
+  },
+  {
+    id: "own-network",
+    pattern: /\btailscale\s+(serve|funnel|up|cert)\b|\btailscaled\b|\bdevtunnel\s+(host|create|port)\b/i,
+    says: "sets up Tailscale or a Dev Tunnel itself",
+    fix: "Remove it, and use `<app> network tailscale` or `<app> network dev-tunnel`.",
+  },
+  {
+    id: "linux",
+    pattern: /\bsystemctl\b|\bsystemd\b|\[Unit\]/,
+    says: "has a Linux install",
+    fix: "Remove it: an app runs on Windows, and on macOS later.",
+  },
+  {
+    id: "own-theme",
+    pattern: /\bthemePicker\s*\(|\bsetTheme\s*\(|["'`]tofu-theme["'`]/,
+    says: "has a theme choice of its own",
+    fix: "Remove it: the theme is in the kit's settings (`settings()` from `spacemonkey/settings`).",
+  },
+];
+
+/** A script that installs, updates or publishes the app by itself, by its file's name. */
+const OWN_INSTALL = /^(install|uninstall|update|upgrade|deploy|tailnet|tailscale|startup|autostart)\b/i;
+
+/** Checks the app in `folder`. Throws when the folder holds no Space Monkey app at all. */
+export function check(folder: string): Checked {
+  const root = resolve(folder);
+  const has = (file: string) => existsSync(join(root, file));
+  const read = (file: string) => (has(file) ? readFileSync(join(root, file), "utf8") : "");
+  if (!has("package.json")) throw new Error(`There is no package.json in ${root}: it is not an app's folder.`);
+  const pkg = JSON.parse(read("package.json")) as { name?: string; dependencies?: Record<string, string>; patchedDependencies?: Record<string, string> };
+  const deps = pkg.dependencies ?? {};
+  if (deps.spacemonkey === undefined) throw new Error(`${pkg.name ?? root} does not depend on spacemonkey: it is not a Space Monkey app.`);
+  const app = pkg.name ?? basename(root);
+
+  const findings: Finding[] = [];
+  const find = (id: string, says: string, fix: string) => void findings.push({ id, says, fix });
+
+  // What it is built on.
+  const kitPin = tagOf(deps.spacemonkey, "spacemonkey");
+  if (kitPin === null) find("kit-pin", `Space Monkey is taken from \`${shown(deps.spacemonkey)}\`, which is not a release.`, `Pin a release: \`github:<owner>/spacemonkey#v${kit.version}\`.`);
+  else if (older(kitPin, kit.version)) find("kit-behind", `It pins Space Monkey ${kitPin}; the newest known here is ${kit.version}.`, `Move the pin to \`#v${kit.version}\`, read the changelog between the two, and run the checks.`);
+  const lookNow = tagOf(kit.dependencies.tofu, "tofu");
+  const lookPin = tagOf(deps.tofu, "tofu");
+  if (deps.tofu === undefined) find("look-missing", "It does not depend on Tofu, so its page has a look of its own.", `Add \`"tofu": "${kit.dependencies.tofu}"\` and build the page from Tofu's parts.`);
+  else if (lookPin === null) find("look-pin", `Tofu is taken from \`${shown(deps.tofu)}\`, which is not a release.`, `Pin the release the kit uses: \`${kit.dependencies.tofu}\`.`);
+  else if (lookNow !== null && lookPin !== lookNow) find("look-differs", `It pins Tofu ${lookPin}; Space Monkey ${kit.version} uses ${lookNow}.`, `Pin \`${kit.dependencies.tofu}\`, so Administration and the app's own page look alike.`);
+  const patched = Object.keys(pkg.patchedDependencies ?? {}).filter((name) => /^(spacemonkey|tofu)(@|$)/.test(name));
+  if (patched.length > 0) find("patched", `It patches ${patched.map((p) => p.replace(/@.*/, "")).join(" and ")} in place.`, "Make the change in that package, release it, move the pin, and remove the patch.");
+
+  // What the repo says about itself.
+  const agents = read("AGENTS.md");
+  if (agents === "") find("agents", "It has no `AGENTS.md`.", "Write one as a new app's: what it is, its rules, its checks, and the project table.");
+  else {
+    if (!agents.includes("node_modules/spacemonkey/RULES.md")) find("rules-pointer", "`AGENTS.md` does not point at the kit's rules.", "Add a rule that says to read `node_modules/spacemonkey/RULES.md` first.");
+    if (!/^## How work is done here\s*$/m.test(agents)) find("project-table", "`AGENTS.md` has no `## How work is done here` table.", "Add the table as a new app has it: worktrees, the checks, trying a change, the version, the release.");
+  }
+  if (!has("CLAUDE.md")) find("claude", "It has no `CLAUDE.md`.", "Add one that holds the line `@AGENTS.md`.");
+  if (!has("README.md")) find("readme", "It has no README.", "Write one: what the app is for, how it is installed and used.");
+  const changelog = read("CHANGELOG.md");
+  if (changelog === "") find("changelog", "It has no `CHANGELOG.md`.", "Add one with a `## Unreleased` heading; releases are cut from it.");
+  else if (!/^## Unreleased\s*$/m.test(changelog)) find("changelog-unreleased", "`CHANGELOG.md` has no `## Unreleased` heading.", "Add it above the newest version.");
+  if (!/^\.env/m.test(read(".gitignore"))) find("gitignore", "`.gitignore` does not keep `.env` files out.", "Add `.env*` to it before the next commit.");
+
+  // Its page.
+  const web = "src/web";
+  if (!has(`${web}/index.html`)) find("page", `It has no page in \`${web}\`.`, `Put the page there, with \`web: import.meta.dir + "/web"\` in the app's definition.`);
+  else {
+    const page = read(`${web}/index.html`);
+    const lacking = [...Object.keys(ICON_FILES), "manifest.webmanifest"].filter((file) => !has(`${web}/${file}`));
+    if (lacking.length > 0) find("icons", `Its page lacks ${lacking.map((f) => `\`${f}\``).join(", ")}.`, `Add ${lacking.length === 1 ? "it" : "them"} to \`${web}\`, as a new app has them.`);
+    const unlinked = ["manifest.webmanifest", "icon.svg", "apple-touch-icon.png"].filter((file) => !page.includes(file));
+    if (unlinked.length > 0) find("icon-links", `\`index.html\` does not name ${unlinked.map((f) => `\`${f}\``).join(", ")}.`, "Link each in its head, as a new app's page does.");
+  }
+
+  // What it does for itself.
+  const code = ownCode(root);
+  const text = new Map(code.map((file) => [file, read(file)]));
+  if (has(`${web}/index.html`) && ![...text].some(([file, body]) => file.startsWith(`${web}/`) && body.includes("spacemonkey/settings")))
+    find("settings", "Its page does not use the kit's settings.", "Open `settings()` from `spacemonkey/settings` from a Settings button in the bar, with the app's own pages in `groups`.");
+  for (const { id, pattern, says, fix } of OWN_MACHINERY) {
+    const where = [...text].filter(([, body]) => pattern.test(body)).map(([file]) => file);
+    if (where.length > 0) find(id, `It ${says} (${where.map((f) => `\`${f}\``).join(", ")}).`, fix);
+  }
+  const scripts = code.filter((file) => OWN_INSTALL.test(basename(file)) && !file.startsWith("src/"));
+  if (scripts.length > 0) find("own-install", `It has scripts of its own for installing or updating (${scripts.map((f) => `\`${f}\``).join(", ")}).`, "Remove them, and use `<app> install`, `rollback` and `network`.");
+  const identifies = [...text].filter(([file, body]) => file.startsWith("src/") && !file.startsWith(`${web}/`) && /\bidentify\s*[:(=]/.test(body)).map(([file]) => file);
+  if (identifies.length > 0) find("own-signin", `It says who is looking at the page itself (\`identify\` in ${identifies.map((f) => `\`${f}\``).join(", ")}).`, "Remove `identify`, and let the kit sign people in for the network the app is on.");
+
+  // Its tests. They are not read as code above, so they are read here.
+  const tests = ["tests", "test"].flatMap((dir) => (has(dir) ? readdirSync(join(root, dir), { recursive: true }).map((file) => `${dir}/${String(file)}`) : []));
+  if (!tests.some((file) => /\.tsx?$/.test(file) && read(file).includes("checkApi"))) find("api", "No test holds it to the API it has given out.", "Add the `checkApi` test a new app has, and commit the `api.json` it writes.");
+
+  return { app, folder: root, kit: { pinned: kitPin, current: kit.version }, look: { pinned: lookPin, current: lookNow }, findings };
+}
+
+/** What a check found, for a person to read. */
+export function report(found: Checked): string {
+  const on = `Space Monkey ${found.kit.pinned ?? "from no release"}${found.look.pinned === null ? "" : `, Tofu ${found.look.pinned}`}`;
+  if (found.findings.length === 0) return `${found.app} has everything a Space Monkey app has (${on}).`;
+  const count = found.findings.length === 1 ? "one place" : `${found.findings.length} places`;
+  return [`${found.app} departs from the standard in ${count} (${on}):`, ...found.findings.flatMap((f) => ["", `  ${f.id}: ${f.says}`, `    ${f.fix}`])].join("\n");
+}

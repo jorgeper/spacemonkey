@@ -13,12 +13,16 @@
 - `<app> start`, `stop` and `restart` run the installed app in the background, and `<app> startup on` and `off` say whether it starts when you sign in to Windows. The first install turns that on unless it is given `--no-startup`.
 - `<app> network local`, `network tailscale` and `network dev-tunnel` set up how the page is reached and write it in config.toml: a device of the app's own on your tailnet, under its name, or a Dev Tunnel of its own. Where only you can go on, such as a sign-in in a browser, it says what to do and ends with exit code 3; run again, it goes on from there.
 - A new app is given ports from its name instead of the same two as every other, and installing moves an app whose ports are taken on a computer.
+- `spacemonkey new` writes a whole app: an `AGENTS.md` with the table the `dev-*` skills read and a pointer to the kit's rules, a `CLAUDE.md`, a README, a changelog, a manifest so the page can be put on a home screen, and icons drawn from the app's name until it has its own.
+- The rules for building an app ship in the package, as `RULES.md`: what every app has, the files of an app, how its page and its settings are laid out. An app's `AGENTS.md` points at the copy in `node_modules`, which is always the one for the version it pins.
+- `spacemonkey check [folder]` says where an app departs from those rules, each in a sentence with what puts it right, or as JSON with `--json`. A new app runs it as `bun run standard`.
 - A page that uses tofu gets its settings from `settings()` in `spacemonkey/settings`: the theme, About with the versions and the build, the way to Administration for the administrator, and Sign out. An app adds its own pages with `groups`. A new app has a Settings button in its bar that opens them.
 
 ### Changed
 
 - A new app leaves sign-in to the kit, where it used to read Tailscale's headers whatever network it was on.
-- A new app starts on Tofu 0.33.0, and the kit uses it too.
+- A new app starts on Tofu 0.33.0, and the kit uses it too. From now on a new app is pinned to whichever Tofu the kit itself uses.
+- A new app reads its version from `package.json` alone, and no longer has the sample permissions that were switched on by `NOTES_ADMIN` and `NOTES_ORIGIN` whatever the app was called. `ADMIN.md` shows how to declare them.
 
 ### Breaking
 

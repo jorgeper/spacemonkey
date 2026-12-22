@@ -34,6 +34,27 @@ photos help
 ```
 
 The new app has three sample methods, a page that lists and adds notes, and a test. Replace them with your own.
+It also has what every app's repo has: an `AGENTS.md` with the table the `dev-*` skills read and a pointer to
+the kit's rules, a `CLAUDE.md`, a README, a changelog, a manifest, and icons drawn from its name (its first
+letter on a colour) until it has a drawing of its own under the same file names.
+
+## The rules, and where an app departs from them
+
+`RULES.md` ships in the package and says what every app has and how one is built. An app's `AGENTS.md` points
+at it in `node_modules`, so an agent working on the app reads the rules of the version the app pins.
+
+```sh
+bun run standard                                         # in an app: `spacemonkey check`
+bunx github:jorgeper/spacemonkey check ../photos         # any app's folder, against the newest kit
+bunx github:jorgeper/spacemonkey check ../photos --json
+```
+
+It reads the folder's files and runs none of them. It says where the app departs from the rules, each in a
+sentence with what puts it right, and ends with 1 when anything does: a kit or Tofu that is not pinned to a
+release, is behind or is patched; a missing `AGENTS.md`, README, changelog, icon or manifest; a page without
+the kit's settings; and whatever the app does for itself that the kit does for every app (installing, the
+network, start at sign-in, sign-in, a theme choice, a Linux install). As JSON it gives the same as
+`{ app, folder, kit, look, findings: [{ id, says, fix }] }`.
 
 ## An app is one table
 
@@ -409,7 +430,6 @@ In an app's tests, `open(def, home)` is the app with no ports: `core.call(...)` 
   at sign-in anywhere else yet.
 - `network dev-tunnel` follows the Dev Tunnel tool's own help, and has not been run against a real tunnel
   yet: it ends by asking the page through the tunnel, and says so when that does not answer.
-- A new app gets no `AGENTS.md`, README, changelog or icons.
 - The page's fonts are written into its stylesheet, which makes a tofu page's sheet about 500 KB.
 
 ## Working on it

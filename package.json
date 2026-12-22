@@ -14,7 +14,7 @@
     "./web": "./src/web/client.ts",
     "./settings": "./src/web/settings.ts"
   },
-  "files": ["src", "bin", "template"],
+  "files": ["src", "bin", "template", "RULES.md", "ADMIN.md"],
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit"

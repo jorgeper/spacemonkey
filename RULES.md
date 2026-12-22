@@ -1,0 +1,107 @@
+# Building a Space Monkey app
+
+For any agent or person changing an app built on Space Monkey. This file ships inside the kit, so what you
+read here is true of the version the app pins (`node_modules/spacemonkey/RULES.md`). The kit's README, beside
+it, is the reference for each thing named here; this file says what every app has and what none has.
+
+Two packages make an app the same as the others. **Tofu** holds the parts a view is built from, and how each
+is used: `node_modules/tofu/skills/building-with-tofu/SKILL.md`. **Space Monkey** holds the sets: what every
+app has, how it is installed and reached, and how its settings are laid out. An app's own repo holds only
+what is its own.
+
+`bun run standard` (`spacemonkey check`) reads the app's folder and says where it departs from this file.
+Run it before landing a change. It says nothing when nothing departs.
+
+## The table is the app
+
+- Everything the app can do is a method in `src/methods.ts`. The command line, the page's calls and an
+  agent's tools are read from it; nothing is written a second time.
+- A method with no `who` is the owner's alone. Decide `who` for each method, and add `"agent"` only where an
+  agent should be able to do it unasked.
+- A method says what it gives (`output`), and the `checkApi` test holds the app to `api.json`. A change that
+  would stop a caller working is a decision (`SPACEMONKEY_API=break bun test`), never a slip.
+- The store's tables are `migrations`. One that has been run is never changed: the change is a new one at
+  the end. Installing saves the data first when the tables change.
+- Each method is tried in a test on the core itself: a caller, a name, an input.
+
+## What every app has, from the kit
+
+Not written in the app, not copied into it, and not patched there. When one of these is wrong for an app, it
+is changed in the kit, released, and the app's pin is moved.
+
+| | It is | The app's part |
+|---|---|---|
+| Installing | `<app> install` from a worktree, `main` or a release; `rollback`; `start`, `stop`, `restart` | none: no install, update or deploy script |
+| Start at sign-in | `<app> startup on` and `off` | none: no scheduled task of its own |
+| The network | `<app> network local`, `tailscale` or `dev-tunnel` | none: no Tailscale or tunnel set-up of its own |
+| Sign-in | Tailscale's word on a tailnet, else a one-time link (`<app> web link`) and a browser session | none: no `identify`, unless the app sits behind a sign-in proxy of its own |
+| Administration | `/admin`, for whoever installed the app | `permissions`, only when it has roles, people or connected apps |
+| Versions and the build | the `about` method, shown in Settings and in Administration | the version, in `package.json` alone |
+| Settings | `settings()` from `spacemonkey/settings` | its own pages, in `groups` |
+| Ports | given from the name when the app is made, moved at install when taken | none: no port written anywhere else |
+
+The app's home is `~/.<app>`: the installed code (`app`), the copy before (`app.previous`), `state`,
+`config.toml`, `.env`, `backups`, `logs`. The folder the code is worked on in is never what runs.
+
+Windows now, macOS later. Nothing for Linux goes in an app.
+
+## The files of an app
+
+| | |
+|---|---|
+| `package.json` | Space Monkey and Tofu pinned to a release each (`github:<owner>/<package>#vX.Y.Z`), Tofu to the one the kit itself uses. Never a commit, a branch or a patch |
+| `src/main.ts`, `src/app.ts`, `src/methods.ts` | the program, the app's definition, its table |
+| `src/web` | the page: `index.html`, `app.ts`, `app.css`, the icons and `manifest.webmanifest` |
+| `tests` | the methods, and the `checkApi` test |
+| `api.json` | the API the app has given out, written by the tests and committed |
+| `AGENTS.md` | what the app is, its own rules, the pointer to this file, and the `## How work is done here` table |
+| `CLAUDE.md` | the line `@AGENTS.md` |
+| `README.md` | what the app is for, and how it is installed and used |
+| `CHANGELOG.md` | what changed for the people who use it, with `## Unreleased` on top |
+| `.gitignore` | `.env*` and key files, from the first commit |
+
+## The page
+
+- It is built from Tofu's parts: read Tofu's skill before building or restyling a view. No colour, size or
+  font is written out in the app: each is a `--t-…` token.
+- The bar is `<tofu-shell>` with the app's name. Its last action is the Settings button, and nothing else
+  opens settings.
+- **One page for a phone and a wide screen**, with no second layout to keep in step. Build it at a phone's
+  width (390px) first. On a wide screen the same pages open beside the main one (Tofu's `Drawer` and `Desk`)
+  where on a phone they open over it; nothing is shown on one that cannot be reached on the other.
+- Anything that takes time goes through Tofu's `during()`, and what went wrong is said with `toast()`.
+- The page hears changes with `events()` and draws again; it does not ask on a timer.
+- Look at a changed view at a phone's width and wide, in light and in dark, before it lands.
+
+## Settings
+
+Settings are one place, opened from the bar: `(await settings({ name, groups })).open()`.
+
+- The kit's own pages come last, under the app's name: Appearance (the theme), About (the versions, the
+  build, the network), Administration for the administrator, and Sign out where the kit signed the browser in.
+- The app's pages come first, in `groups`. A group is a title and its pages; a page is groups of rows, each
+  row a name, a few words, and a switch, a value or a chevron (Tofu's `settingsGroup()` and `pageRow()`).
+- A setting that is the person's own (how a list is sorted) is kept in the browser. One that is the app's
+  (where it keeps files) is a method the owner or the administrator may call, and is kept in the store or in
+  the app's own section of `config.toml`.
+- No theme choice, version, sign-out or link to Administration anywhere else in the app.
+
+## Icons
+
+`src/web` holds `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable.png` (the drawing inside the
+middle four fifths), `apple-touch-icon.png` (180px) and `manifest.webmanifest`, and `index.html` names the
+manifest, `icon.svg` and `apple-touch-icon.png`. A new app has all of them, drawn from its name. Its own
+drawing replaces them under the same names.
+
+## Working on it
+
+- The checks are `bun run typecheck`, `bun test` and `bun run standard`.
+- A change a person using the app would notice gets its line under `## Unreleased`, in the same commit.
+- Nothing secret is committed, said in an answer or an error, or logged. Secrets are in `~/.<app>/.env` or
+  the keychain, and the code reads them from there.
+- Trying a change is installing the worktree (`bun src/main.ts install` in it); `<app> install main` puts
+  `main` back.
+- Installing and releasing are two things, each done when asked. A release is a tag, `vX.Y.Z`, with the
+  changelog's section as its notes; nothing is built.
+- To take a newer kit: move both pins, read the kit's changelog between the two versions (its `### Breaking`
+  lines say what to change), and run the checks.
