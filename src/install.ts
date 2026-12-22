@@ -6,7 +6,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { networkCommand } from "./network.ts";
-import { entryOf, holder, setStartup, startApp, startupState, stopApp } from "./background.ts";
+import { BUN_FLAGS, entryOf, holder, setStartup, startApp, startupState, stopApp } from "./background.ts";
 import { appRoot, type Build, BUILD_FILE, buildWords, readBuild } from "./build.ts";
 import { CliError, usageError } from "./client.ts";
 import type { AppDef } from "./core.ts";
@@ -267,9 +267,19 @@ function writeCommand(def: AppDef, home: string, sys: Sys): string | null {
   const entry = join(app, entryOf(app, def.name));
   // What `bun link` leaves for the same name would be found first, and runs the folder the code is worked on in.
   for (const end of [".exe", ".bunx"]) rmSync(join(sys.binDir, def.name + end), { force: true });
-  writeFileSync(join(sys.binDir, `${def.name}.cmd`), `@echo off\r\n"${sys.bun}" "${entry}" %*\r\n`);
-  writeFileSync(join(sys.binDir, def.name), `#!/bin/sh\nexec "${sys.bun.replaceAll("\\", "/")}" "${entry.replaceAll("\\", "/")}" "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(sys.binDir, `${def.name}.cmd`), `@echo off\r\n"${sys.bun}" ${BUN_FLAGS.join(" ")} "${entry}" %*\r\n`);
+  writeFileSync(join(sys.binDir, def.name), `#!/bin/sh\nexec "${sys.bun.replaceAll("\\", "/")}" ${BUN_FLAGS.join(" ")} "${entry.replaceAll("\\", "/")}" "$@"\n`, { mode: 0o755 });
   return join(sys.binDir, def.name);
+}
+
+/**
+ * The command of the same name that is found before the one written here, when there is one: an installer
+ * from before the kit's may have put a folder of its own earlier on the PATH, and what is found first is what runs.
+ */
+export function commandBefore(name: string, sys: Sys): string | null {
+  if (sys.binDir === null) return null;
+  const found = sys.which(name);
+  return found !== null && !samePath(dirname(found), sys.binDir) ? found : null;
 }
 
 const sameBuild = (a: Build, b: Build) => {
@@ -324,7 +334,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   const database: Plan["database"] = had === null ? "same" : facts === null ? "unknown" : facts.migrations === had ? "same" : facts.migrations < had ? "older" : "changes";
   const remembered = (loadConfig(home).values.install as { backup?: unknown } | undefined)?.backup;
   const backup = (database === "changes" || database === "unknown") && (asked.backup ?? (typeof remembered === "boolean" ? remembered : true));
-  const running = holder(home, def.name, sys) !== null;
+  const running = holder(home, def.name) !== null;
   const configured = ports(def.name, loadConfig(home).values, def);
 
   if (asked.plan) {
@@ -397,6 +407,8 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   io.out(`${def.name} runs ${buildWords(build)}.${previous === null ? "" : ` Before it: ${buildWords(previous)}; \`${def.name} rollback\` goes back.`}`);
   const command = writeCommand(def, home, sys);
   if (first && command !== null) io.out(`Its command is \`${def.name}\` (${command}).`);
+  const ahead = commandBefore(def.name, sys);
+  if (ahead !== null) io.err(`Another \`${def.name}\` comes first on the PATH: ${ahead}. Until ${dirname(ahead)} is taken off the PATH, \`${def.name}\` runs that one and not the installed copy.`);
   if (first && command === null) io.out(`No \`${def.name}\` command was made (this is not its usual folder, or no folder of your own is on the PATH). Run it as \`bun ${join(p.app, entryOf(p.app, def.name))}\`.`);
   const startup = asked.startup ?? (first ? true : null);
   if (startup !== null) {

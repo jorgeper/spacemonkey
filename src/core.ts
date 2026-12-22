@@ -17,6 +17,13 @@ import { Tokens } from "./tokens.ts";
 /** Says who a request on the page port comes from, or null when it cannot tell. */
 export type Identify = (req: Request) => Person | null | Promise<Person | null>;
 
+/**
+ * What an app's `started` may give back: called once when the core stops. With a promise, stopping waits
+ * until it is kept before the store is closed and the program ends: for a store of the app's own that must
+ * finish what it is writing.
+ */
+export type Ended = () => void | Promise<void>;
+
 /** What a route of the app's own is given. */
 export type RouteCtx = {
   /** Who is asking: null when nobody `identify` knows. */
@@ -94,9 +101,10 @@ export type AppDef = {
   /**
    * Called once when the core starts, before it listens: for what takes time and is needed only by the
    * running core, not by each command. `say` writes a line where `serve` writes (nowhere under `open`), for
-   * what the running core tells whoever watches it. What it returns is called when the core stops.
+   * what the running core tells whoever watches it. What it returns is called when the core stops, and
+   * waited for when it answers with a promise (see `Ended`).
    */
-  started?: (core: Core, say: (line: string) => void) => void | (() => void) | Promise<void | (() => void)>;
+  started?: (core: Core, say: (line: string) => void) => void | Ended | Promise<void | Ended>;
   /** The folder with the page's `index.html`. Left out, the app has no page. */
   web?: string;
   /**

@@ -7,11 +7,19 @@ import type { Build } from "./build.ts";
 import { call, CliError } from "./client.ts";
 import type { AppDef } from "./core.ts";
 import { envName, paths } from "./home.ts";
+import { CORE_LOCK, lockHolder } from "./lock.ts";
 import { complaint, isDefaultHome, type Sys } from "./system.ts";
 
 const START_WAIT_MS = 30_000;
-const STOP_WAIT_MS = 10_000;
+/** How long a core is given to stop: an app may have a store of its own to close, which takes a while. */
+const STOP_WAIT_MS = 30_000;
 const POLL_MS = 250;
+
+/**
+ * What bun is told whenever it runs an installed app: to read no `.env` from the folder the command is typed
+ * in. An app's secrets are in its home, and another project's are not its to take.
+ */
+export const BUN_FLAGS = ["--no-env-file"];
 
 /** What `about` answers, as far as these commands read it. */
 export type About = { name: string; version: string | null; build: Build };
@@ -28,15 +36,14 @@ export function entryOf(root: string, name: string): string {
   return "src/main.ts";
 }
 
-/** The process of the core running in `home`, when there is one. */
-export function holder(home: string, name: string, sys: Sys): number | null {
-  let pid: number;
-  try {
-    pid = Number(readFileSync(paths(home, name).lock, "utf8").split("\n")[0]!.trim());
-  } catch {
-    return null;
-  }
-  return Number.isInteger(pid) && pid > 0 && sys.alive(pid) ? pid : null;
+/**
+ * The process of the core running in `home`, when there is one: the live process the home's lock names, shown
+ * to be a core by when it started and what it runs. A lock left by a core that ended without releasing it may
+ * name a number the system has since given to another program, and that one is never taken for the core.
+ */
+export function holder(home: string, name: string): number | null {
+  const held = lockHolder(paths(home, name).lock, CORE_LOCK);
+  return held !== null && held.verified ? held.pid : null;
 }
 
 /** The last lines of a file, for saying why something did not start. */
@@ -55,23 +62,23 @@ export async function startApp(def: AppDef, home: string, sys: Sys): Promise<Abo
   const p = paths(home, def.name);
   const entry = join(p.app, entryOf(p.app, def.name));
   if (!existsSync(entry)) throw notInstalled(def.name);
-  const running = holder(home, def.name, sys);
+  const running = holder(home, def.name);
   if (running !== null) return await call<About>(def, "about", {}, { home });
   rmSync(p.stop, { force: true });
   // Only what this start says is its reason when it fails, not what the log held before.
   const logged = existsSync(p.out) ? statSync(p.out).size : 0;
-  const child = sys.spawnDetached([sys.bun, entry, "serve"], p.app, p.out, { [`${envName(def.name)}_HOME`]: home });
+  const child = sys.spawnDetached([sys.bun, ...BUN_FLAGS, entry, "serve"], p.app, p.out, { [`${envName(def.name)}_HOME`]: home });
   const end = Date.now() + START_WAIT_MS;
   for (;;) {
     await sys.sleep(POLL_MS);
-    if (holder(home, def.name, sys) !== null) {
+    if (holder(home, def.name) !== null) {
       try {
         return await call<About>(def, "about", {}, { home });
       } catch (e) {
         if (!(e instanceof CliError) || e.code !== "not_running") throw e;
       }
     }
-    const gone = !sys.alive(child) && holder(home, def.name, sys) === null;
+    const gone = !sys.alive(child) && holder(home, def.name) === null;
     if (gone || Date.now() >= end) {
       const last = tail(p.out, logged);
       throw new CliError(`${def.name} ${gone ? "stopped as it started" : `did not answer within ${START_WAIT_MS / 1000} seconds`}. See ${p.out}.${last === "" ? "" : `\nIts last lines:\n${last}`}`, "not_started");
@@ -81,22 +88,27 @@ export async function startApp(def: AppDef, home: string, sys: Sys): Promise<Abo
 
 /** Asks the running core to stop and waits until it is gone. False when none was running. */
 export async function stopApp(def: AppDef, home: string, sys: Sys): Promise<boolean> {
-  const pid = holder(home, def.name, sys);
-  if (pid === null) return false;
+  const p = paths(home, def.name);
+  const held = lockHolder(p.lock, CORE_LOCK);
+  if (held === null) return false;
+  // Only a process shown to be the core is asked to stop, and later ended. Any other is left alone.
+  if (!held.verified) throw new CliError(`${p.lock} names process ${held.pid}, which could not be shown to be ${def.name}. Nothing was stopped. If ${def.name} is not running, delete that file.`, "not_stopped");
+  const pid = held.pid;
   // Windows has no signal one program can send and another catch: the core watches for this file instead.
-  if (sys.platform === "win32") writeFileSync(paths(home, def.name).stop, String(pid));
+  if (sys.platform === "win32") writeFileSync(p.stop, String(pid));
   else process.kill(pid, "SIGTERM");
   const end = Date.now() + STOP_WAIT_MS;
   while (sys.alive(pid)) {
     if (Date.now() >= end) {
-      // A core from before the kit watched for the file, or one that hangs: ended the hard way.
-      sys.kill(pid);
+      // A core from before the kit watched for the file, or one that hangs: ended the hard way, when it is
+      // still the core that has that number.
+      if (holder(home, def.name) === pid) sys.kill(pid);
       await sys.sleep(POLL_MS * 2);
       break;
     }
     await sys.sleep(POLL_MS);
   }
-  rmSync(paths(home, def.name).stop, { force: true });
+  rmSync(p.stop, { force: true });
   if (sys.alive(pid)) throw new CliError(`${def.name} (process ${pid}) could not be stopped.`, "not_stopped");
   return true;
 }
@@ -136,7 +148,7 @@ function startupHere(def: AppDef, home: string, sys: Sys): void {
 export function taskScript(def: AppDef, home: string, sys: Sys): string {
   const app = paths(home, def.name).app;
   const conhost = win32.join(process.env.WINDIR ?? "C:\\Windows", "System32", "conhost.exe");
-  const args = `--headless "${sys.bun}" "${win32.join(app, win32.normalize(entryOf(app, def.name)))}" serve`;
+  const args = `--headless "${sys.bun}" ${BUN_FLAGS.join(" ")} "${win32.join(app, win32.normalize(entryOf(app, def.name)))}" serve`;
   return [
     `$a = New-ScheduledTaskAction -Execute ${ps(conhost)} -Argument ${ps(args)} -WorkingDirectory ${ps(app)}`,
     `$t = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME`,

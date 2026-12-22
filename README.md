@@ -245,6 +245,26 @@ photos rollback --keep-data        # back to the build before, with the data as 
   moves the app to the next free pair and writes them in config.toml.
 - `photos start`, `stop` and `restart` are the installed app in the background; what it says goes to
   `logs/serve.log`.
+- Stopping asks the core to stop and gives it thirty seconds. An app with something of its own to close (a
+  second store, say) gives it back from `started` as a function; when that answers with a promise, the core
+  waits for it before it closes the store and ends.
+- Only the app's own core is ever stopped. The home's lock says which process that is, with when it started; a
+  lock left behind by a core that ended badly may name a number the system has since given to another
+  program, and that one is left alone.
+- The installed app is run with `--no-env-file`: a `.env` in the folder the command is typed in is not read.
+  An app's secrets are in the `.env` in its home.
+
+### An app installed before the standard
+
+An app that had an installer of its own may have left things that still act after `install`. Installing
+says so when it finds the first of them; the others are looked for by hand, and taken away once the old app
+is stopped:
+
+- **A folder on the PATH** (a checkout's `bin`, say) with a command of the app's name. When it comes before
+  the folder the kit writes in, `photos` still runs the old code. Installing names the file and its folder.
+- **A start at sign-in**: a shortcut or script in the Startup folder, or a task in Task Scheduler outside
+  `Space Monkey`. It would start the old code beside the installed copy, or in its place.
+- **A program it kept running beside it**, such as a Tailscale node of its own, started the same way.
 
 ## How the page is reached
 

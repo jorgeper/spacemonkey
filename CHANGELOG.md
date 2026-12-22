@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- What an app's `started` gives back may answer with a promise. Stopping then waits for it before the store is closed and the program ends, so an app with a store of its own can finish what it is writing. `stop()` of a started or opened app answers with that promise; an app that closes at once is stopped at once, as before.
+- Installing says when another command of the app's name comes first on the PATH, with the folder to take off it: until then the app's command runs that one, not the installed copy. The README lists what an installer from before the standard may have left behind.
+
+### Changed
+
+- A core is given thirty seconds to stop, up from ten, before it is ended the hard way.
+- The installed app is run with `--no-env-file`, from its command, in the background and at sign-in: a `.env` in the folder the command is typed in is no longer read. An app's secrets are in the `.env` in its home, as before.
+
+### Fixed
+
+- `stop`, `restart`, `install` and `rollback` no longer take whatever process a leftover lock names for the app. On Windows the lock's process is now checked by when it started and what it runs, so a number the system gave to another program after a core ended badly is not stopped, and no longer keeps the app from starting.
+
 ## 0.13.0 - 2026-12-22
 
 ### Added

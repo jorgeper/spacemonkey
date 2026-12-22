@@ -24,6 +24,8 @@ export type ProcOf = (pid: number) => ProcInfo | null;
 export type LockCheck = { procOf: ProcOf; isOurs: (command: string) => boolean };
 
 const PS_TIMEOUT_MS = 2_000;
+/** PowerShell takes about a second to start, and longer on a computer that is busy. */
+const WINDOWS_TIMEOUT_MS = 10_000;
 
 /** One `ps -o <field>= -p <pid>` (an argv array), in the C locale and UTC so every caller reads the same text. */
 function psField(pid: number, field: string): string | null {
@@ -45,10 +47,36 @@ function psField(pid: number, field: string): string | null {
 // Keep one stable value for this process even if the system clock changes.
 const ownStart = String(Math.round((Date.now() - process.uptime() * 1000) / 1000));
 
-/** Windows has no /bin/ps. We can still identify this process on a second start. */
+/**
+ * What Windows was asked about a process, as a `ProcInfo`: the first line is when it was made, in seconds
+ * since 1970, and the rest is its command line (empty when Windows does not show it). Null when it said nothing.
+ */
+export function windowsProcFrom(said: string): ProcInfo | null {
+  const [first = "", ...rest] = said.trim().split(/\r?\n/);
+  return /^\d+$/.test(first.trim()) ? { start: first.trim(), command: rest.join(" ").trim() } : null;
+}
+
+/** Windows has no /bin/ps: another process is read through PowerShell, which knows when it was made and how. */
+function windowsProc(pid: number): ProcInfo | null {
+  const script = `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($p) { [Console]::Out.WriteLine([Math]::Round(([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() / 1000)); [Console]::Out.WriteLine($p.CommandLine) }`;
+  try {
+    const r = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      timeout: WINDOWS_TIMEOUT_MS,
+      windowsHide: true,
+    });
+    return r.exitCode === 0 ? windowsProcFrom(r.stdout.toString()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads a process as the system tells it. This process is known without asking, the same on every read. */
 export const psProc: ProcOf = (pid) => {
   if (process.platform === "win32") {
-    return pid === process.pid ? { start: ownStart, command: process.argv.join(" ") } : null;
+    return pid === process.pid ? { start: ownStart, command: process.argv.join(" ") } : windowsProc(pid);
   }
   const start = psField(pid, "lstart");
   const command = start === null ? null : psField(pid, "command");
@@ -111,8 +139,18 @@ function startMs(s: string): number | null {
   return Date.UTC(Number(m[6]), month, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]));
 }
 
-/** Whether two start times are the same process's: within `START_TOLERANCE_MS`, or the same text when unparsed. */
+/**
+ * On Windows a start time is a count of seconds. A process works its own out from its clock and Windows gives
+ * another's from when it was made: the two are rounded apart and a moment apart, never more than this.
+ */
+const SECONDS_TOLERANCE = 2;
+
+/**
+ * Whether two start times are the same process's: within `START_TOLERANCE_MS` (or `SECONDS_TOLERANCE`, for
+ * counts of seconds), or the same text when unparsed.
+ */
 function sameStart(a: string, b: string): boolean {
+  if (/^\d+$/.test(a.trim()) && /^\d+$/.test(b.trim())) return Math.abs(Number(a) - Number(b)) <= SECONDS_TOLERANCE;
   const [x, y] = [startMs(a), startMs(b)];
   return x === null || y === null ? a.trim() === b.trim() : Math.abs(x - y) <= START_TOLERANCE_MS;
 }
@@ -122,10 +160,11 @@ function sameStart(a: string, b: string): boolean {
  * - a dead pid, or one with no pid, holds nothing;
  * - with a recorded start time, a live pid whose start time matches (within a second) holds it, whatever its
  *   command; only another start time (the pid was reused) makes the lock stale;
- * - a pid ps cannot read holds it (never taken on a guess);
+ * - a pid that cannot be read holds it (never taken on a guess);
  * - a lock from before start times (a pid alone) is held while the pid lives, except when it names this very
  *   process, which did not write it (the pid was reused, say after a reboot).
- * `verified` only when ps confirms the holder runs the program (`isOurs`): what may be called "the core".
+ * `verified` only when the system confirms the holder runs the program (`isOurs`): what may be called "the
+ * core", and the only process that is ever stopped for it.
  */
 function holderOf(cur: { pid: number | null; start: string | null }, check?: LockCheck): { pid: number; verified: boolean } | null {
   if (cur.pid === null || !alive(cur.pid)) return null;

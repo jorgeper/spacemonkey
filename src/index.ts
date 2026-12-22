@@ -4,7 +4,7 @@ export { app, parseArgs, run } from "./cli.ts";
 export { call, CliError, events, pagePost, type Target, usageError } from "./client.ts";
 export { inert, safeJson } from "./inert.ts";
 export { type Clock, FakeClock, realClock } from "./clock.ts";
-export { type AppDef, type CommandIo, Core, type Identify, type Route, type RouteCtx } from "./core.ts";
+export { type AppDef, type CommandIo, Core, type Ended, type Identify, type Route, type RouteCtx } from "./core.ts";
 export { RpcError } from "./errors.ts";
 export { ensureHome, ensureToken, homeDir, type Installation, installation, type Installer, loadConfig, type Network, paths, readEnv, setEnv } from "./home.ts";
 export { headerWords, type IdentityOptions, proxyIdentity, tailscaleIdentity } from "./identity.ts";

@@ -158,6 +158,44 @@ test("started is run once before anything is answered, and what it returns when 
   expect(seen).toEqual(["started notes", "stopped", "started notes", "stopped"]);
 });
 
+test("stopping waits for what the app takes time to close, and only then lets the home go", async () => {
+  const seen: string[] = [];
+  const closing = Promise.withResolvers<void>();
+  const def = notes({
+    started: () => async () => {
+      seen.push("closing");
+      await closing.promise;
+      seen.push("closed");
+    },
+  });
+  const { home } = albumsHome();
+  const { ensureToken, paths } = await import("../src/home.ts");
+  const { lockHolder } = await import("../src/lock.ts");
+  ensureToken(home, "notes");
+  const running = await start(def, home, { port: 0 });
+  const stopped = running.stop();
+  expect(stopped).toBeInstanceOf(Promise);
+  // The app is still closing: the home is this core's, and a second core is refused.
+  expect(seen).toEqual(["closing"]);
+  expect(lockHolder(paths(home, "notes").lock)).not.toBeNull();
+  await expect(start(def, home, { port: 0 })).rejects.toThrow("already running");
+  closing.resolve();
+  await stopped;
+  expect(seen).toEqual(["closing", "closed"]);
+  expect(lockHolder(paths(home, "notes").lock)).toBeNull();
+  // An app that closes at once is stopped at once, as before: nothing to wait for.
+  const quick = await start(notes({ started: () => () => void seen.push("at once") }), home, { port: 0 });
+  expect(quick.stop()).toBeUndefined();
+  expect(lockHolder(paths(home, "notes").lock)).toBeNull();
+  // And without ports: open's stop waits the same way.
+  const slow = Promise.withResolvers<void>();
+  const app = await open(notes({ started: () => () => slow.promise }), tmpHome());
+  const ending = app.stop();
+  expect(ending).toBeInstanceOf(Promise);
+  slow.resolve();
+  await ending;
+});
+
 test("an app names its own port variables and the most its routes take", async () => {
   const { home } = albumsHome();
   const { ensureToken } = await import("../src/home.ts");

@@ -3,7 +3,7 @@ import { stopAsked } from "./background.ts";
 import { beside } from "./network.ts";
 import type { Sys } from "./system.ts";
 import type { Clock } from "./clock.ts";
-import { type AppDef, Core, type Identify } from "./core.ts";
+import { type AppDef, Core, type Ended, type Identify } from "./core.ts";
 import { tailscaleIdentity } from "./identity.ts";
 import { linkSignIn, type SignIn } from "./signin.ts";
 import { type Front, pageRoute, serveCore, servePage, withHeaders } from "./fronts.ts";
@@ -15,8 +15,27 @@ import { buildPage } from "./page.ts";
 /** Where a command writes, and (when it can be read) the text on its standard input. */
 export type Io = { out: (s: string) => void; err: (s: string) => void; input?: () => Promise<string> };
 
-/** What a running app is reached at; `stop` ends it. */
-export type Running = { core: Core; port: number; pagePort: number; stop(): void };
+/**
+ * What a running app is reached at; `stop` ends it. When what the app's `started` gave back takes time to
+ * close, `stop` answers with a promise that is kept once all of it is closed and the home is free again.
+ */
+export type Running = { core: Core; port: number; pagePort: number; stop(): void | Promise<void> };
+
+/**
+ * Ends what an app's `started` gave back, then does `after`: at once when the app closes at once, and when its
+ * closing is done when that takes time. `after` is done even when the closing fails.
+ */
+function close(ended: void | Ended, after: () => void): void | Promise<void> {
+  let closing: void | Promise<void>;
+  try {
+    closing = ended?.();
+  } catch (e) {
+    after();
+    throw e;
+  }
+  if (closing instanceof Promise) return closing.finally(after);
+  after();
+}
 
 /**
  * How people come in when the app does not say itself: on a tailnet, as Tailscale names them; otherwise by
@@ -42,7 +61,7 @@ function people(core: Core, home: string, pagePort: number, as: string | undefin
 export type Opened = {
   core: Core;
   fetch(req: Request, srv?: { timeout(req: Request, seconds: number): void; requestIP?(req: Request): { address: string } | null }): Promise<Response>;
-  stop(): void;
+  stop(): void | Promise<void>;
 };
 
 /**
@@ -53,7 +72,7 @@ export type Opened = {
 export async function open(def: AppDef, home: string, opts: { as?: string; clock?: Clock; log?: Log } = {}): Promise<Opened> {
   // Nothing listens, so on this computer alone the app has no address; a name on a network is still its address.
   const core = new Core(def, home, opts.log, opts.clock, null);
-  let ended: void | (() => void);
+  let ended: void | Ended;
   try {
     ended = await def.started?.(core, () => {});
     const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
@@ -64,8 +83,7 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
       fetch: async (req, srv) => withHeaders(core, (await route(req, srv)) ?? new Response(null, { status: 400 })),
       stop() {
         who.signIn?.close();
-        ended?.();
-        core.stop();
+        return close(ended, () => core.stop());
       },
     };
   } catch (e) {
@@ -96,14 +114,17 @@ export async function start(
   const log = opts.log ?? jsonLogger(p.log);
   let core: Core | null = null;
   const fronts: Front[] = [];
-  let ended: void | (() => void);
+  let ended: void | Ended;
   let signIn: SignIn | undefined;
+  // The ports close first, so nothing new comes in while the app closes what it holds. The store and the
+  // home's lock are let go last: until then the home is still this core's.
   const stop = () => {
     for (const f of fronts) f.stop();
     signIn?.close();
-    ended?.();
-    core?.stop();
-    releaseLock(p.lock);
+    return close(ended, () => {
+      core?.stop();
+      releaseLock(p.lock);
+    });
   };
   try {
     // Who installed the app is settled before anything is filed under a name. A config.toml that cannot be
@@ -130,7 +151,7 @@ export async function start(
     return { core, port: coreFront.port, pagePort: pageFront.port, stop };
   } catch (e) {
     log("core could not start", { error: e });
-    stop();
+    await stop();
     throw e;
   }
 }
@@ -147,7 +168,8 @@ function listenOn(port: number, listen: (port: number) => Front): Front {
 
 /**
  * `<name> serve`: starts the app, says each problem in one line on `err`, prints both addresses and waits for
- * SIGINT, SIGTERM or `signal`; then stops and returns 0. Returns 1 when it cannot start: one sentence, no trace.
+ * SIGINT, SIGTERM or `signal`; then stops, waits for the app to close what it holds, and returns 0. Returns 1
+ * when it cannot start: one sentence, no trace.
  */
 export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: string; signal?: AbortSignal; sys?: Sys } = {}): Promise<number> {
   const problem = loadConfig(home).problem;
@@ -182,6 +204,6 @@ export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: s
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
     opts.signal?.removeEventListener("abort", stop);
-    running.stop();
+    await running.stop();
   }
 }

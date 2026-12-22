@@ -2,11 +2,11 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { taskScript } from "../src/background.ts";
+import { holder, stopApp, taskScript } from "../src/background.ts";
 import { run } from "../src/cli.ts";
 import type { AppDef } from "../src/core.ts";
-import { loadConfig, setConfig } from "../src/home.ts";
-import { readInstalled } from "../src/install.ts";
+import { loadConfig, paths, setConfig } from "../src/home.ts";
+import { commandBefore, readInstalled } from "../src/install.ts";
 import { method } from "../src/methods.ts";
 import { portFor, scaffold } from "../src/new.ts";
 import { complaint, realSys, type Sys, withoutLogin } from "../src/system.ts";
@@ -48,7 +48,8 @@ test("a new app's port comes from its name", () => {
 test("the task that starts an app at sign-in runs the installed copy, with no window", () => {
   const sys = { ...realSys(tmpEmptyDir(), "crates"), bun: "C:\\Tools\\bun.exe" };
   const script = taskScript({ name: "crates", port: 4800, methods: {} }, "C:\\Users\\ada\\.crates", sys);
-  expect(script).toContain(`--headless "C:\\Tools\\bun.exe" "C:\\Users\\ada\\.crates\\app\\src\\main.ts" serve`);
+  // No `.env` is read from the folder it is started in: the app's secrets are in its home.
+  expect(script).toContain(`--headless "C:\\Tools\\bun.exe" --no-env-file "C:\\Users\\ada\\.crates\\app\\src\\main.ts" serve`);
   expect(script).toContain("-TaskPath '\\Space Monkey\\' -TaskName 'crates'");
   expect(script).toContain("-AtLogOn");
 });
@@ -123,6 +124,8 @@ test(
     expect(await cli(repo, "about")).toBe(0);
     expect(said.at(-1)).toContain(`main at ${first.slice(0, 7)}`);
     await cli(repo, "crate", "add");
+    // The running core is found by its lock, and shown to be a core by when it started and what it runs.
+    expect(holder(home, "crates")).toBe(Number(readFileSync(paths(home, "crates").lock, "utf8").split("\n")[0]));
 
     // A worktree is installed as its files are, changes not committed and all; a change to the tables saves the data first.
     const tree = join(repo, "..", "7-weights");
@@ -202,4 +205,35 @@ test("install says how it is used, and what it cannot install from where it is",
   expect(said.at(-1)).toContain("no build before this one");
   expect(await run(def, ["start"], io, { home })).toBe(1);
   expect(said.at(-1)).toContain("not installed here");
+});
+
+test("a lock that names some other live program is never taken for the core, and that program is not stopped", async () => {
+  const home = tmpHome();
+  const lock = paths(home, "crates").lock;
+  mkdirSync(join(lock, ".."), { recursive: true });
+  const killed: number[] = [];
+  const sys: Sys = { ...realSys(home, "crates"), kill: (pid) => void killed.push(pid), sleep: async () => {} };
+  const crates: AppDef = { name: "crates", port: 4800, methods: {} };
+  // A core ended without letting its lock go, and its number went to another program: this test's parent,
+  // which started at some other time.
+  writeFileSync(lock, `${process.ppid}\n1000000000`);
+  expect(holder(home, "crates")).toBeNull();
+  expect(await stopApp(crates, home, sys)).toBe(false);
+  // A lock with no start time naming a live program that is no core: nothing shows it to be the app.
+  writeFileSync(lock, String(process.ppid));
+  expect(holder(home, "crates")).toBeNull();
+  await expect(stopApp(crates, home, sys)).rejects.toThrow("could not be shown to be crates");
+  expect(killed).toEqual([]);
+  expect(existsSync(paths(home, "crates").stop)).toBe(false);
+});
+
+test("install says when another command of the same name is found first", () => {
+  const sys = (binDir: string | null, found: string | null): Sys => ({ ...realSys(tmpEmptyDir(), "crates"), binDir, which: () => found });
+  const bin = tmpEmptyDir();
+  expect(commandBefore("crates", sys(bin, join(bin, "crates.cmd")))).toBeNull();
+  const old = join(tmpEmptyDir(), "bin", "crates.cmd");
+  expect(commandBefore("crates", sys(bin, old))).toBe(old);
+  // No command was made, or none is found at all: nothing to say.
+  expect(commandBefore("crates", sys(null, old))).toBeNull();
+  expect(commandBefore("crates", sys(bin, null))).toBeNull();
 });

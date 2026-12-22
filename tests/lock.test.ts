@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { acquireLock, CORE_LOCK, type LockCheck, LockHeldError, lockHolder, type ProcInfo, releaseLock } from "../src/lock.ts";
+import { acquireLock, CORE_LOCK, type LockCheck, LockHeldError, lockHolder, type ProcInfo, psProc, releaseLock, windowsProcFrom } from "../src/lock.ts";
 import { tmpHome } from "./helpers.ts";
 
 // The parent is a live process other than this one on both Windows and Unix.
@@ -219,3 +219,43 @@ test("the core's command ends in serve, run by bun or directly", () => {
   expect(CORE_LOCK.isOurs("/code/photos/bin/photos serve --as ada")).toBe(true);
   expect(CORE_LOCK.isOurs("/code/photos/bin/photos note list")).toBe(false);
 });
+
+// --- start times as Windows gives them: a count of seconds ---
+
+test("what Windows says of a process is read as when it was made and its command line", () => {
+  expect(windowsProcFrom('1797965775\r\n"C:\\Tools\\bun.exe" "C:\\Users\\ada\\.photos\\app\\src\\main.ts" serve\r\n')).toEqual({
+    start: "1797965775",
+    command: '"C:\\Tools\\bun.exe" "C:\\Users\\ada\\.photos\\app\\src\\main.ts" serve',
+  });
+  // A process whose command line Windows does not show is still read: it is some program, not the core.
+  expect(windowsProcFrom("1797965775\r\n\r\n")).toEqual({ start: "1797965775", command: "" });
+  // Gone, or nothing said.
+  expect(windowsProcFrom("")).toBeNull();
+  expect(windowsProcFrom("Get-CimInstance : Access denied")).toBeNull();
+});
+
+test("start times counted in seconds are the same process within two seconds, and another one beyond", () => {
+  const p = lockIn();
+  writeFileSync(p, `${LIVE_PID}\n1797965775`);
+  expect(lockHolder(p, check({ [LIVE_PID]: core("1797965775") }))).toEqual({ pid: LIVE_PID, verified: true });
+  // The core works its own start out from its clock, and the system says when it was made: a moment apart.
+  expect(lockHolder(p, check({ [LIVE_PID]: core("1797965774") }))).toEqual({ pid: LIVE_PID, verified: true });
+  expect(lockHolder(p, check({ [LIVE_PID]: core("1797965777") }))).toEqual({ pid: LIVE_PID, verified: true });
+  // The number went to a program that started later: the lock is stale, and taken over.
+  const reused = check({ [LIVE_PID]: { start: "1797969999", command: "C:\\Windows\\notepad.exe" }, [process.pid]: core("1797970000") });
+  expect(lockHolder(p, reused)).toBeNull();
+  acquireLock(p, { check: reused });
+  expect(read(p)).toBe(`${process.pid}\n1797970000`);
+});
+
+test("another live process is read, on every system: when it started and what it runs", () => {
+  const info = psProc(LIVE_PID);
+  expect(info).not.toBeNull();
+  expect(info!.start).not.toBe("");
+  // The same process read twice started at the same time.
+  expect(psProc(LIVE_PID)!.start).toBe(info!.start);
+  // A lock that names it with another start time is nobody's.
+  const p = lockIn();
+  writeFileSync(p, `${LIVE_PID}\n${process.platform === "win32" ? "1000000000" : "Mon Nov 16 08:00:00 2026"}`);
+  expect(lockHolder(p, CORE_LOCK)).toBeNull();
+}, 30_000);
