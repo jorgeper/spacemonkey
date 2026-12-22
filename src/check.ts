@@ -149,7 +149,8 @@ function does(file: string, body: string, id: string, pattern: RegExp, marked: M
 const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[] = [
   {
     id: "own-startup",
-    pattern: /Register-ScheduledTask|New-ScheduledTask|\bschtasks\b|\blaunchctl\b/i,
+    // A task, or something put in the folder Windows or macOS starts things from at sign-in.
+    pattern: /Register-ScheduledTask|New-ScheduledTask|\bschtasks\b|\blaunchctl\b|GetFolderPath\(\s*["'`]Startup["'`]|\bshell:startup\b|\bPrograms[\\/]+Startup\b|\bLaunchAgents\b/i,
     says: "has its own way of starting when you sign in",
     fix: "Remove it, and use `<app> startup on`.",
   },
@@ -162,8 +163,9 @@ const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[
   },
   {
     id: "own-address",
-    pattern: /\b(config|values)\s*(\.|\[\s*["'`])(network|admin)\b/,
-    says: "works out its address or its administrator itself, from the kit's sections of config.toml",
+    // The network and the administrator, or a port of the core or the page.
+    pattern: /\b(config|values)\s*(\.|\[\s*["'`])(network|admin)\b|\b(config|values)\s*\??\s*(\.|\[\s*["'`])(core|page)\b["'`\]\s]*\??\s*(\.|\[\s*["'`])port\b/,
+    says: "works out its address, its ports or its administrator itself, from the kit's sections of config.toml",
     fix: "Remove it, and ask `installation()` from `spacemonkey`; an app with `permissions` leaves `admin`, `origin` and `provider` out.",
   },
   {
@@ -174,14 +176,55 @@ const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[
   },
   {
     id: "own-theme",
-    pattern: /\bthemePicker\s*\(|\bsetTheme\s*\(|["'`]tofu-theme["'`]/,
+    // Setting the theme, or writing where it is kept. Hearing that it changed (the `tofu-theme` event) is not a
+    // choice: a page that draws on a canvas has no other way to follow it.
+    pattern: /\bthemePicker\s*\(|\bsetTheme\s*\(|\b(?:local|session)Storage\b[^;\n]*["'`]tofu-theme["'`]/,
     says: "has a theme choice of its own",
     fix: "Remove it: the theme is in the kit's settings (`settings()` from `spacemonkey/settings`).",
   },
 ];
 
-/** A script that installs, updates or publishes the app by itself, by its file's name. */
-const OWN_INSTALL = /^(install|uninstall|update|upgrade|deploy|tailnet|tailscale|startup|autostart)\b/i;
+/** A script that installs, sets up, updates or publishes the app by itself, by its file's name. */
+const OWN_INSTALL = /^(install|uninstall|setup|update|upgrade|deploy|tailnet|tailscale|startup|autostart|trial)\b/i;
+
+/** The kit's own commands, as its `help` lists them. An app's command of the same name takes the kit's place. */
+const KIT_COMMANDS = new Set(["setup", "install", "rollback", "start", "stop", "restart", "startup", "network", "serve", "mcp", "help", "version"]);
+
+/**
+ * The names in each `commands` table written in `code` (`commands: { … }` or `commands = { … }`): the keys of
+ * that table itself, not of what is inside each command.
+ */
+function commandNames(code: string): string[] {
+  const names: string[] = [];
+  for (const table of code.matchAll(/\bcommands\s*[:=]\s*\{/g)) {
+    let depth = 1;
+    let key = true;
+    for (let i = table.index + table[0].length; i < code.length && depth > 0; i++) {
+      const c = code[i]!;
+      if (c === '"' || c === "'" || c === "`") {
+        const end = (() => {
+          for (let j = i + 1; j < code.length; j++) {
+            if (code[j] === "\\") j++;
+            else if (code[j] === c) return j;
+          }
+          return code.length;
+        })();
+        if (depth === 1 && key && /^\s*[:(]/.test(code.slice(end + 1))) names.push(code.slice(i + 1, end));
+        key = false;
+        i = end;
+      } else if (c === "{" || c === "[" || c === "(") depth++;
+      else if (c === "}" || c === "]" || c === ")") depth--;
+      else if (c === ",") key = depth === 1;
+      else if (depth === 1 && key && /[A-Za-z_$]/.test(c)) {
+        const word = /^[\w$]+/.exec(code.slice(i))![0];
+        if (/^\s*[:(,}]/.test(code.slice(i + word.length))) names.push(word);
+        key = false;
+        i += word.length - 1;
+      } else if (!/\s/.test(c)) key = false;
+    }
+  }
+  return names;
+}
 
 /** Checks the app in `folder`. Throws when the folder holds no Space Monkey app at all. */
 export function check(folder: string): Checked {
@@ -189,7 +232,7 @@ export function check(folder: string): Checked {
   const has = (file: string) => existsSync(join(root, file));
   const read = (file: string) => (has(file) ? readFileSync(join(root, file), "utf8") : "");
   if (!has("package.json")) throw new Error(`There is no package.json in ${root}: it is not an app's folder.`);
-  const pkg = JSON.parse(read("package.json")) as { name?: string; dependencies?: Record<string, string>; patchedDependencies?: Record<string, string> };
+  const pkg = JSON.parse(read("package.json")) as { name?: string; version?: string; scripts?: Record<string, string>; dependencies?: Record<string, string>; patchedDependencies?: Record<string, string> };
   const deps = pkg.dependencies ?? {};
   if (deps.spacemonkey === undefined) throw new Error(`${pkg.name ?? root} does not depend on spacemonkey: it is not a Space Monkey app.`);
   const app = pkg.name ?? basename(root);
@@ -210,6 +253,9 @@ export function check(folder: string): Checked {
   else if (lookNow !== null && older(lookPin, lookNow)) find("look-behind", `It pins Tofu ${lookPin}; Space Monkey ${kit.version} uses ${lookNow}.`, `Pin \`${kit.dependencies.tofu}\` or a newer release, so Administration has the Tofu it was built on.`);
   const patched = Object.keys(pkg.patchedDependencies ?? {}).filter((name) => /^(spacemonkey|tofu)(@|$)/.test(name));
   if (patched.length > 0) find("patched", `It patches ${patched.map((p) => p.replace(/@.*/, "")).join(" and ")} in place.`, "Make the change in that package, release it, move the pin, and remove the patch.");
+
+  if (typeof pkg.version !== "string" || pkg.version === "") find("version", "`package.json` has no version.", 'Add one (`"version": "0.1.0"`): it is the app\'s version, and a release is cut from it.');
+  if (!(pkg.scripts?.standard ?? "").includes("spacemonkey check")) find("standard-script", "It has no `standard` script.", 'Add `"standard": "spacemonkey check"` to the scripts in `package.json`.');
 
   // What the repo says about itself.
   const agents = read("AGENTS.md");
@@ -234,9 +280,17 @@ export function check(folder: string): Checked {
     if (lacking.length > 0) find("icons", `Its page lacks ${lacking.map((f) => `\`${f}\``).join(", ")}.`, `Add ${lacking.length === 1 ? "it" : "them"} to \`${web}\`, as a new app has them.`);
     const unlinked = ["manifest.webmanifest", "icon.svg", "apple-touch-icon.png"].filter((file) => !page.includes(file));
     if (unlinked.length > 0) find("icon-links", `\`index.html\` does not name ${unlinked.map((f) => `\`${f}\``).join(", ")}.`, "Link each in its head, as a new app's page does.");
-    // Without a logo the bar draws the first letter of the name, whatever icon the app has.
-    const bar = /<tofu-shell\b[^>]*>/.exec(asRead(`${web}/index.html`, page))?.[0];
-    if (bar !== undefined && !/\slogo=/.test(bar)) find("bar-logo", "Its bar shows a letter, not the app's icon.", 'Give the bar its picture: `<tofu-shell name="…" logo="/icon.svg">`.');
+    const shown = asRead(`${web}/index.html`, page);
+    const bar = /<tofu-shell\b[^>]*>/.exec(shown)?.[0];
+    if (bar === undefined) find("bar", "Its page has no `<tofu-shell>`: the bar is its own.", 'Put the page inside `<tofu-shell name="…" logo="/icon.svg">`, with the Settings button as its last action.');
+    else if (!/\slogo=/.test(bar)) {
+      // Without a picture the bar draws the first letter of the name, whatever icon the app has. One put in
+      // the bar's `logo` slot is shown, but is not the icon every app names the same way.
+      if (/\sslot=["']logo["']/.test(shown)) find("bar-logo", 'Its bar takes its picture from a `slot="logo"` child, not from `logo="/icon.svg"`.', 'Name the icon on the bar itself, and remove the child: `<tofu-shell name="…" logo="/icon.svg">`.');
+      else find("bar-logo", "Its bar shows a letter, not the app's icon.", 'Give the bar its picture: `<tofu-shell name="…" logo="/icon.svg">`.');
+    }
+    // A control in the page that carries a theme: the choice is the kit's, in Settings. (The page's root may say which theme is on.)
+    if (/<(?!html\b)[a-z][\w-]*\b[^>]*\sdata-theme[\w-]*\s*=/i.test(shown)) find("own-theme-menu", "Its page has a theme choice of its own (`index.html`).", "Remove it: the theme is in the kit's settings (`settings()` from `spacemonkey/settings`).");
   }
 
   // What it does for itself.
@@ -250,6 +304,15 @@ export function check(folder: string): Checked {
   }
   const scripts = code.filter((file) => OWN_INSTALL.test(basename(file)) && !file.startsWith("src/"));
   if (scripts.length > 0) find("own-install", `It has scripts of its own for installing or updating (${scripts.map((f) => `\`${f}\``).join(", ")}).`, "Remove them, and use `<app> install`, `rollback` and `network`.");
+  // A launcher in `bin`: a script, or a file with no ending. (A program `package.json` names there is the app's own.)
+  const launchers = (has("bin") && statSync(join(root, "bin")).isDirectory() ? readdirSync(join(root, "bin")) : []).filter((name) => [".cmd", ".bat", ".ps1", ".sh", ""].includes(extname(name)) && statSync(join(root, "bin", name)).isFile());
+  if (launchers.length > 0) find("own-command", `It has a launcher of its own (${launchers.map((f) => `\`bin/${f}\``).join(", ")}).`, "Remove it: installing writes the app's command, which runs the installed copy.");
+  const commands = [...text].flatMap(([file, body]) => (file.startsWith("src/") && !file.startsWith(`${web}/`) ? commandNames(asRead(file, body)).filter((name) => KIT_COMMANDS.has(name)).map((name) => ({ file, name })) : []));
+  if (commands.length > 0) {
+    find("own-commands", `It has commands of its own under the kit's names (${[...new Set(commands.map((c) => `\`${c.name}\``))].join(", ")} in ${[...new Set(commands.map((c) => `\`${c.file}\``))].join(", ")}): each takes the kit's place.`, "Remove them: the kit installs, starts and stops every app the same way.");
+  }
+  const versions = [...text].filter(([file, body]) => file.startsWith("src/") && !file.startsWith(`${web}/`) && does(file, body, "own-version", /\bversion\s*:\s*["'`]\d+\.\d+\.\d+/, marked)).map(([file]) => file);
+  if (versions.length > 0) find("own-version", `It writes a version out in its code (${versions.map((f) => `\`${f}\``).join(", ")}).`, "Read the app's version from `package.json`, as a new app does (`version: pkg.version`).");
   const identifies = [...text].filter(([file, body]) => file.startsWith("src/") && !file.startsWith(`${web}/`) && /\bidentify\s*[:(=]/.test(body)).map(([file]) => file);
   if (identifies.length > 0) find("own-signin", `It says who is looking at the page itself (\`identify\` in ${identifies.map((f) => `\`${f}\``).join(", ")}).`, "Remove `identify`, and let the kit sign people in for the network the app is on.");
 

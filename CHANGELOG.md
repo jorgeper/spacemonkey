@@ -10,11 +10,14 @@
 
 ### Changed
 
+- `spacemonkey check` finds more of what an app does itself: a launcher in `bin` (`own-command`), commands under the kit's names such as `start` and `stop` (`own-commands`), a start through the Startup folder, scripts named `setup` or `trial`, a theme menu in `index.html` (`own-theme-menu`), a page with no `<tofu-shell>` (`bar`), a version written out in the code (`own-version`), the ports read from config.toml, and a `package.json` with no version or no `standard` script. An app that passed before may have findings now; each says what puts it right.
+- The rules say what an app whose icon is a picture does: its `icon.svg` carries the picture inside it.
 - A core is given thirty seconds to stop, up from ten, before it is ended the hard way.
 - Installing or going back writes the task that starts an app at sign-in again when there is one, so it starts the app as this version does.
 
 ### Fixed
 
+- `spacemonkey check` no longer takes a page that hears the theme change (the `tofu-theme` event) for one with a theme choice of its own, and no longer says a bar shows a letter when its picture is in the bar's `logo` slot: it says the picture is not named as `logo="/icon.svg"`.
 - `stop`, `restart`, `install` and `rollback` no longer take whatever process a leftover lock names for the app. On Windows the lock's process is now checked by when it started and what it runs, so a number the system gave to another program after a core ended badly is not stopped, and no longer keeps the app from starting. When it cannot be told whether the process the lock names is the app, those commands, and `start`, change nothing and say so, with the file to delete when the app is not running.
 - `network tailscale` no longer signs in again, or names again, a device that was signed in before and is still starting: it waits for it, and says so when a minute was not enough. The device keeps the name it has on the tailnet, whether or not that is the app's, also when its sign-in ran out and it is signed in again. When Tailscale does not bring a device up, what it said is repeated.
 - A Tailscale node or a tunnel's host is ended only when the process written down for it still is that program.

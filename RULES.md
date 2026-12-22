@@ -43,8 +43,8 @@ is changed in the kit, released, and the app's pin is moved.
 
 | | It is | The app's part |
 |---|---|---|
-| Installing | `<app> install` from a worktree, `main` or a release; `rollback`; `start`, `stop`, `restart` | none: no install, update or deploy script |
-| Start at sign-in | `<app> startup on` and `off` | none: no scheduled task of its own |
+| Installing | `<app> install` from a worktree, `main` or a release; `rollback`; `start`, `stop`, `restart` | none: no install, set-up, update or deploy script, no launcher in `bin`, and no command of its own under one of the kit's names |
+| Start at sign-in | `<app> startup on` and `off` | none: no scheduled task of its own, and nothing put in the Startup folder |
 | The network | `<app> network local`, `tailscale` or `dev-tunnel` | none: no Tailscale or tunnel set-up of its own. An app that had one goes on as that device with `network tailscale --from <folder>` |
 | Sign-in | Tailscale's word on a tailnet, else a one-time link (`<app> web link`) and a browser session. Someone not signed in is shown how at any page, and the app's `routes` are not asked about them | none: no `identify`, unless the app sits behind a sign-in proxy of its own. An address anyone may ask for is named in `anyone` |
 | Administration | `/admin`, for whoever installed the app | `permissions`, only when it has roles, people or connected apps; its `admin`, `origin` and `provider` are left out, unless the app signs people in itself |
@@ -63,7 +63,7 @@ Windows now, macOS later. Nothing for Linux goes in an app.
 
 | | |
 |---|---|
-| `package.json` | Space Monkey and Tofu pinned to a release each (`github:<owner>/<package>#vX.Y.Z`), Tofu to the one the kit itself uses or a newer one. Never a commit, a branch or a patch |
+| `package.json` | The app's version, the `standard` script, and Space Monkey and Tofu pinned to a release each (`github:<owner>/<package>#vX.Y.Z`), Tofu to the one the kit itself uses or a newer one. Never a commit, a branch or a patch |
 | `src/main.ts`, `src/app.ts`, `src/methods.ts` | the program, the app's definition, its table |
 | `src/web` | the page: `index.html`, `app.ts`, `app.css`, the icons and `manifest.webmanifest` |
 | `tests` | the methods, and the `checkApi` test |
@@ -123,7 +123,9 @@ Settings are one place, opened from the bar: `(await settings({ name, groups }))
 `src/web` holds `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable.png` (the drawing inside the
 middle four fifths), `apple-touch-icon.png` (180px) and `manifest.webmanifest`, and `index.html` names the
 manifest, `icon.svg` and `apple-touch-icon.png`. A new app has all of them, drawn from its name. Its own
-drawing replaces them under the same names.
+drawing replaces them under the same names. An app whose drawing is a picture, with no line drawing to
+make an SVG from, keeps the same names all the same: its `icon.svg` carries the picture inside it, as an
+`<image>` of the 192px file, so the bar and the browser name what every app names.
 
 ## Working on it
 
