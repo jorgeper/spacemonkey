@@ -9,7 +9,7 @@ import { loadConfig, setConfig } from "../src/home.ts";
 import { readInstalled } from "../src/install.ts";
 import { method } from "../src/methods.ts";
 import { portFor, scaffold } from "../src/new.ts";
-import { realSys, type Sys } from "../src/system.ts";
+import { complaint, realSys, type Sys, withoutLogin } from "../src/system.ts";
 import { tmpEmptyDir, tmpHome } from "./helpers.ts";
 
 test("a setting is written in config.toml without touching the lines around it", () => {
@@ -25,6 +25,12 @@ test("a setting is written in config.toml without touching the lines around it",
   const broken = tmpHome("[page\nport = 1\n");
   expect(() => setConfig(broken, "page", "port", 2)).toThrow("by hand");
   expect(readFileSync(join(broken, "config.toml"), "utf8")).toBe("[page\nport = 1\n");
+});
+
+test("a login written into an address is never shown or kept", () => {
+  expect(withoutLogin("https://ada:s3cret@example.net/ada/crates.git")).toBe("https://example.net/ada/crates.git");
+  expect(withoutLogin("https://example.net/ada/crates.git")).toBe("https://example.net/ada/crates.git");
+  expect(complaint({ code: 128, stdout: "", stderr: "fatal: unable to access 'https://ada:s3cret@example.net/crates.git/'\nmore" })).toBe("fatal: unable to access 'https://example.net/crates.git/'");
 });
 
 test("a new app's port comes from its name", () => {

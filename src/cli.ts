@@ -257,7 +257,7 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
         return 0;
       }
       const about = await startApp(def, home, sys);
-      io.out(`${def.name} is running: ${buildWords(about.build as Parameters<typeof buildWords>[0])}.`);
+      io.out(`${def.name} is running: ${buildWords(about.build)}.`);
       return 0;
     }
     if (first === "serve") {

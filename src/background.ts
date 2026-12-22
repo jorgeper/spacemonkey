@@ -3,17 +3,18 @@
 // the code is worked on in.
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, win32 } from "node:path";
+import type { Build } from "./build.ts";
 import { call, CliError } from "./client.ts";
 import type { AppDef } from "./core.ts";
 import { envName, paths } from "./home.ts";
-import { isDefaultHome, type Sys } from "./system.ts";
+import { complaint, isDefaultHome, type Sys } from "./system.ts";
 
 const START_WAIT_MS = 30_000;
 const STOP_WAIT_MS = 10_000;
 const POLL_MS = 250;
 
 /** What `about` answers, as far as these commands read it. */
-export type About = { name: string; version: string | null; build: { kind: string; [more: string]: unknown } };
+export type About = { name: string; version: string | null; build: Build };
 
 /** The program an app's folder starts with: what its `package.json` names as its command. */
 export function entryOf(root: string, name: string): string {
@@ -119,7 +120,7 @@ function powershell(sys: Sys, script: string): string {
   // -Command exits 1 when its last command failed, even with the error silenced: only a thrown one fails here.
   const wrapped = `$ErrorActionPreference = 'Stop'; try { ${script}; exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`;
   const r = sys.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", wrapped], { timeout: 60_000 });
-  if (r.code !== 0) throw new CliError((r.stderr.trim() || r.stdout.trim() || `PowerShell ended with ${r.code}`).split("\n")[0]!.trim(), "task");
+  if (r.code !== 0) throw new CliError(complaint(r) || `PowerShell ended with ${r.code}`, "task");
   return r.stdout.trim();
 }
 

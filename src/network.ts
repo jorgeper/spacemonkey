@@ -9,7 +9,7 @@ import { CliError, usageError } from "./client.ts";
 import type { AppDef } from "./core.ts";
 import { adminLogin, loadConfig, network, paths, ports, setConfig } from "./home.ts";
 import type { Io } from "./serve.ts";
-import type { Sys } from "./system.ts";
+import { complaint, type Sys } from "./system.ts";
 
 /** The exit code of a command that stopped at a step only the person can do: do it, then run the command again. */
 export const WAITING = 3;
@@ -35,10 +35,11 @@ function nodeOf(def: AppDef, home: string, sys: Sys): Node {
 
 type NodeStatus = { BackendState?: string; AuthURL?: string; Self?: { DNSName?: string; UserID?: number }; User?: Record<string, { LoginName?: string }> };
 
-const ts = (sys: Sys, node: Node, args: string[], timeout = 30_000) => sys.run([node.client, `--socket=${node.socket}`, ...args], { timeout });
+/** Runs Tailscale's command line against the app's own node. */
+const askNode = (sys: Sys, node: Node, args: string[], timeout = 30_000) => sys.run([node.client, `--socket=${node.socket}`, ...args], { timeout });
 
 function nodeStatus(sys: Sys, node: Node): NodeStatus | null {
-  const r = ts(sys, node, ["status", "--json", "--peers=false"], 10_000);
+  const r = askNode(sys, node, ["status", "--json", "--peers=false"], 10_000);
   try {
     // A node that is not signed in answers with its state and a code that is not 0.
     return JSON.parse(r.stdout) as NodeStatus;
@@ -97,10 +98,10 @@ async function tailscale(def: AppDef, home: string, io: Io, sys: Sys): Promise<v
   if (host === "") throw new CliError(`${def.name}'s node is signed in but has no name on the tailnet: turn on MagicDNS for the tailnet, and run this again.`, "tailscale");
   const page = ports(def.name, loadConfig(home).values, def).page;
   const target = `http://127.0.0.1:${page}`;
-  const serving = ts(sys, node, ["serve", "status", "--json"]);
+  const serving = askNode(sys, node, ["serve", "status", "--json"]);
   if (!serving.stdout.includes(`"${target}"`) || !serving.stdout.includes(`"${host}:443"`)) {
-    ts(sys, node, ["serve", "reset"]);
-    const served = ts(sys, node, ["serve", "--bg", "--https=443", target], 60_000);
+    askNode(sys, node, ["serve", "reset"]);
+    const served = askNode(sys, node, ["serve", "--bg", "--https=443", target], 60_000);
     if (served.code !== 0) {
       const said = (served.stderr.trim() || served.stdout.trim()).replace(/\s+/g, " ");
       // HTTPS is turned on for a tailnet once, by its owner, in the admin console: Tailscale says where.
@@ -161,13 +162,13 @@ async function devTunnel(def: AppDef, home: string, io: Io, sys: Sys): Promise<v
     // A tunnel of the app's own, that only the account that made it may open. It lasts while it is used.
     const made = dt(["create", "--json", "-d", `${def.name} (Space Monkey)`]);
     id = /"tunnelId"\s*:\s*"([^"]+)"/.exec(made.stdout)?.[1] ?? null;
-    if (made.code !== 0 || id === null) throw new CliError(`The tunnel could not be made: ${(made.stderr.trim() || made.stdout.trim()).split("\n")[0] ?? ""}`, "dev-tunnel");
+    if (made.code !== 0 || id === null) throw new CliError(`The tunnel could not be made: ${complaint(made)}`, "dev-tunnel");
     shown = dt(["show", id, "--json"]);
   }
   if (!new RegExp(`"portNumber"\\s*:\\s*${page}\\b`).test(shown.stdout)) {
     // The page is told the name it was asked for under, and the browser's own origin, as its sign-in checks both.
     const port = dt(["port", "create", id!, "-p", String(page), "--protocol", "http", "--host-header", "unchanged", "--origin-header", "unchanged"]);
-    if (port.code !== 0 && !/already exists|conflict/i.test(port.stderr + port.stdout)) throw new CliError(`The tunnel's port could not be made: ${(port.stderr.trim() || port.stdout.trim()).split("\n")[0] ?? ""}`, "dev-tunnel");
+    if (port.code !== 0 && !/already exists|conflict/i.test(port.stderr + port.stdout)) throw new CliError(`The tunnel's port could not be made: ${complaint(port)}`, "dev-tunnel");
   }
   const host = tunnelHost(id!, page);
   if (host === null) throw new CliError(`The tunnel's id (${id}) does not say where it is.`, "dev-tunnel");

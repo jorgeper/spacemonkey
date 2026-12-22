@@ -8,6 +8,12 @@ import { delimiter, dirname, join, resolve } from "node:path";
 /** What a program that was run to its end said. */
 export type Ran = { code: number; stdout: string; stderr: string };
 
+/** A name and password written into an address (`https://ada:secret@example.net/…`), taken out: for what is shown or kept. */
+export const withoutLogin = (text: string): string => text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/gi, "$1");
+
+/** The first line of what a program said went wrong, with no login in it. */
+export const complaint = (r: Ran): string => withoutLogin((r.stderr.trim() || r.stdout.trim()).split("\n")[0]?.trim() ?? "");
+
 export type Sys = {
   platform: string;
   /** The bun to run an app with: the one on the PATH, which stays where it is when bun is upgraded. */
@@ -27,7 +33,8 @@ export type Sys = {
   which(name: string): string | null;
 };
 
-const samePath = (a: string, b: string) => {
+/** Whether two paths are the same place: Windows does not tell capitals from small letters. */
+export const samePath = (a: string, b: string) => {
   const [x, y] = [resolve(a), resolve(b)];
   return process.platform === "win32" ? x.toLowerCase() === y.toLowerCase() : x === y;
 };

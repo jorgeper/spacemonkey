@@ -6,17 +6,17 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { networkCommand } from "./network.ts";
-import { type About, entryOf, holder, setStartup, startApp, startupState, stopApp } from "./background.ts";
+import { entryOf, holder, setStartup, startApp, startupState, stopApp } from "./background.ts";
 import { appRoot, type Build, BUILD_FILE, buildWords, readBuild } from "./build.ts";
 import { CliError, usageError } from "./client.ts";
 import type { AppDef } from "./core.ts";
 import { ensureHome, ensureToken, loadConfig, network, paths, ports, setConfig } from "./home.ts";
 import type { Io } from "./serve.ts";
-import type { Sys } from "./system.ts";
+import { complaint, samePath, type Sys, withoutLogin } from "./system.ts";
 
 /** What installing last did in a home, kept in `install.json` there. */
 export type Installed = {
-  /** The folder the code is worked on in (the main checkout), and where it is published. */
+  /** The folder the code is worked on in (the main checkout), and where it is published: with no login in the address, which Git's own keeping of credentials is for. */
   source: string | null;
   origin: string | null;
   build: Build;
@@ -40,7 +40,7 @@ export function readInstalled(home: string, name: string): Installed | null {
 type Facts = { migrations: number; store: string | null };
 
 /** What an install would do, worked out before anything is changed. */
-export type Plan = {
+type Plan = {
   build: Build;
   /** The build that runs now. */
   installed: Build | null;
@@ -61,7 +61,7 @@ export type Plan = {
 function git(sys: Sys, cwd: string, args: string[], env?: Record<string, string>): string {
   const r = sys.run(["git", ...args], { cwd, env, timeout: 300_000 });
   if (r.code === 127) throw new CliError("Git is needed to install, and it is not on this computer.", "git");
-  if (r.code !== 0) throw new CliError(`git ${args[0]} did not work: ${(r.stderr.trim() || r.stdout.trim()).split("\n")[0] ?? ""}`, "git");
+  if (r.code !== 0) throw new CliError(`git ${args[0]} did not work: ${complaint(r)}`, "git");
   return r.stdout.trim();
 }
 
@@ -122,13 +122,13 @@ function whereAmI(def: AppDef, home: string, sys: Sys): Where {
   const root = def.root ?? appRoot();
   const before = readInstalled(home, def.name);
   if (root === null) throw new CliError("The app's own folder could not be found.", "install");
-  if (resolve(root).toLowerCase() === resolve(paths(home, def.name).app).toLowerCase()) {
+  if (samePath(root, paths(home, def.name).app)) {
     return { root, installed: true, checkout: null, main: before?.source ?? null, origin: before?.origin ?? null };
   }
   const top = sys.run(["git", "rev-parse", "--show-toplevel"], { cwd: root });
   if (top.code !== 0) throw new CliError(`${root} is not in a Git repository: install from the folder the code is kept in.`, "install");
   const checkout = resolve(top.stdout.trim());
-  if (checkout.toLowerCase() !== resolve(root).toLowerCase()) throw new CliError(`${def.name} must be at the top of its repository to be installed from it (${checkout}).`, "install");
+  if (!samePath(checkout, root)) throw new CliError(`${def.name} must be at the top of its repository to be installed from it (${checkout}).`, "install");
   const main = resolve(/^worktree (.*)$/m.exec(git(sys, checkout, ["worktree", "list", "--porcelain"]))?.[1] ?? checkout);
   const origin = sys.run(["git", "remote", "get-url", "origin"], { cwd: checkout });
   return { root, installed: false, checkout, main, origin: origin.code === 0 ? origin.stdout.trim() : (before?.origin ?? null) };
@@ -141,7 +141,7 @@ function newest(sys: Sys, at: string, origin: string): string {
     .map((line) => /refs\/tags\/v(\d+\.\d+\.\d+)$/.exec(line)?.[1])
     .filter((v): v is string => v !== undefined)
     .sort((a, b) => Bun.semver.order(b, a));
-  if (tags[0] === undefined) throw new CliError(`There is no release at ${origin} yet.`, "install");
+  if (tags[0] === undefined) throw new CliError(`There is no release at ${withoutLogin(origin)} yet.`, "install");
   return tags[0];
 }
 
@@ -185,7 +185,7 @@ function stage(def: AppDef, sys: Sys, at: Where, source: Source, into: string): 
 function dependencies(sys: Sys, dir: string): void {
   const locked = existsSync(join(dir, "bun.lock")) || existsSync(join(dir, "bun.lockb"));
   const r = sys.run([sys.bun, "install", "--production", ...(locked ? ["--frozen-lockfile"] : [])], { cwd: dir, timeout: 600_000 });
-  if (r.code !== 0) throw new CliError(`What the code depends on could not be installed:\n${(r.stderr.trim() || r.stdout.trim()).split("\n").slice(-6).join("\n")}`, "install");
+  if (r.code !== 0) throw new CliError(`What the code depends on could not be installed:\n${withoutLogin((r.stderr.trim() || r.stdout.trim()).split("\n").slice(-6).join("\n"))}`, "install");
 }
 
 /** Asks the staged code about itself. Null from code built on a kit that could not say yet. */
@@ -272,9 +272,9 @@ function writeCommand(def: AppDef, home: string, sys: Sys): string | null {
   return join(sys.binDir, def.name);
 }
 
-const sameBuild = (a: About["build"], b: Build) => {
+const sameBuild = (a: Build, b: Build) => {
   const { installed: _, ...want } = b as Build & { installed?: string };
-  return Object.entries(want).every(([key, value]) => a[key] === value);
+  return Object.entries(want).every(([key, value]) => (a as Record<string, unknown>)[key] === value);
 };
 
 /** How the page is opened, in a sentence, once the app runs. */
@@ -391,7 +391,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   }
   rmSync(p.previous + ".old", { recursive: true, force: true });
   const previous = first ? null : (before?.build ?? readBuild(p.previous));
-  writeFileSync(p.installed, `${JSON.stringify({ source: at.main, origin: at.origin, build, previous, backup: saved, store } satisfies Installed, null, 2)}\n`);
+  writeFileSync(p.installed, `${JSON.stringify({ source: at.main, origin: at.origin === null ? null : withoutLogin(at.origin), build, previous, backup: saved, store } satisfies Installed, null, 2)}\n`);
 
   io.out(`${def.name} runs ${buildWords(build)}.${previous === null ? "" : ` Before it: ${buildWords(previous)}; \`${def.name} rollback\` goes back.`}`);
   const command = writeCommand(def, home, sys);
