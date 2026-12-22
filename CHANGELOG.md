@@ -8,6 +8,12 @@
 - Every app has an `about` method, for anyone let in: its version, the Space Monkey and Tofu versions, and the build it runs (a release, `main` at a commit, or a worktree by name), read from the `build.json` installing leaves beside the code.
 - An app that leaves `identify` out gets the kit's sign-in for the network `[network] mode` in config.toml names: Tailscale's word on a tailnet, and otherwise a link from `<app> web link` that signs one browser in, once, within five minutes. `<app> web sessions` and `<app> web revoke` list the browsers and sign them out.
 
+- A page that uses tofu gets its settings from `settings()` in `spacemonkey/settings`: the theme, About with the versions and the build, the way to Administration for the administrator, and Sign out. An app adds its own pages with `groups`. A new app has a Settings button in its bar that opens them.
+
+### Changed
+
+- A new app leaves sign-in to the kit, where it used to read Tailscale's headers whatever network it was on.
+
 ### Breaking
 
 - `about` and every name starting with `admin.` are the kit's own: rename a method of your app that uses one.

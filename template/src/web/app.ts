@@ -1,22 +1,21 @@
+import { settings } from "spacemonkey/settings";
 import { call, CallError, events } from "spacemonkey/web";
 import type { Note } from "../methods.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 // The top bar shows who is signed in, so it is told before tofu draws it.
-const me = await call<{ kind: string; administrator?:boolean; name?: string; id?: string; picture?: string }>("me").catch(() => null);
+const me = await call<{ kind: string; name?: string; id?: string; picture?: string }>("me").catch(() => null);
 const shell = document.querySelector("tofu-shell")!;
 if (me?.kind === "person") {
-  if(me.administrator) {
-    const link=document.createElement("a");
-    link.href="./admin";
-    link.textContent="Settings · Administration";
-    document.querySelector("main")!.prepend(link);
-  }
   shell.setAttribute("user", me.name ?? me.id ?? "");
   if (me.picture) shell.setAttribute("user-pic", me.picture);
 }
 const { toast } = await import("tofu");
+
+// Settings are the kit's: the theme, the versions and the build, Administration for the administrator, and
+// signing out. __Name__'s own pages go in `groups`, before them.
+$("settings").onclick = async () => (await settings({ name: "__Name__" })).open();
 
 /** What went wrong, said to the person. */
 const say = (e: unknown) => toast(e instanceof CallError ? e.message : "Something went wrong.");

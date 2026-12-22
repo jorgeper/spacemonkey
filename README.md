@@ -66,10 +66,10 @@ export const methods: Table = {
 
 ```ts
 // src/main.ts
-import { app, tailscaleIdentity } from "spacemonkey";
+import { app } from "spacemonkey";
 import { methods, migrations } from "./methods.ts";
 
-await app({ name: "photos", port: 4900, methods, migrations, web: new URL("./web", import.meta.url).pathname, identify: tailscaleIdentity() });
+await app({ name: "photos", port: 4900, methods, migrations, web: new URL("./web", import.meta.url).pathname });
 ```
 
 That is the whole program. What it is depends on how it is run:
@@ -158,12 +158,48 @@ Both listen on 127.0.0.1 only.
   page, `POST /rpc` and `GET /events`. It never accepts a token, so nothing the owner alone may do can be done
   through it. A call from another site's page is refused.
 
-`identify` says who a request on the page port comes from. `tailscaleIdentity()` reads the headers Tailscale
+Who a request on the page port comes from is the kit's to say, unless the app gives `identify`. It goes by
+`[network] mode` in config.toml:
+
+| `mode` | Reached at | Who is looking |
+|---|---|---|
+| `local` (when nothing is said) | `http://127.0.0.1:<page port>` | Whoever opened a link from `photos web link` in that browser: the person who installed the app. |
+| `tailscale` | `https://<host>`, the app's own name on the tailnet | Whoever Tailscale Serve names. |
+| `dev-tunnel` | `https://<host>`, the tunnel's name, and still this computer | As for `local`, with a link made for the tunnel's address. |
+
+A link works once, for five minutes, in the browser that opens it, which stays signed in until it is unused
+for 90 days. `photos web sessions` lists the signed-in browsers and `photos web revoke <id>` signs one out.
+`host` in `[network]` is the name alone, without a scheme or a port. A request that reaches the page some
+other way than the mode says is refused.
+
+An app's own `identify` takes the kit's place. `tailscaleIdentity()` reads the headers Tailscale
 Serve adds (with `{ nobody: "guest" }`, a request with no login is a person with that role, not nobody); `proxyIdentity({ id: "x-user" })` reads another proxy's; or write your own function from a request
 to a person. These headers are only as true as the proxy: any program on the same machine can reach the page
 port and write them itself.
 
 `photos serve --as you` takes everyone who opens the page to be `you`, for trying an app on one computer.
+
+## What every app has
+
+- **Administration**, at `/admin` on the page port, for its administrator: the person who installed it. With
+  the sign-in link that is whoever signs in; on a tailnet it is the login `[admin] login` in config.toml
+  names, and with none named only the owner, on the command line. An app that declares `permissions` names
+  its administrator there, and gets roles, people and connected apps besides. See `ADMIN.md`.
+- **`about`**, a method anyone let in may call: the app's version, the Space Monkey and Tofu versions, and
+  the build it runs. The build is what installing wrote in `build.json` beside the code: a release, `main` at
+  a commit, or a worktree by name, marked when it had uncommitted changes. With no such file the app is run
+  from its source folder.
+- **Settings**, for a page that uses tofu:
+
+  ```ts
+  import { settings } from "spacemonkey/settings";
+
+  button.onclick = async () => (await settings({ name: "Photos", groups: [/* the app's own pages */] })).open();
+  ```
+
+  It gives the theme (system, light, dark), About with the versions and the build, the way to Administration
+  for the administrator, and Sign out where the kit signed the browser in. `groups` are tofu's
+  `SettingsGroup`s, shown first.
 
 ## The page
 
@@ -299,7 +335,7 @@ JSON still works in hosts without views. Errors and tools without `ui` keep thei
 | | |
 |---|---|
 | `~/.photos/.env` | The owner's token. |
-| `~/.photos/config.toml` | Settings. `[core] port` and `[page] port` and `origins` are the kit's; other sections are the app's, given to each method as `ctx.config`. |
+| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode` and `host`, and `[admin] login` are the kit's; other sections are the app's, given to each method as `ctx.config`. |
 | `~/.photos/state/photos.db` | The store. |
 | `~/.photos/logs/core.log` | One JSON line per event; anything that looks like a secret is left out. |
 
@@ -313,11 +349,10 @@ In an app's tests, `open(def, home)` is the app with no ports: `core.call(...)` 
 
 ## Not built yet
 
-- An install command: copying an app's code into its home from a worktree, `main` or a release, checking it
-  answers, and rolling back to the copy before it.
-- A network setting per app (local, Tailscale under the app's own name, or Dev Tunnel) and starting the app at
-  Windows sign-in.
-- A settings page every app has, with its theme and the versions and build it runs.
+- An install command: copying an app's code into its home from a worktree, `main` or a release, recording
+  the build, checking it answers, and rolling back to the copy before it.
+- A command that sets an app's network (it is written in config.toml by hand for now, and the Tailscale or
+  Dev Tunnel side is set up by hand), and starting the app at Windows sign-in.
 - A new app gets no `AGENTS.md`, README, changelog or icons, and every new app is given the same ports.
 - The page's fonts are written into its stylesheet, which makes a tofu page's sheet about 500 KB.
 

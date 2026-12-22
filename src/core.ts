@@ -213,7 +213,9 @@ export class Core {
   /** What the app is and runs on, for Settings and Administration. */
   about() {
     const root = this.def.root ?? appRoot();
-    return { name: this.def.name, version: this.def.version ?? null, kit: KIT_VERSION, look: lookVersion(root), build: readBuild(root), network: this.network.mode };
+    // How people come in: the app's own way, Tailscale's word, or the kit's link, which is the one a page can sign out of.
+    const signIn = this.def.identify !== undefined ? "app" : this.network.mode === "tailscale" ? "tailscale" : "link";
+    return { name: this.def.name, version: this.def.version ?? null, kit: KIT_VERSION, look: lookVersion(root), build: readBuild(root), network: this.network.mode, signIn } as const;
   }
   readonly db: Database;
   readonly started: number;

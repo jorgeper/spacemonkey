@@ -11,7 +11,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./web": "./src/web/client.ts"
+    "./web": "./src/web/client.ts",
+    "./settings": "./src/web/settings.ts"
   },
   "files": ["src", "bin", "template"],
   "scripts": {

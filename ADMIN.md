@@ -5,6 +5,9 @@ Generate a project with `bun bin/spacemonkey new notes`. For local development u
 to a fixed member login and NOTES_ORIGIN set to the canonical page URL without a trailing
 slash. Use HTTPS or 127.0.0.1 for a private trial. Only a trusted proxy may supply identity
 headers. Never publish serve --as. Recover by changing the installation identity and restarting.
+Every app has Administration, with or without this opt-in: an app that declares no permissions has its
+Overview with the versions and the build, Interfaces, Audit, Diagnostics and Data, and its administrator is
+the person who installed it (see "What every app has" in the README).
 There is one installation administrator, outside roles. The owner retains local recovery
 access. Neither a visitor nor an assigned role can replace the administrator.
 

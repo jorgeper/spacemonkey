@@ -60,7 +60,7 @@ test("about gives the app's version, the kit's, the look's and the build, to any
   const app = await open(notes({ root }), tmpHome(), { as: "ada" });
   try {
     const said = await (await app.fetch(rpc(LOCAL, "about"))).json();
-    expect(said.result).toEqual({ name: "notes", version: "2.1.0", kit: KIT_VERSION, look: "0.30.1", build: { kind: "main", commit }, network: "local" });
+    expect(said.result).toEqual({ name: "notes", version: "2.1.0", kit: KIT_VERSION, look: "0.30.1", build: { kind: "main", commit }, network: "local", signIn: "link" });
     const lines: string[] = [];
     expect(() => run(notes({ about: "x", methods: { about: method({ about: "Mine.", run: () => 1 }) } }), ["help"], { out: (s) => void lines.push(s), err: () => {} })).toThrow("the kit's own");
   } finally {
@@ -212,4 +212,11 @@ test("the command line makes the link, lists the browsers and signs them out", a
   await run(notes(), ["web", "link"], io, { home: tailnet });
   expect(said.at(-1)).toContain("no link is needed");
   expect(await run(notes({ identify: () => null }), ["web", "link"], io, { home })).toBe(2);
+});
+
+test("the settings a page imports build for a browser, with the kit's pages in them", async () => {
+  const built = await Bun.build({ entrypoints: [join(import.meta.dir, "..", "src", "web", "settings.ts")], target: "browser" });
+  expect(built.success).toBe(true);
+  const code = await built.outputs[0]!.text();
+  for (const words of ["Appearance", "Space Monkey", "Open Administration", "Sign out", "/_logout"]) expect(code).toContain(words);
 });

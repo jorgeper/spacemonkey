@@ -1,4 +1,4 @@
-import { type AppDef, tailscaleIdentity } from "spacemonkey";
+import type { AppDef } from "spacemonkey";
 import { methods, migrations } from "./methods.ts";
 
 // Keep this backup declaration only while everything to restore lives under state.
@@ -26,7 +26,7 @@ export const def: AppDef = {
   } : {}),
   ...storage,
   web: import.meta.dir+"/web",
-  // Who is looking at the page, as Tailscale Serve says in front of the page port. For another sign-in
-  // proxy use `proxyIdentity`, or write your own: a function from the request to a person, or null.
-  identify: tailscaleIdentity(),
+  // Who is looking at the page is the kit's to say, from `[network] mode` in config.toml: Tailscale's word on a
+  // tailnet, else a sign-in link from `__name__ web link`. An app with a sign-in proxy of its own gives
+  // `identify` here: `proxyIdentity`, or a function from the request to a person, or null.
 };
