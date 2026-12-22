@@ -5,7 +5,8 @@ import { browserRequests } from "./browser-sessions.ts";
 // token: the owner's command line, and agents. The page port is for people, through whatever is published
 // in front of it; it never takes a token for the owner, so nothing the owner alone may do can be done from it.
 import { createHash, timingSafeEqual } from "node:crypto";
-import type { Core } from "./core.ts";
+import type { Core, Identify } from "./core.ts";
+import type { SignIn } from "./signin.ts";
 import { RpcError } from "./errors.ts";
 import type { Log } from "./log.ts";
 import { reply as mcpReply, type Server as McpServer, toolsOf } from "./mcp.ts";
@@ -272,7 +273,7 @@ export function mcpServer(core: Core, caller: Caller): McpServer {
     name: core.def.name,
     version: core.def.version,
     instructions: core.def.instructions ?? core.def.about,
-    tools: toolsOf(core.table).filter(t=>core.access?.visible(caller,core.table[t.method]!)??true),
+    tools: toolsOf(core.table).filter(t=>core.access.visible(caller,core.table[t.method]!)),
     call: async (method, params) => {
       try {
         return { ok: true, result: await core.call(caller, method, params) };
@@ -302,7 +303,15 @@ function ownPage(req: Request, allowed: readonly string[]): boolean {
   return host === req.headers.get("host") || host === req.headers.get("x-forwarded-host");
 }
 
-export type PageOptions = { origins?: readonly string[]; as?: string; log?: Log };
+export type PageOptions = {
+  origins?: readonly string[];
+  as?: string;
+  log?: Log;
+  /** Who is asking, when the app does not say itself: the kit's sign-in for the app's network. */
+  identify?: Identify;
+  /** The kit's sign-in link, when that is how people come in: its addresses are answered before the app's. */
+  signIn?: SignIn;
+};
 
 /**
  * What the page port answers to one request: the app's `gate` first, then `POST /rpc` and `GET /events` (a
@@ -316,7 +325,7 @@ export function pageRoute(
   opts: PageOptions = {},
 ): (req: Request, srv?: Srv & { upgrade?: Bun.Server<SocketData>["upgrade"] }) => Promise<Response | undefined> {
   const callerOf = async (req: Request): Promise<Caller | null> => {
-    const person = (await core.def.identify?.(req)) ?? (opts.as === undefined ? null : { id: opts.as, role: "member", name: opts.as });
+    const person = (await (core.def.identify ?? opts.identify)?.(req)) ?? (opts.as === undefined ? null : { id: opts.as, role: "member", name: opts.as });
     if (person === null) return null;
     // Whatever `identify` answers, a person is never the owner or an agent: those hold a token.
     if (person.role === "owner" || person.role === "agent" || person.role === "*") return null;
@@ -326,8 +335,10 @@ export function pageRoute(
   return async (req, srv) => {
     const gated = await core.def.gate?.(req, { ip: srv?.requestIP?.(req)?.address ?? "unknown" });
     if (gated !== undefined) return gated;
+    const signing = await opts.signIn?.route(req);
+    if (signing !== undefined) return signing;
     const serve = () => respond(req, srv);
-    const response = await (core.access ? core.access.onPage(req, serve) : serve());
+    const response = await core.access.onPage(req, serve);
     const session = browserRequests.get(req);
     if (session && response?.ok && !response.headers.has("set-cookie") &&
         !/\bpublic\b/i.test(response.headers.get("cache-control") ?? "")) {
@@ -348,8 +359,8 @@ export function pageRoute(
     const isEvents = path === "/events" && req.method === "GET" && upgrade;
     // A socket, the kit's or the app's, is opened by the page itself or by no browser at all.
     if ((!reads || upgrade) && !ownPage(req, opts.origins ?? [])) return refuse(403, SAID.forbidden);
-    const prefix=core.access?.origin?new URL(core.access.origin).pathname.replace(/\/$/,""):"";
-    if(core.access && (path.startsWith("/.well-known/")||["/admin","/admin.css","/admin.js","/authorize","/token","/mcp","/revoke"].includes(path.slice(prefix.length)))) {
+    const prefix=core.access.origin?new URL(core.access.origin).pathname.replace(/\/$/,""):"";
+    if((path.startsWith("/.well-known/")||["/admin","/admin.css","/admin.js","/authorize","/token","/mcp","/revoke"].includes(path.slice(prefix.length)))) {
       const response=await adminPage(core.access,req,await callerOf(req));
       if(response) return response;
     }
@@ -358,7 +369,7 @@ export function pageRoute(
       // A delegated credential is never a browser session, including when it expires.
       if (/^Bearer smat_/i.test(req.headers.get("authorization") ?? "")) {
         const access = core.access;
-        if (!access?.origin || access.spec.resourcePath !== "/rpc" || path !== prefix + "/rpc")
+        if (!access.origin || access.spec.resourcePath !== "/rpc" || path !== prefix + "/rpc")
           return refuse(401, SAID.forbidden);
         const base = new URL(access.origin);
         if ((req.headers.get("x-forwarded-host") ?? new URL(req.url).host) !== base.host)

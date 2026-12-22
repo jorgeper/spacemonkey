@@ -89,7 +89,7 @@ export class BrowserSessions {
         },
       });
     }
-    return { owner, admin: !!row.admin };
+    return { id, owner, admin: !!row.admin };
   }
 
   list() {

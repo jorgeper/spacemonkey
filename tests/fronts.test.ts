@@ -128,7 +128,7 @@ test("MCP over HTTP: the tools are the methods agents may call, and a call is ma
   const init = await mcp({ method: "initialize", params: { protocolVersion: "2025-06-18" } });
   expect(init.result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "albums", version: "1.2.3" }, instructions: "Albums of photos." });
   const tools = (await mcp({ method: "tools/list" })).result.tools as { name: string; annotations: { readOnlyHint: boolean } }[];
-  expect(tools.map((t) => t.name).sort()).toEqual(["album_create", "album_list", "me", "status"]);
+  expect(tools.map((t) => t.name).sort()).toEqual(["about", "album_create", "album_list", "me", "status"]);
   expect(tools.find((t) => t.name === "album_create")!.annotations.readOnlyHint).toBe(false);
   const made = await mcp({ method: "tools/call", params: { name: "album_create", arguments: { title: "Trips" } } });
   expect(made.result.isError).toBe(false);

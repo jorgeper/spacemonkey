@@ -5,7 +5,9 @@ import { z } from "zod";
 import { type Clock, realClock } from "./clock.ts";
 import { RpcError } from "./errors.ts";
 import { Hub } from "./hub.ts";
-import { loadConfig, paths } from "./home.ts";
+import { appRoot, buildWords, KIT_VERSION, lookVersion, readBuild } from "./build.ts";
+import { adminLogin, loadConfig, network, type Network, paths } from "./home.ts";
+import { installer } from "./signin.ts";
 import type { Target } from "./client.ts";
 import type { Log } from "./log.ts";
 import { type Caller, checked, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
@@ -64,7 +66,13 @@ export type AppDef = {
   port: number;
   pagePort?: number;
   methods: Table;
+  /**
+   * Who may do what, when the app has more to say than its methods' `who`. Left out, the app still has
+   * Administration: the administrator is the person who installed it.
+   */
   permissions?: Permissions;
+  /** The app's own folder, where installing records the build. Left out, it is found from the program that was started. */
+  root?: string;
   /** The store's file. Left out, it is `state/<name>.db` in the app's home. */
   store?: string;
   /** Set only when the default store and everything else to restore live in the home's state folder. */
@@ -92,7 +100,10 @@ export type AppDef = {
   started?: (core: Core, say: (line: string) => void) => void | (() => void) | Promise<void | (() => void)>;
   /** The folder with the page's `index.html`. Left out, the app has no page. */
   web?: string;
-  /** Who a request on the page port comes from. Left out, nobody can call through the page port. */
+  /**
+   * Who a request on the page port comes from. Left out, the kit's sign-in for the network the app is set up
+   * on (`[network] mode` in config.toml): Tailscale's word on a tailnet, else a sign-in link from the command line.
+   */
   identify?: Identify;
   /**
    * The sentence a caller is told when they may not call a method (or it does not exist, for anyone but the
@@ -122,12 +133,12 @@ export type AppDef = {
 
 const APP_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 /** Names the kit's own commands and methods use. */
-const RESERVED = ["me", "token.create", "token.list", "token.revoke"];
+const RESERVED = ["me", "about", "token.create", "token.list", "token.revoke"];
 
 /** Throws when an app's description cannot be run. */
 export function checkDef(def: AppDef): void {
   if (!APP_NAME.test(def.name)) throw new Error(`The app name "${def.name}" must be lower-case letters, digits and -, starting with a letter.`);
-  if(def.permissions && Object.keys(def.methods).some(x=>x.startsWith("admin."))) throw Error("Reserved admin method");
+  if(Object.keys(def.methods).some(x=>x.startsWith("admin."))) throw Error("Reserved admin method");
   checkTable(def.methods);
   validateBindings(def.permissions?.actions??[],def.methods);
   for (const name of RESERVED) if (Object.hasOwn(def.methods, name)) throw new Error(`The method name "${name}" is the kit's own.`);
@@ -146,9 +157,15 @@ function builtins(core: Core, tokens: Tokens): Table {
       run: ({ caller }) => {
         if (caller.kind !== "person") return caller;
         const { data: _, ...person } = caller.person;
-        return { kind: "person", ...person, ...(core.access?.admin(caller)?{administrator:true}:{}) };
+        return { kind: "person", ...person, ...(core.access.admin(caller)?{administrator:true}:{}) };
       },
       show: (r) => (r.kind === "person" ? `${r.name ?? r.id} (${r.role})` : r.kind === "agent" ? `the agent ${r.name}` : "the owner"),
+    }),
+    about: method({
+      about: "The app's version, the versions of what it is built on, and the build it runs.",
+      who: ["*"],
+      run: () => core.about(),
+      show: (r) => [`${r.name} ${r.version ?? ""}`.trim(), `Space Monkey ${r.kit}`, ...(r.look === null ? [] : [`Tofu ${r.look}`]), buildWords(r.build)].join("\n"),
     }),
     status: method({
       about: "Whether the core is running, its version and since when.",
@@ -179,7 +196,7 @@ function builtins(core: Core, tokens: Tokens): Table {
 }
 
 /** An app's whole table, the kit's methods with its own, to read (names, inputs, who): nothing in it can be run. */
-export const describe = (def: AppDef): Table => ({ ...builtins(null as never, null as never), ...(def.permissions?administration():{}), ...def.methods });
+export const describe = (def: AppDef): Table => ({ ...builtins(null as never, null as never), ...administration(), ...def.methods });
 
 /**
  * The app itself, with no network: its store, its methods and its listeners. The fronts (fronts.ts) and the
@@ -187,9 +204,16 @@ export const describe = (def: AppDef): Table => ({ ...builtins(null as never, nu
  */
 export class Core {
   readonly table: Table;
-  readonly access?: Access;
+  readonly access: Access;
+  /** How the page is reached, as config.toml says. */
+  readonly network: Network;
   allowed(caller:Caller,action:string,id:string) {
-    return this.access?.check(caller,action,id).allowed??false;
+    return this.access.check(caller,action,id).allowed;
+  }
+  /** What the app is and runs on, for Settings and Administration. */
+  about() {
+    const root = this.def.root ?? appRoot();
+    return { name: this.def.name, version: this.def.version ?? null, kit: KIT_VERSION, look: lookVersion(root), build: readBuild(root), network: this.network.mode };
   }
   readonly db: Database;
   readonly started: number;
@@ -210,8 +234,15 @@ export class Core {
     this.config = loadConfig(home).values;
     this.db = openStore(def.store ?? paths(home, def.name).db, def.migrations);
     this.tokens = new Tokens(this.db, clock);
-    this.table = { ...builtins(this, this.tokens), ...(def.permissions?administration():{}), ...def.methods };
-    if(def.permissions) this.access=new Access(this,def.permissions);
+    this.table = { ...builtins(this, this.tokens), ...administration(), ...def.methods };
+    this.network = network(this.config);
+    // The administrator: the one the app names, else the login config.toml gives, else (with the kit's own
+    // sign-in link, which only the person who installed the app can ask for) that person.
+    const linked = def.identify === undefined && this.network.mode !== "tailscale";
+    const admin = def.permissions?.admin || adminLogin(this.config) || (linked ? installer() : "");
+    if (def.permissions && !admin) throw Error("Configure a trusted administrator");
+    const provider = this.network.mode === "tailscale" ? "Tailscale" : "Sign-in link";
+    this.access = new Access(this, def.permissions ? { ...def.permissions, admin } : { actions: [], resources: () => [], facts: () => null, admin, provider });
     this.started = clock.now();
   }
 
@@ -284,9 +315,9 @@ export class Core {
 
   /** Checks and runs one method, its events and ends kept in `pending`; a method it calls shares them. */
   private run(caller: Caller, name: string, params: unknown, pending: Pending[]): unknown {
-    if(this.access && name.startsWith("admin.") && !this.access.admin(caller)) deny();
+    if(name.startsWith("admin.") && !this.access.admin(caller)) deny();
     const candidate=Object.hasOwn(this.table,name)?this.table[name]:undefined;
-    if (candidate && this.access && !this.access.visible(caller,candidate)) {
+    if (candidate && !this.access.visible(caller,candidate)) {
       this.access.audit(caller,name,"-","no eligible resource or grant");
       deny();
     }

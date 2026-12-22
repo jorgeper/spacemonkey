@@ -28,7 +28,7 @@ test("only the same host and login can renew a persistent sign-in, up to the idl
     expect(readFileSync(join(home, "browser-sessions.db")).includes(token)).toBe(false);
     expect(db.list()[0]?.browser).toBe("Safari on iPhone");
     now += 89 * day;
-    expect(db.read(request(cookie), origin, "ada")).toEqual({ owner: "ada", admin: true });
+    expect(db.read(request(cookie), origin, "ada")).toMatchObject({ owner: "ada", admin: true });
     now += 89 * day;
     expect(db.read(request(cookie), origin, "ada")?.admin).toBe(true);
     now += 89 * day;

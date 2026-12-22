@@ -150,3 +150,25 @@ export function origins(config: Record<string, unknown>): string[] {
   const list = typeof page === "object" && page !== null ? (page as Record<string, unknown>).origins : undefined;
   return Array.isArray(list) ? list.filter((o): o is string => typeof o === "string") : [];
 }
+
+/**
+ * How the page is reached, as `[network]` in config.toml says: on this computer only (`local`, when nothing
+ * is said), on a tailnet under a name of the app's own, or through a Dev Tunnel. `host` is the name it has
+ * there (`notes.example.ts.net`), without a scheme or a port.
+ */
+export type Network = { mode: "local" | "tailscale" | "dev-tunnel"; host: string | null };
+
+const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+export function network(config: Record<string, unknown>): Network {
+  const said = typeof config.network === "object" && config.network !== null ? (config.network as Record<string, unknown>) : {};
+  const mode = said.mode === "tailscale" || said.mode === "dev-tunnel" ? said.mode : "local";
+  const host = typeof said.host === "string" && HOST.test(said.host) ? said.host : null;
+  return { mode, host: mode === "local" ? null : host };
+}
+
+/** The login of the app's administrator (`[admin] login`), when the person who installed it has one there. */
+export function adminLogin(config: Record<string, unknown>): string | null {
+  const said = typeof config.admin === "object" && config.admin !== null ? (config.admin as Record<string, unknown>).login : undefined;
+  return typeof said === "string" && said.trim() !== "" ? said.trim().toLowerCase() : null;
+}

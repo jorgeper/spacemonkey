@@ -66,7 +66,6 @@ export class Access {
   constructor(readonly core:Core, readonly spec:Permissions) {
     this.db = core.db;
     this.decide = engine(spec.actions.map(a=>a.id));
-    if (!spec.admin) throw Error("Configure a trusted administrator");
     if(spec.origin) {
       const url=new URL(spec.origin);
       if(url.origin+url.pathname.replace(/\/$/,"")!==spec.origin ||
@@ -94,7 +93,8 @@ export class Access {
   }
 
   admin(c:Caller) {
-    return c.kind==="owner" || (c.kind==="person" && !c.grant && c.person.role==="member" && c.person.id===this.spec.admin);
+    // With no administrator named, only the owner is one: an empty login never matches a person.
+    return c.kind==="owner" || (c.kind==="person" && !c.grant && c.person.role==="member" && !!this.spec.admin && c.person.id===this.spec.admin);
   }
   resources() {
     const rows=this.spec.resources(this.db);

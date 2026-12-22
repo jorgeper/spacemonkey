@@ -79,7 +79,10 @@ function render(){
   const {roles,resources,actions,methods,assignments,manage}=data
   const ids=resources.map(r=>r.id)
   const nav=el("nav","","t-cluster")
-  for(const tab of ["Overview","Interfaces",...(manage?[manage]:[]),"Roles","People","Connected apps","Audit","Diagnostics","Data"]){
+  // An app that declares no permissions has no roles to give, and nothing for another app to be allowed.
+  const shared=actions.length?["Roles","People","Connected apps"]:[]
+  if(!actions.length&&["Roles","People","Connected apps"].includes(view)) view="Overview"
+  for(const tab of ["Overview","Interfaces",...(manage?[manage]:[]),...shared,"Audit","Diagnostics","Data"]){
     nav.append(button(tab,()=>{view=tab;statusLine.textContent="";render()},view===tab))
   }
   const back=el("a","← "+data.service)
@@ -96,9 +99,12 @@ function render(){
       el("p",resources.length+" visible resources"))
   }
   if(view==="Overview"){
-    section(data.service+" "+(data.version||""),el("p","Administrator · "+data.actor),el("p","Identity provider · "+data.provider),
+    section(data.service+" "+(data.version||""),el("p","Signed in as · "+data.actor),
+      el("p","Administrator · "+(data.administrator||"the owner, on the command line")),el("p","Identity provider · "+data.provider),
       el("p","CLI · RPC · Web · Local MCP"+(data.origin?" · OAuth at "+data.origin+(data.resourcePath||"/mcp"):"")),
-      el("p",roles.length+" roles · "+assignments.length+" assignments · "+data.clients.length+" apps"),button("Read again",()=>load()))
+      ...(actions.length?[el("p",roles.length+" roles · "+assignments.length+" assignments · "+data.clients.length+" apps")]:[]),button("Read again",()=>load()))
+    section("Versions",el("p",data.service+" · "+(data.version||"no version")),el("p","Space Monkey · "+data.kit),
+      ...(data.look?[el("p","Tofu · "+data.look)]:[]),el("p","Build · "+data.build),el("p","Network · "+data.network))
   }
   if(view==="Interfaces"){
     for(const m of methods){

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- Every app has Administration at `/admin`, whether or not it declares `permissions`. The administrator is the person who installed the app; on a tailnet, the login `[admin] login` in config.toml names. Administration shows the app's version, the Space Monkey and Tofu versions, the build and the network.
+- Every app has an `about` method, for anyone let in: its version, the Space Monkey and Tofu versions, and the build it runs (a release, `main` at a commit, or a worktree by name), read from the `build.json` installing leaves beside the code.
+- An app that leaves `identify` out gets the kit's sign-in for the network `[network] mode` in config.toml names: Tailscale's word on a tailnet, and otherwise a link from `<app> web link` that signs one browser in, once, within five minutes. `<app> web sessions` and `<app> web revoke` list the browsers and sign them out.
+
+### Breaking
+
+- `about` and every name starting with `admin.` are the kit's own: rename a method of your app that uses one.
+- An app with no `identify` used to let nobody call through the page port. It now uses the kit's sign-in. To keep the page closed, give `identify: () => null`.
+- Every app listens on its page port, the one after the core's, even with no page of its own.
+
 ## 0.9.0 - 2026-12-21
 
 ### Added

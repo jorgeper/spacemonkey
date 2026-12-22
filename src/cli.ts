@@ -1,6 +1,9 @@
+import { existsSync } from "node:fs";
 import { call, CliError, events, mcpMessage, mcpTokenName, type Target, usageError, where } from "./client.ts";
 import { type AppDef, checkDef, describe } from "./core.ts";
-import { ensureHome, ensureToken, homeDir, paths } from "./home.ts";
+import { browserCommands } from "./browser-sessions.ts";
+import { ensureHome, ensureToken, homeDir, loadConfig, network, paths, ports } from "./home.ts";
+import { makeLink } from "./signin.ts";
 import { inert, safeJson } from "./inert.ts";
 import { serveStdio, toolsOf } from "./mcp.ts";
 import { inputSchema, type Method, type Table } from "./methods.ts";
@@ -139,11 +142,49 @@ const show = (m: Method, result: unknown, input: unknown): string => {
   return typeof result === "string" ? result : JSON.stringify(result, null, 2);
 };
 
-/** The app's command the first words of `args` name, the one of most words first, and the words after it. */
-function commandOf(def: AppDef, args: readonly string[]): { name: string; rest: string[] } | null {
+type Commands = NonNullable<AppDef["commands"]>;
+
+/**
+ * The commands of the kit's own sign-in, for an app that leaves `identify` to it: a link that signs a browser
+ * in, the browsers signed in, and signing one out. On a tailnet Tailscale says who is looking, and there is
+ * only the sentence that says so.
+ */
+function signInCommands(def: AppDef, home: string): Commands {
+  if (def.identify !== undefined) return {};
+  const config = loadConfig(home).values;
+  const net = network(config);
+  const page = ports(def.name, config, def).page;
+  if (net.mode === "tailscale") {
+    return {
+      "web link": {
+        about: "How to sign in.",
+        run(_, io) {
+          io.out(`${def.name} is on your tailnet${net.host === null ? "" : ` at https://${net.host}`}: Tailscale says who is looking, and no link is needed.`);
+          return 0;
+        },
+      },
+    };
+  }
+  return {
+    ...browserCommands(home, def.name, page),
+    "web link": {
+      about: "Print a link that signs one browser in. It works once, for five minutes. `--local` is for this computer when the app is also behind a tunnel.",
+      run(args, io) {
+        if (args.length > 1 || (args.length === 1 && args[0] !== "--local")) throw new CliError(`Use ${def.name} web link [--local].`);
+        if (!existsSync(paths(home, def.name).env)) throw new CliError(`${def.name} is not set up here. Run \`${def.name} setup\`.`);
+        const remote = net.mode === "dev-tunnel" && net.host !== null && args.length === 0;
+        io.out(`Open this link within five minutes, in the browser to sign in:\n${makeLink(home, remote ? `https://${net.host}` : `http://127.0.0.1:${page}`)}`);
+        return 0;
+      },
+    },
+  };
+}
+
+/** The command the first words of `args` name, the one of most words first, and the words after it. */
+function commandOf(commands: Commands, args: readonly string[]): { name: string; rest: string[] } | null {
   for (let n = Math.min(args.length, 4); n > 0; n--) {
     const name = args.slice(0, n).join(" ");
-    if (Object.hasOwn(def.commands ?? {}, name)) return { name, rest: args.slice(n) };
+    if (Object.hasOwn(commands, name)) return { name, rest: args.slice(n) };
   }
   return null;
 }
@@ -161,15 +202,16 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
   const home = target.home ?? homeDir(def.name);
   const io: Io = { ...given, out: (s) => given.out(inert(s)), err: (s) => given.err(inert(s)) };
   try {
-    const own = commandOf(def, args);
+    const commands: Commands = { ...signInCommands(def, home), ...def.commands };
+    const own = commandOf(commands, args);
     if (own !== null) {
       const at = { ...target, home };
-      return await def.commands![own.name]!.run(own.rest, { ...io, call: (method, params) => call(def, method, params, at), events: () => events(def, at), target: at });
+      return await commands[own.name]!.run(own.rest, { ...io, call: (method, params) => call(def, method, params, at), events: () => events(def, at), target: at });
     }
     const [first, ...rest] = args;
     if (first === undefined || first === "help" || first === "--help" || first === "-h") {
       const named = methodOf(table, rest);
-      io.out(named === null ? help(def, table) : helpFor(def, named.name, table[named.name]!));
+      io.out(named === null ? help({ ...def, commands }, table) : helpFor(def, named.name, table[named.name]!));
       return 0;
     }
     if (first === "version" || first === "--version") {

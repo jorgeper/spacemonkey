@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import type { Clock } from "./clock.ts";
-import { type AppDef, Core } from "./core.ts";
+import { type AppDef, Core, type Identify } from "./core.ts";
+import { tailscaleIdentity } from "./identity.ts";
+import { linkSignIn, type SignIn } from "./signin.ts";
 import { type Front, pageRoute, serveCore, servePage, withHeaders } from "./fronts.ts";
 import { loadConfig, origins, ownerToken, paths, ports } from "./home.ts";
 import { acquireLock, CORE_LOCK, LockHeldError, releaseLock } from "./lock.ts";
@@ -11,10 +13,18 @@ import { buildPage } from "./page.ts";
 export type Io = { out: (s: string) => void; err: (s: string) => void; input?: () => Promise<string> };
 
 /** What a running app is reached at; `stop` ends it. */
-export type Running = { core: Core; port: number; pagePort: number | null; stop(): void };
+export type Running = { core: Core; port: number; pagePort: number; stop(): void };
 
-/** Whether the app has a page port: it has a page, or people, or routes of its own. */
-const hasPage = (def: AppDef) => def.web !== undefined || def.identify !== undefined || def.routes !== undefined;
+/**
+ * How people come in when the app does not say itself: on a tailnet, as Tailscale names them; otherwise by
+ * the kit's sign-in link. With `as` everyone is that person already, and nobody signs in.
+ */
+function people(core: Core, home: string, pagePort: number, as: string | undefined): { identify?: Identify; signIn?: SignIn } {
+  if (core.def.identify !== undefined || as !== undefined) return {};
+  if (core.network.mode === "tailscale") return { identify: tailscaleIdentity() };
+  const signIn = linkSignIn(core.def.name, home, core.network, pagePort);
+  return { identify: signIn.identify, signIn };
+}
 
 /** An app with no ports: its core, and what its page port would answer to a request. */
 export type Opened = {
@@ -34,11 +44,13 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
   try {
     ended = await def.started?.(core, () => {});
     const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
-    const route = pageRoute(core, page, { origins: origins(core.config), as: opts.as });
+    const who = people(core, home, def.pagePort ?? 0, opts.as);
+    const route = pageRoute(core, page, { origins: origins(core.config), as: opts.as, ...who });
     return {
       core,
       fetch: async (req, srv) => withHeaders(core, (await route(req, srv)) ?? new Response(null, { status: 400 })),
       stop() {
+        who.signIn?.close();
         ended?.();
         core.stop();
       },
@@ -72,8 +84,10 @@ export async function start(
   let core: Core | null = null;
   const fronts: Front[] = [];
   let ended: void | (() => void);
+  let signIn: SignIn | undefined;
   const stop = () => {
     for (const f of fronts) f.stop();
+    signIn?.close();
     ended?.();
     core?.stop();
     releaseLock(p.lock);
@@ -86,14 +100,13 @@ export async function start(
     const want = { core: opts.port ?? found.core, page: opts.pagePort ?? (opts.port === 0 ? 0 : found.page) };
     const coreFront = listenOn(want.core, (port) => serveCore(core!, token, port, log));
     fronts.push(coreFront);
-    let pagePort: number | null = null;
-    if (hasPage(def)) {
-      const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
-      const pageFront = listenOn(want.page, (port) => servePage(core!, page, port, { origins: origins(core!.config), as: opts.as, log }));
-      fronts.push(pageFront);
-      pagePort = pageFront.port;
-    }
-    return { core, port: coreFront.port, pagePort, stop };
+    // Every app has a page port: its own page, or at least Administration.
+    const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
+    const who = people(core, home, want.page, opts.as);
+    signIn = who.signIn;
+    const pageFront = listenOn(want.page, (port) => servePage(core!, page, port, { origins: origins(core!.config), as: opts.as, log, ...who }));
+    fronts.push(pageFront);
+    return { core, port: coreFront.port, pagePort: pageFront.port, stop };
   } catch (e) {
     log("core could not start", { error: e });
     stop();
@@ -129,7 +142,7 @@ export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: s
   const stop = () => stopped.resolve();
   try {
     io.out(`Core: http://127.0.0.1:${running.port}`);
-    if (running.pagePort !== null) io.out(`Page: http://127.0.0.1:${running.pagePort}`);
+    io.out(`Page: http://127.0.0.1:${running.pagePort}`);
     if (opts.as !== undefined) io.out(`Everyone who opens the page is taken to be ${opts.as}. Never publish it like this.`);
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);

@@ -212,7 +212,7 @@ test("an app's own status takes the kit's place, a method can name its tool, and
   const app = await open(def, tmpHome());
   expect(await app.core.call({ kind: "agent", name: "a" }, "status", {})).toEqual({ open: true });
   const { toolsOf } = await import("../src/mcp.ts");
-  expect(toolsOf(app.core.table).map((t) => t.name)).toEqual(["me", "status", "how_many"]);
+  expect(toolsOf(app.core.table).map((t) => t.name)).toEqual(["me", "about", "status", "how_many"]);
   for (const res of [await app.fetch(post("note.list", {}, { "x-user": "ada" })), await app.fetch(new Request("http://notes.example.net/nothing")), await app.fetch(new Request("http://notes.example.net/away"))]) {
     expect(res.headers.get("content-security-policy")).toBe("default-src 'self'");
   }
