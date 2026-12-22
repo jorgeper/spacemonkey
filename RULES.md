@@ -12,6 +12,18 @@ what is its own.
 `bun run standard` (`spacemonkey check`) reads the app's folder and says where it departs from this file.
 Run it before landing a change. It says nothing when nothing departs.
 
+It reads the app's code without its comments, and finds a thing the kit does by the words it is done with
+(`tailscale serve`, `systemctl`). Code that only names such a word, in a message or a list, is marked on that
+line or the one above, with the finding's name and why. The check passes over it and says that it did:
+
+```ts
+// spacemonkey check: not linux. The names of commands people type, to tell one from a sentence.
+const KNOWN = ["git", "systemctl", "docker"];
+```
+
+Never mark a line to get past the check, and never respell a word for it: when the app really does the
+thing, the kit's own way replaces it.
+
 ## The table is the app
 
 - Everything the app can do is a method in `src/methods.ts`. The command line, the page's calls and an

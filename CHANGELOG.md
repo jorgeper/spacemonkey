@@ -6,6 +6,7 @@
 
 - `anyone` in an app's definition names the requests its `routes` also answer for someone who is not signed in: a page that is public, a webhook.
 - `me` tells the administrator where Administration is (`administration`), for a page that links to it.
+- An app marks a line that only names a word the check looks for, in a message or a list: `// spacemonkey check: not linux. Why.`, on that line or the one above. The check passes over it and says that it did, in words and in `marked` as JSON.
 
 ### Changed
 
@@ -14,6 +15,7 @@
 ### Fixed
 
 - The settings' link to Administration works from every page of an app, not only from one at the top of the site.
+- `spacemonkey check` no longer takes what is said in a comment for something the app does: comments are left out before the code is read, in TypeScript, JavaScript, HTML and scripts alike. A product named in a sentence ("Tailscale Funnel") is not taken for the command either, and a bar named in an HTML comment is not read as the bar.
 
 ### Breaking
 

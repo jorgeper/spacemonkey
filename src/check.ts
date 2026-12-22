@@ -10,6 +10,9 @@ import { ICON_FILES } from "./icons.ts";
  */
 export type Finding = { id: string; says: string; fix: string };
 
+/** A line the app marks as looked at, which a finding was passed over for: see `MARK`. */
+export type Marked = { id: string; file: string; line: number };
+
 export type Checked = {
   /** The name in the folder's package.json. */
   app: string;
@@ -19,6 +22,8 @@ export type Checked = {
   /** The same for Tofu: `current` is the release this kit is itself pinned to. */
   look: { pinned: string | null; current: string | null };
   findings: Finding[];
+  /** What would have been found, on lines the app marks as not being it. */
+  marked: Marked[];
 };
 
 const tagOf = (pin: string | undefined, pkg: string): string | null => new RegExp(`^github:[\\w.-]+/${pkg}#v(\\d+\\.\\d+\\.\\d+)$`).exec(pin ?? "")?.[1] ?? null;
@@ -45,7 +50,102 @@ function ownCode(folder: string, dir = folder): string[] {
   });
 }
 
-/** What an app does for itself that the kit does for every app: how it is recognised in the app's code. */
+/**
+ * A parser for each kind of code. It reads a file and runs none of it: with `macro: false` (which Bun takes, and
+ * its types do not say) a file that has a macro is refused, not run.
+ */
+const parsers = new Map<string, Bun.Transpiler>();
+function parser(ext: string): Bun.Transpiler {
+  const loader = ext === ".ts" ? "ts" : ext === ".tsx" ? "tsx" : "jsx";
+  if (!parsers.has(loader)) parsers.set(loader, new Bun.Transpiler({ loader, macro: false as never, deadCodeElimination: false }));
+  return parsers.get(loader)!;
+}
+
+/** A shell or PowerShell script without its comments. A `#` inside quotes, or in the middle of a word, is no comment. */
+function unhashed(body: string, powershell: boolean): string {
+  const escape = powershell ? "`" : "\\";
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i]!;
+    if (quote !== "") {
+      out += c;
+      if (c === escape && quote === '"') out += body[++i] ?? "";
+      else if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      out += c;
+    } else if (powershell && c === "<" && body[i + 1] === "#") {
+      const end = body.indexOf("#>", i + 2);
+      i = end < 0 ? body.length : end + 1;
+    } else if (c === "#" && (i === 0 || /[\s;]/.test(body[i - 1]!))) {
+      while (i < body.length && body[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === escape) {
+      out += c + (body[++i] ?? "");
+    } else out += c;
+  }
+  return out;
+}
+
+/**
+ * A file's text as the check reads it: without its comments, since what is only said there is not something
+ * the app does. Code is parsed for that, and a file that does not parse is read as it is. A Windows script is
+ * read in lower case, as Windows reads its commands.
+ */
+function asRead(file: string, body: string): string {
+  const ext = extname(file);
+  if (ext === ".html" || ext === ".plist") return body.replace(/<!--[\s\S]*?-->/g, "");
+  if (ext === ".service") return body.replace(/^[ \t]*[#;].*$/gm, "");
+  if (ext === ".cmd" || ext === ".bat") return body.replace(/^[ \t]*@?(?:rem\b|::).*$/gim, "").replace(/&[ \t]*@?rem\b.*$/gim, "").toLowerCase();
+  if (ext === ".ps1") return unhashed(body, true).toLowerCase();
+  if (ext === ".sh") return unhashed(body, false);
+  try {
+    return parser(ext).transformSync(body);
+  } catch {
+    return body;
+  }
+}
+
+/**
+ * How an app says that a line is not what it looks like: `spacemonkey check: not linux`, in a comment on that
+ * line or on the one above it, with the finding's name (several, with commas) and then why. It is for a word
+ * that is only named in the code, in a message or a list, which no pattern can tell from the word being run.
+ */
+const MARK = /spacemonkey check: not ([a-z][a-z-]*(?:,[ \t]*[a-z][a-z-]*)*)/;
+
+/** The lines of `body` that are marked as not being finding `id`, counted from 1: each marked line and the one after it. */
+function markedLines(body: string, id: string): Set<number> {
+  const lines = new Set<number>();
+  body.split("\n").forEach((line, i) => {
+    if (MARK.exec(line)?.[1]!.split(/,[ \t]*/).includes(id)) lines.add(i + 1).add(i + 2);
+  });
+  return lines;
+}
+
+/**
+ * Whether `pattern` is in the file as the check reads it. What it matches on a marked line is passed over,
+ * and told in `marked`.
+ */
+function does(file: string, body: string, id: string, pattern: RegExp, marked: Marked[]): boolean {
+  const lines = markedLines(body, id);
+  if (lines.size === 0) return pattern.test(asRead(file, body));
+  const each = new RegExp(pattern.source, [...new Set(`${pattern.flags}gi`)].join(""));
+  const kept = body.split("\n").map((line, i) => {
+    if (!lines.has(i + 1)) return line;
+    // The letters go and the rest stays, so the line is still the code it was.
+    const without = line.replace(each, (word) => word.replace(/[a-z]/gi, "x"));
+    if (without !== line) marked.push({ id, file, line: i + 1 });
+    return without;
+  });
+  return pattern.test(asRead(file, kept.join("\n")));
+}
+
+/**
+ * What an app does for itself that the kit does for every app: how it is recognised in the app's code, read
+ * without its comments. Each is a word as a command is written, in lower case; an app that only names one,
+ * in a message or a list, marks the line (see `MARK`).
+ */
 const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[] = [
   {
     id: "own-startup",
@@ -55,7 +155,8 @@ const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[
   },
   {
     id: "own-network",
-    pattern: /\btailscale\s+(serve|funnel|up|cert)\b|\btailscaled\b|\bdevtunnel\s+(host|create|port)\b/i,
+    // Written out, or as the list of words a program is started with.
+    pattern: /\btailscale(\.exe)?[\s"'`,]+(serve|funnel|up|cert)\b|\btailscaled\b|\bdevtunnel(\.exe)?[\s"'`,]+(host|create|port)\b/,
     says: "sets up Tailscale or a Dev Tunnel itself",
     fix: "Remove it, and use `<app> network tailscale` or `<app> network dev-tunnel`.",
   },
@@ -89,6 +190,7 @@ export function check(folder: string): Checked {
 
   const findings: Finding[] = [];
   const find = (id: string, says: string, fix: string) => void findings.push({ id, says, fix });
+  const marked: Marked[] = [];
 
   // What it is built on.
   const kitPin = tagOf(deps.spacemonkey, "spacemonkey");
@@ -127,7 +229,7 @@ export function check(folder: string): Checked {
     const unlinked = ["manifest.webmanifest", "icon.svg", "apple-touch-icon.png"].filter((file) => !page.includes(file));
     if (unlinked.length > 0) find("icon-links", `\`index.html\` does not name ${unlinked.map((f) => `\`${f}\``).join(", ")}.`, "Link each in its head, as a new app's page does.");
     // Without a logo the bar draws the first letter of the name, whatever icon the app has.
-    const bar = /<tofu-shell\b[^>]*>/.exec(page)?.[0];
+    const bar = /<tofu-shell\b[^>]*>/.exec(asRead(`${web}/index.html`, page))?.[0];
     if (bar !== undefined && !/\slogo=/.test(bar)) find("bar-logo", "Its bar shows a letter, not the app's icon.", 'Give the bar its picture: `<tofu-shell name="…" logo="/icon.svg">`.');
   }
 
@@ -137,7 +239,7 @@ export function check(folder: string): Checked {
   if (has(`${web}/index.html`) && ![...text].some(([file, body]) => file.startsWith(`${web}/`) && body.includes("spacemonkey/settings")))
     find("settings", "Its page does not use the kit's settings.", "Open `settings()` from `spacemonkey/settings` from a Settings button in the bar, with the app's own pages in `groups`.");
   for (const { id, pattern, says, fix } of OWN_MACHINERY) {
-    const where = [...text].filter(([, body]) => pattern.test(body)).map(([file]) => file);
+    const where = [...text].filter(([file, body]) => does(file, body, id, pattern, marked)).map(([file]) => file);
     if (where.length > 0) find(id, `It ${says} (${where.map((f) => `\`${f}\``).join(", ")}).`, fix);
   }
   const scripts = code.filter((file) => OWN_INSTALL.test(basename(file)) && !file.startsWith("src/"));
@@ -149,13 +251,15 @@ export function check(folder: string): Checked {
   const tests = ["tests", "test"].flatMap((dir) => (has(dir) ? readdirSync(join(root, dir), { recursive: true }).map((file) => `${dir}/${String(file)}`) : []));
   if (!tests.some((file) => /\.tsx?$/.test(file) && read(file).includes("checkApi"))) find("api", "No test holds it to the API it has given out.", "Add the `checkApi` test a new app has, and commit the `api.json` it writes.");
 
-  return { app, folder: root, kit: { pinned: kitPin, current: kit.version }, look: { pinned: lookPin, current: lookNow }, findings };
+  return { app, folder: root, kit: { pinned: kitPin, current: kit.version }, look: { pinned: lookPin, current: lookNow }, findings, marked };
 }
 
 /** What a check found, for a person to read. */
 export function report(found: Checked): string {
   const on = `Space Monkey ${found.kit.pinned ?? "from no release"}${found.look.pinned === null ? "" : `, Tofu ${found.look.pinned}`}`;
-  if (found.findings.length === 0) return `${found.app} has everything a Space Monkey app has (${on}).`;
+  // What the app marked is said with the rest, so a mark is never a quiet way round the standard.
+  const marks = found.marked.length === 0 ? [] : ["", `Passed over, on lines the app marks as looked at: ${found.marked.map((m) => `${m.id} (\`${m.file}:${m.line}\`)`).join(", ")}.`];
+  if (found.findings.length === 0) return [`${found.app} has everything a Space Monkey app has (${on}).`, ...marks].join("\n");
   const count = found.findings.length === 1 ? "one place" : `${found.findings.length} places`;
-  return [`${found.app} departs from the standard in ${count} (${on}):`, ...found.findings.flatMap((f) => ["", `  ${f.id}: ${f.says}`, `    ${f.fix}`])].join("\n");
+  return [`${found.app} departs from the standard in ${count} (${on}):`, ...found.findings.flatMap((f) => ["", `  ${f.id}: ${f.says}`, `    ${f.fix}`]), ...marks].join("\n");
 }

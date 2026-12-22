@@ -54,7 +54,9 @@ sentence with what puts it right, and ends with 1 when anything does: a kit or T
 release, is behind or is patched; a missing `AGENTS.md`, README, changelog, icon or manifest; a page without
 the kit's settings; and whatever the app does for itself that the kit does for every app (installing, the
 network, start at sign-in, sign-in, a theme choice, a Linux install). As JSON it gives the same as
-`{ app, folder, kit, look, findings: [{ id, says, fix }] }`.
+`{ app, folder, kit, look, findings: [{ id, says, fix }], marked: [{ id, file, line }] }`. Comments are left out
+before the code is read, and `marked` is what was passed over on a line the app marks as looked at
+(`// spacemonkey check: not linux. Why.`; see `RULES.md`).
 
 ## An app is one table
 

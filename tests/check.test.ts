@@ -96,6 +96,76 @@ test("what the kit does for every app is found when an app does it for itself", 
   expect(report(found)).toStartWith("photos departs from the standard in 6 places");
 });
 
+test("what is only said in a comment is not what the app does", () => {
+  const dir = fresh();
+  put(
+    dir,
+    "src/notes.ts",
+    [
+      "// `tailscale serve` adds the headers that say who is looking.",
+      "/* Once: systemctl enable photos, and schtasks. */",
+      'export const local = "http://127.0.0.1:4901"; // tailscale up',
+      'export const bare = (s: string) => s.replace(/\\/*$/, ""); // systemd',
+      "export const quote = /it's/; // tailscaled",
+      "",
+    ].join("\n"),
+  );
+  put(dir, "src/web/part.tsx", "export const part = <p>Don't</p>; // systemctl enable photos\n");
+  put(dir, "scripts/notes.sh", '#!/bin/sh\n# systemctl --user restart photos\necho "# of photos: $#" # tailscale up\n');
+  put(dir, "scripts/notes.ps1", "<# Register-ScheduledTask was here #>\n  # tailscale serve --bg 4901\nWrite-Host 'done' # schtasks\n");
+  put(dir, "scripts/notes.cmd", "@rem schtasks /create /tn Photos\r\n:: tailscale up\r\necho done & rem tailscaled\r\n");
+  const page = readFileSync(join(dir, "src/web/index.html"), "utf8");
+  put(dir, "src/web/index.html", page.replace("<tofu-shell", "<!-- The bar is <tofu-shell>, which draws it. -->\n<tofu-shell"));
+  expect(ids(dir)).toEqual([]);
+  // The same words where they are run are found: after a pattern that looks like a comment's start, and in a
+  // Windows script whatever their case.
+  put(dir, "src/net.ts", 'const bare = (s: string) => s.replace(/\\/*$/, "");\nBun.spawn(["tailscale", "serve", "--bg", bare("4901")]);\n');
+  expect(ids(dir)).toEqual(["own-network"]);
+  rmSync(join(dir, "src/net.ts"));
+  put(dir, "scripts/net.ps1", "Tailscale.exe Serve --bg 4901 # for the page\n");
+  expect(ids(dir)).toEqual(["own-network"]);
+});
+
+test("a word that is only named is passed over on a line the app marks, and the mark is told", () => {
+  const dir = fresh();
+  // A product named in a sentence, as it is written, is not a command.
+  put(dir, "src/said.ts", 'export const said = "Photos is never opened to the internet with Tailscale Funnel.";\n');
+  expect(ids(dir)).toEqual([]);
+  // A command the app only knows the name of looks the same as one it runs.
+  put(dir, "src/known.ts", 'export const KNOWN = ["git", "systemctl", "docker"];\nexport const hint = "Run tailscale up on that computer first.";\n');
+  expect(ids(dir)).toEqual(["own-network", "linux"]);
+  put(
+    dir,
+    "src/known.ts",
+    [
+      "// spacemonkey check: not linux. The names of commands people type, to tell one from a sentence.",
+      'export const KNOWN = ["git", "systemctl", "docker"];',
+      'export const hint = "Run tailscale up on that computer first."; // spacemonkey check: not own-network, linux. A hint.',
+      "",
+    ].join("\n"),
+  );
+  const found = check(dir);
+  expect(found.findings).toEqual([]);
+  expect(found.marked).toEqual([
+    { id: "own-network", file: "src/known.ts", line: 3 },
+    { id: "linux", file: "src/known.ts", line: 2 },
+  ]);
+  expect(report(found)).toEndWith("Passed over, on lines the app marks as looked at: own-network (`src/known.ts:3`), linux (`src/known.ts:2`).");
+  // A mark covers its own line and the next one, and only the finding it names.
+  put(
+    dir,
+    "src/known.ts",
+    [
+      "// spacemonkey check: not linux.",
+      'export const KNOWN = ["git", "docker"];',
+      'Bun.spawn(["systemctl", "--user", "enable", "photos"]);',
+      'Bun.spawn(["tailscale", "up"]); // spacemonkey check: not linux',
+      "",
+    ].join("\n"),
+  );
+  expect(ids(dir)).toEqual(["own-network", "linux"]);
+});
+
 test("the command says it in words or as JSON, and ends with 1 when something departs", () => {
   const dir = fresh();
   const said: string[] = [];
