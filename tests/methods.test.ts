@@ -19,11 +19,12 @@ test("the owner may call everything; anyone else only what a method's who names"
 test('"administrator" in who is for whoever the core says administers the app, and is never a role', () => {
   expect(mayCall(OWNER, ["administrator"])).toBe(true);
   expect(mayCall(ada, ["administrator"])).toBe(false);
-  expect(mayCall(ada, ["administrator"], true)).toBe(true);
+  expect(mayCall(ada, ["administrator"], () => true)).toBe(true);
+  expect(mayCall(ada, ["administrator"], () => false)).toBe(false);
   expect(mayCall(AGENT, ["administrator"])).toBe(false);
   // Administering the app opens nothing that does not name the administrator.
-  expect(mayCall(guest, ["member"], true)).toBe(false);
-  expect(mayCall(ada, undefined, true)).toBe(false);
+  expect(mayCall(guest, ["member"], () => true)).toBe(false);
+  expect(mayCall(ada, undefined, () => true)).toBe(false);
   // A person whose role is the word itself is not the administrator by that.
   const named: Caller = { kind: "person", person: { id: "eve@example.net", role: "administrator" } };
   expect(mayCall(named, ["administrator"])).toBe(false);

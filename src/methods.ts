@@ -117,13 +117,14 @@ const NAME = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*$/;
 const NOTHING = z.object({});
 
 /**
- * Whether `caller` may call a method with this `who`. `administrator` is whether the core says the caller
- * administers the installation: "administrator" in `who` is for them, and is never matched as a role.
+ * Whether `caller` may call a method with this `who`. `administers` says whether a caller administers the
+ * installation, and is asked only for a method with "administrator" in `who`; left out, nobody but the owner
+ * does. The word is for them, and is never matched as a role.
  */
-export function mayCall(caller: Caller, who: readonly string[] | undefined, administrator = false): boolean {
+export function mayCall(caller: Caller, who: readonly string[] | undefined, administers?: (caller: Caller) => boolean): boolean {
   if (caller.kind === "owner") return true;
   if (who === undefined) return false;
-  if (who.includes("*") || (administrator && who.includes(ADMINISTRATOR))) return true;
+  if (who.includes("*") || (who.includes(ADMINISTRATOR) && administers?.(caller) === true)) return true;
   const role = roleOf(caller);
   return role !== ADMINISTRATOR && who.includes(role);
 }
@@ -198,8 +199,7 @@ function problem(error: z.ZodError): string {
 /**
  * Checks that `caller` may call `name` and that `params` is what it takes, and gives the method with its
  * input. The permission comes first, so nobody learns what else exists: to anyone but the owner a method
- * that is not there is refused like one they may not call. `administrator` says whether a caller administers
- * the installation, for a method with "administrator" in `who`; left out, nobody but the owner does.
+ * that is not there is refused like one they may not call. `administers` is as `mayCall` takes it.
  */
 export function resolve(
   table: Table,
@@ -207,10 +207,10 @@ export function resolve(
   name: string,
   params: unknown,
   refused?: (caller: Caller, method: string) => string,
-  administrator?: (caller: Caller) => boolean,
+  administers?: (caller: Caller) => boolean,
 ): { method: Method; input: unknown } {
   const m = Object.hasOwn(table, name) ? table[name] : undefined;
-  if (!mayCall(caller, m?.who, m?.who?.includes(ADMINISTRATOR) && administrator?.(caller))) throw new RpcError("forbidden", refused?.(caller, name) ?? "You may not do that.");
+  if (!mayCall(caller, m?.who, administers)) throw new RpcError("forbidden", refused?.(caller, name) ?? "You may not do that.");
   if (m === undefined) throw new RpcError("not_found", "There is no such method.");
   if (typeof params !== "object" || params === null || Array.isArray(params)) throw new RpcError("invalid", "The parameters must be an object.");
   const parsed = (m.input ?? NOTHING).safeParse(params);

@@ -178,7 +178,7 @@ async function remote(a:Access,req:Request,meta:string) {
   const body=await req.text();
   if(body.length>1048576||!a.grant(c)) return invalid();
   const core=a.core;
-  const tools=Object.entries(core.table).filter(([,m])=>m.remote&&mayCall(c,m.who,a.admin(c))&&a.visible(c,m)).map(toolOf);
+  const tools=Object.entries(core.table).filter(([,m])=>m.remote&&mayCall(c,m.who,x=>a.admin(x))&&a.visible(c,m)).map(toolOf);
   if(!tools.length) a.audit(c,"discovery",a.grant(c)!.resources[0]!,"missing role or membership");
   const result=await reply(body,{name:core.def.name,version:core.def.version,tools,
     async call(name,input) {
