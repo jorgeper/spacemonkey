@@ -33,7 +33,8 @@ thing, the kit's own way replaces it.
 - A method says what it gives (`output`), and the `checkApi` test holds the app to `api.json`. A change that
   would stop a caller working is a decision (`SPACEMONKEY_API=break bun test`), never a slip.
 - The store's tables are `migrations`. One that has been run is never changed: the change is a new one at
-  the end. Installing saves the data first when the tables change.
+  the end. Installing saves the data first when the tables change. It sees only the store:
+  a build that changes what the app keeps in other files in `state` is installed with `--backup`.
 - Each method is tried in a test on the core itself: a caller, a name, an input.
 
 ## What every app has, from the kit
