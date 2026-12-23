@@ -26,8 +26,8 @@ thing, the kit's own way replaces it.
 
 ## The table is the app
 
-- Everything the app can do is a method in `src/methods.ts`. The command line, the page's calls and an
-  agent's tools are read from it; nothing is written a second time.
+- Everything the app can do is a method in one table (`src/methods.ts` in a new app). The command line,
+  the page's calls and an agent's tools are read from it; nothing is written a second time.
 - A method with no `who` is the owner's alone. Decide `who` for each method, and add `"agent"` only where an
   agent should be able to do it unasked.
 - A method that only the administrator may call says so in `who` (`who: ["administrator"]`). It is never
@@ -77,6 +77,10 @@ Windows now, macOS later. Nothing for Linux goes in an app.
 | `README.md` | what the app is for, and how it is installed and used |
 | `CHANGELOG.md` | what changed for the people who use it, with `## Unreleased` on top |
 | `.gitignore` | `.env*` and key files, from the first commit |
+
+The names `src/main.ts`, `src/app.ts` and `src/methods.ts`, and `app.ts` and `app.css` in `src/web`, are a new
+app's. An app that already has the same things under other names keeps them, and `spacemonkey check` says
+nothing of it: its program is the one `package.json` names in `bin`. The other names in the table are every app's.
 
 ## The page
 

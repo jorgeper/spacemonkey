@@ -14,6 +14,10 @@
 - An app can write its own section of `config.toml`: `setOwnConfig(app, home, { folders: ["one"], depth: 3 })` writes `[photos]`, the section under the app's name, and leaves every other line as it was; `null` takes a setting out. All of them are written or none: a change that `configProblem` would call wrong is refused. An app that wrote TOML by hand, or kept a setting that is no secret in `.env`, can use this instead. The kit's own sections stay the kit's to write. `spacemonkey check` finds an app that writes the file itself (`own-config`), so an app that passed before may have that finding now.
 - On macOS an app can start when you sign in: `startup on` and `off`, and by default on the first install. Built, and not yet tried on a Mac.
 
+### Changed
+
+- The rules say which file names are only a new app's: `src/main.ts`, `src/app.ts`, `src/methods.ts`, and the page's `app.ts` and `app.css`. An app that has the same things under other names keeps them, and `spacemonkey check` says nothing of it, as before.
+
 ### Fixed
 
 - What a method's command, `web link`, `call` and `events` say when an app is not running or not set up names the commands people use, `photos start` and `photos install`, where it named `photos serve` and `photos setup`.

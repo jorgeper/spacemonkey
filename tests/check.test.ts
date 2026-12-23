@@ -1,6 +1,6 @@
 // Where an app departs from the standard: a new app nowhere, and each departure said once, with its fix.
 import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import kit from "../package.json" with { type: "json" };
 import { check, report } from "../src/check.ts";
@@ -252,6 +252,27 @@ test("each file a new app has is missed when it is gone", () => {
   rmSync(join(dir, "src/web/index.html"));
   expect(ids(dir)).toContain("agents");
   expect(ids(dir)).toContain("page");
+});
+
+test("the names of the program's files, and of the page's code and style, are the app's to choose", () => {
+  const dir = fresh();
+  const rename = (from: string, to: string) => renameSync(join(dir, from), join(dir, to));
+  const reword = (file: string, from: string, to: string) => {
+    const text = readFileSync(join(dir, file), "utf8");
+    expect(text).toContain(from);
+    put(dir, file, text.replaceAll(from, to));
+  };
+  rename("src/methods.ts", "src/table.ts");
+  rename("src/app.ts", "src/definition.ts");
+  rename("src/main.ts", "src/photos.ts");
+  rename("src/web/app.ts", "src/web/main.ts");
+  rename("src/web/app.css", "src/web/style.css");
+  reword("package.json", "src/main.ts", "src/photos.ts");
+  reword("src/photos.ts", "./app.ts", "./definition.ts");
+  reword("src/definition.ts", "./methods.ts", "./table.ts");
+  reword("src/web/index.html", "./app.ts", "./main.ts");
+  reword("src/web/index.html", "./app.css", "./style.css");
+  expect(check(dir).findings).toEqual([]);
 });
 
 test("what the kit does for every app is found when an app does it for itself", () => {
