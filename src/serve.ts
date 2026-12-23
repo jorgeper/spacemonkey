@@ -140,12 +140,13 @@ export async function start(
     // Ports given here win over the environment and config.toml: a test asks for 0, any free one.
     const found = ports(def.name, config, { port: def.port, pagePort: def.pagePort, env: def.env });
     const want = { core: opts.port ?? found.core, page: opts.pagePort ?? (opts.port === 0 ? 0 : found.page) };
-    // The core is told both ports from the start, so its addresses are the same whenever they are read.
+    // The core is told both ports from the start, so its addresses are the same whenever they are read:
+    // all but the core's when any free port is asked for (a test's 0), which is none until it listens.
     core = new Core(def, home, log, opts.clock, want.page, want.core);
     ended = await def.started?.(core, opts.say ?? (() => {}));
     const coreFront = listenOn(want.core, (port) => serveCore(core!, token, port, log));
     fronts.push(coreFront);
-    // Asked for any free port, the core's is known only now.
+    // The port that was taken: what was asked for, unless that was any free one.
     core.listensOn(coreFront.port);
     // Every app has a page port: its own page, or at least Administration.
     const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
