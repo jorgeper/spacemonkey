@@ -9,7 +9,7 @@ import { loadConfig, paths, setConfig } from "../src/home.ts";
 import { commandBefore, readInstalled } from "../src/install.ts";
 import { method } from "../src/methods.ts";
 import { portFor, scaffold } from "../src/new.ts";
-import { complaint, realSys, type Sys, withoutLogin } from "../src/system.ts";
+import { complaint, realSys, samePath, type Sys, within, withoutLogin } from "../src/system.ts";
 import { tmpEmptyDir, tmpHome } from "./helpers.ts";
 
 test("a setting is written in config.toml without touching the lines around it", () => {
@@ -25,6 +25,15 @@ test("a setting is written in config.toml without touching the lines around it",
   const broken = tmpHome("[page\nport = 1\n");
   expect(() => setConfig(broken, "page", "port", 2)).toThrow("by hand");
   expect(readFileSync(join(broken, "config.toml"), "utf8")).toBe("[page\nport = 1\n");
+});
+
+test("a folder is told from what is inside it and what only starts with its name", () => {
+  const dir = join(tmpEmptyDir(), "app");
+  expect(within(dir, dir)).toBe(true);
+  expect(within(dir, join(dir, "src", "web"))).toBe(true);
+  expect(within(dir, join(dir, ".."))).toBe(false);
+  expect(within(dir, `${dir}.previous`)).toBe(false);
+  expect(within(dir, join(dir, "..", "state"))).toBe(false);
 });
 
 test("a login written into an address is never shown or kept", () => {
@@ -146,6 +155,48 @@ test(
     // Going back is the copy before and the data saved with it; what was added since is kept aside.
     expect(await cli(tree, "rollback")).toBe(0);
     expect(readInstalled(home, "crates")).toMatchObject({ build: { kind: "main" }, previous: { kind: "worktree" }, backup: null });
+    await cli(repo, "crate", "count", "--json");
+    expect(JSON.parse(said.at(-1)!)).toEqual({ n: 1 });
+
+    // Typed in a folder the command is about to move, nothing is begun: the system would not let go of the
+    // folder, and the app would be stopped for nothing. The core that runs is not touched.
+    const p = paths(home, "crates");
+    const untouched = holder(home, "crates");
+    const standing = (folder: string): Sys => ({ ...sys, cwd: () => folder });
+    for (const folder of [p.app, join(p.app, "src"), p.previous]) {
+      expect(await run(def(repo), ["rollback"], io, { home }, standing(folder))).toBe(1);
+      expect(said.at(-1)).toContain("Run `crates rollback` from another folder");
+      expect(await run(def(tree), ["install"], io, { home }, standing(folder))).toBe(1);
+      expect(said.at(-1)).toContain("Run `crates install` from another folder");
+    }
+    // A plan moves nothing, and is given wherever it is asked for.
+    expect(await run(def(tree), ["install", "--plan"], io, { home }, standing(p.app))).toBe(0);
+    expect(holder(home, "crates")).toBe(untouched);
+
+    // A copy that cannot be moved once the app is stopped, for a reason nobody could see beforehand: what was
+    // moved before it goes back, nothing is left half in place, and the app runs again on the build it was on.
+    const stuck = (folder: string): Sys => ({
+      ...sys,
+      rename(from, to) {
+        if (samePath(from, folder)) throw Object.assign(new Error("in use"), { code: "ENOTEMPTY" });
+        sys.rename(from, to);
+      },
+    });
+    const kinds = () => [p.app, p.previous].map((dir) => JSON.parse(readFileSync(join(dir, "build.json"), "utf8")).kind);
+    expect(await run(def(repo), ["rollback"], io, { home }, stuck(p.previous))).toBe(1);
+    expect(said.at(-1)).toContain(`${p.previous} could not be moved (ENOTEMPTY)`);
+    expect(said.at(-2)).toContain("so crates is still on main");
+    expect(said.at(-2)).toContain("and running");
+    expect(kinds()).toEqual(["main", "worktree"]);
+    expect(existsSync(p.next)).toBe(false);
+    expect(await run(def(tree), ["install"], io, { home }, stuck(p.next))).toBe(1);
+    expect(said.at(-1)).toContain(`${p.next} could not be moved (ENOTEMPTY)`);
+    expect(said.at(-2)).toContain("was not installed, so crates is still on main");
+    expect(kinds()).toEqual(["main", "worktree"]);
+    expect(existsSync(p.next)).toBe(false);
+    expect(existsSync(p.previous + ".old")).toBe(false);
+    expect(readInstalled(home, "crates")).toMatchObject({ build: { kind: "main" }, previous: { kind: "worktree" } });
+    expect(holder(home, "crates")).not.toBe(untouched);
     await cli(repo, "crate", "count", "--json");
     expect(JSON.parse(said.at(-1)!)).toEqual({ n: 1 });
 

@@ -1,9 +1,9 @@
 // Everything installing, starting and the network commands do to the computer goes through a `Sys`, so the
 // tests start no program, register no task and write no command.
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { systemProc, type ProcInfo } from "./lock.ts";
 
 /** What a program that was run to its end said. */
@@ -32,6 +32,10 @@ export type Sys = {
   sleep(ms: number): Promise<void>;
   /** Whether nothing listens on `port` of this computer. */
   portFree(port: number): boolean;
+  /** The folder the command was typed in. */
+  cwd(): string;
+  /** Gives a file or a folder another name, or throws as the system does when it will not. */
+  rename(from: string, to: string): void;
   /** Where the program `name` is, or null. */
   which(name: string): string | null;
   /**
@@ -45,6 +49,12 @@ export type Sys = {
 export const samePath = (a: string, b: string) => {
   const [x, y] = [resolve(a), resolve(b)];
   return process.platform === "win32" ? x.toLowerCase() === y.toLowerCase() : x === y;
+};
+
+/** Whether `path` is the folder `dir` or anywhere inside it. */
+export const within = (dir: string, path: string): boolean => {
+  const from = relative(resolve(dir), resolve(path));
+  return from === "" || (!from.startsWith("..") && !isAbsolute(from));
 };
 
 /** Whether `home` is where the app `name` lives when nothing says otherwise: only that one gets a command and a start at sign-in. */
@@ -110,6 +120,8 @@ export function realSys(home: string, name: string): Sys {
       }
     },
     sleep: (ms) => Bun.sleep(ms),
+    cwd: () => process.cwd(),
+    rename: (from, to) => renameSync(from, to),
     portFree(port) {
       try {
         Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }).stop(true);

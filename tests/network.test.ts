@@ -31,6 +31,8 @@ function fakeSys(answer: (argv: string[]) => Partial<Ran> | undefined, programs 
     kill: () => {},
     sleep: async () => {},
     portFree: () => true,
+    cwd: () => process.cwd(),
+    rename: () => {},
     which: (name) => (programs.includes(name) ? name : null),
     command: () => null,
     ...more,

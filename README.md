@@ -236,6 +236,9 @@ photos rollback --keep-data        # back to the build before, with the data as 
 ```
 
 - The copy before is kept (`app.previous`), and `rollback` changes the two over: run again, it goes forward.
+- `install` and `rollback` move those folders, so neither is typed in one of them: there they say to run the
+  command from another folder and change nothing. A copy that cannot be moved once the app is stopped is put
+  back, and the app is started again.
 - A build that does not start is taken out again, and what ran before runs again.
 - When the new build changes the store's tables, the data is saved in `backups` first, and `rollback` puts it
   back (what was written since is kept beside it). `--no-backup` skips it, `--backup` asks for it, and

@@ -5,6 +5,7 @@
 ### Fixed
 
 - An app is no longer started on a `config.toml` that cannot be read. Before, it started with every setting at its default, on the app's usual ports and under the wrong administrator. Now every command refuses, the app's own included, naming the file and what is wrong in it; only `help`, `version`, `setup`, `stop` and `startup` still run, so the app can be stopped. `start`, `open` and `call` refuse the same way from code. `installation()` gives no address and no administrator there (both null), where it said "this computer, administered by the computer's account". An app need not check the file itself.
+- `rollback` and `install` typed in the installed copy's own folder (`app` in the app's home, or the copy kept beside it) no longer stop the app and leave it stopped: they say to run the command from another folder, and change nothing. When a copy cannot be moved for another reason once the app is stopped, what was moved is put back and the app is started again, with one sentence in place of a trace.
 
 ## 0.14.0 - 2026-12-22
 

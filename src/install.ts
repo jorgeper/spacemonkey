@@ -2,7 +2,7 @@
 // worked on in, the local `main`, or a release fetched from where the code is published. The copy before it is
 // kept, so one command goes back. The folder the code is worked on in is never what runs.
 import { Database } from "bun:sqlite";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { networkCommand } from "./network.ts";
@@ -12,7 +12,7 @@ import { CliError, usageError } from "./errors.ts";
 import type { AppDef } from "./core.ts";
 import { ensureHome, ensureInstaller, ensureToken, network, paths, ports, requireConfig, setConfig } from "./home.ts";
 import type { Io } from "./serve.ts";
-import { complaint, samePath, type Sys, withoutLogin } from "./system.ts";
+import { complaint, samePath, type Sys, withoutLogin, within } from "./system.ts";
 
 /** What installing last did in a home, kept in `install.json` there. */
 export type Installed = {
@@ -69,7 +69,7 @@ function git(sys: Sys, cwd: string, args: string[], env?: Record<string, string>
 async function move(sys: Sys, from: string, to: string): Promise<void> {
   for (let i = 0; ; i++) {
     try {
-      renameSync(from, to);
+      sys.rename(from, to);
       return;
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
@@ -77,6 +77,35 @@ async function move(sys: Sys, from: string, to: string): Promise<void> {
       await sys.sleep(250);
     }
   }
+}
+
+/**
+ * Makes each move in turn. When one cannot be made, those made before it are taken back, the last first, so
+ * that every folder is where it was, and the one that could not be moved is said.
+ */
+async function moveAll(sys: Sys, steps: readonly (readonly [from: string, to: string])[]): Promise<void> {
+  const made: (readonly [string, string])[] = [];
+  for (const step of steps) {
+    try {
+      await move(sys, step[0], step[1]);
+      made.push(step);
+    } catch (e) {
+      for (const [from, to] of made.reverse()) await move(sys, to, from).catch(() => {});
+      const code = (e as NodeJS.ErrnoException).code;
+      throw new CliError(`${step[0]} could not be moved${code === undefined ? "" : ` (${code})`}: something has it open, a shell standing in it or a program reading it. Close that, then run this again.`, "not_moved");
+    }
+  }
+}
+
+/**
+ * Refuses when the command is typed in a folder it is about to move. Where the system does not let go of a
+ * folder someone stands in, the move would fail once the app was stopped.
+ */
+function notStandingIn(def: AppDef, home: string, sys: Sys, command: string): void {
+  const p = paths(home, def.name);
+  const here = sys.cwd();
+  const moved = [p.app, p.previous, p.next].find((dir) => within(dir, here));
+  if (moved !== undefined) throw new CliError(`Run \`${def.name} ${command}\` from another folder: this one is in ${moved}, which it moves. Nothing was changed.`, "standing_in");
 }
 
 const VERSION = /^v?(\d+\.\d+\.\d+)$/;
@@ -311,6 +340,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   // From a checkout: the worktree it is, or `main` from the main checkout. From the installed copy, it must be said.
   const source: Source | null = asked.source ?? (at.installed ? null : at.checkout === at.main ? { kind: "main" } : { kind: "worktree" });
   if (source === null) throw usageError(`Say what to install: \`${def.name} install main\`, or \`${def.name} install release\` for the newest release.`);
+  if (!asked.plan) notStandingIn(def, home, sys, "install");
   const before = readInstalled(home, def.name);
   const first = !existsSync(p.app);
   // Asked before anything is fetched: when it cannot be told whether the app runs, nothing is begun.
@@ -378,9 +408,17 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   ensureInstaller(home);
 
   rmSync(p.previous + ".old", { recursive: true, force: true });
-  if (existsSync(p.previous) && !first) await move(sys, p.previous, p.previous + ".old");
-  if (!first) await move(sys, p.app, p.previous);
-  await move(sys, p.next, p.app);
+  try {
+    await moveAll(sys, [...(existsSync(p.previous) && !first ? [[p.previous, p.previous + ".old"] as const] : []), ...(first ? [] : [[p.app, p.previous] as const]), [p.next, p.app]]);
+  } catch (e) {
+    // Nothing was put in place: the copy that ran is where it was, on the ports it had, and runs again when it did.
+    rmSync(p.next, { recursive: true, force: true });
+    if (free.moved && configBefore !== null) writeFileSync(p.config, configBefore, { mode: 0o600 });
+    if (running) await startApp(def, home, sys).catch(() => {});
+    io.err(`${buildWords(build)} was not installed${first ? "" : `, so ${def.name} is still on ${buildWords(before?.build ?? readBuild(p.app))}${running ? " and running" : ""}`}.`);
+    io.err(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
 
   io.out(`Starting ${buildWords(build)}…`);
   try {
@@ -450,6 +488,7 @@ export async function rollback(def: AppDef, home: string, args: readonly string[
   if (args.some((a) => a !== "--keep-data")) throw usageError(`Use it as: ${def.name} rollback [--keep-data]`);
   const p = paths(home, def.name);
   if (!existsSync(p.previous)) throw new CliError(`There is no build before this one to go back to.`, "rollback");
+  notStandingIn(def, home, sys, "rollback");
   const before = readInstalled(home, def.name);
   const from = before?.build ?? readBuild(p.app);
   const to = before?.previous ?? readBuild(p.previous);
@@ -468,9 +507,15 @@ export async function rollback(def: AppDef, home: string, args: readonly string[
   if (saved !== null) io.out(`The data's tables change with ${buildWords(to)}: the data as it is now is saved in ${saved}.`);
   // The two copies change places, so the same command goes forward again.
   rmSync(p.next, { recursive: true, force: true });
-  await move(sys, p.app, p.next);
-  await move(sys, p.previous, p.app);
-  await move(sys, p.next, p.previous);
+  try {
+    await moveAll(sys, [[p.app, p.next], [p.previous, p.app], [p.next, p.previous]]);
+  } catch (e) {
+    // Neither copy changed places: the app runs again when it did, on the build it was on.
+    if (running) await startApp(def, home, sys).catch(() => {});
+    io.err(`${buildWords(to)} was not gone back to, so ${def.name} is still on ${buildWords(from)}${running ? " and running" : ""}.`);
+    io.err(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
   let replaced: string | null = null;
   if (restore !== null) {
     replaced = await putBack(home, def.name, sys, restore, store);
