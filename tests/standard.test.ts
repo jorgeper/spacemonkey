@@ -767,7 +767,7 @@ test("a program that calls another app is told which of three things keeps it fr
   const home = tmpHome();
   expect(await asked(home)).toEqual({ code: "not_set_up", message: "Photo Box is not set up here. Run `photos install`." });
   ensureToken(home, "photos");
-  expect(await asked(home)).toEqual({ code: "no_port", message: "No port is known for Photo Box: its settings name none. `photos install` writes it there." });
+  expect(await asked(home)).toEqual({ code: "no_port", message: "No port is known for Photo Box: its config.toml names none. Put the port it runs on there, as `port` under `[core]`." });
 
   // A port the home names, that nothing listens on: one that was free a moment ago.
   const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });

@@ -26,7 +26,7 @@ export function where(app: App, target: Target = {}): { port: number; token: str
   const token = target.token ?? ownerToken(home, app.name);
   if (!token) throw new CliError(`${titleOf(app)} is not set up here. Run \`${app.name} install\`.`, "not_set_up");
   const port = target.port ?? ports(app.name, requireConfig(home, app), app).core;
-  if (port === 0) throw new CliError(`No port is known for ${titleOf(app)}: its settings name none. \`${app.name} install\` writes it there.`, "no_port");
+  if (port === 0) throw new CliError(`No port is known for ${titleOf(app)}: its config.toml names none. Put the port it runs on there, as \`port\` under \`[core]\`.`, "no_port");
   return { port, token };
 }
 

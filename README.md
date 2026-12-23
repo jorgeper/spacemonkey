@@ -547,9 +547,9 @@ An app with a store from before it used the kit says where it is in `store`, and
 one that can meet the tables already there. `env` names the port variables when the app has its own.
 
 One app calls another on the same computer with `call({ name: "photos", port: 0 }, "album.list")`: the port is
-read from the other app's home, where installing wrote it, and `0` says that this app knows no usual one. When
+read from the other app's home, where the first install writes it, and `0` says that this app knows no usual one. When
 there is no core to ask, it refuses with a `CliError` whose `code` says why: `not_set_up` (the app has no home
-here), `no_port` (nothing names its port) or `not_running`. The sentence names the command that puts it right.
+here), `no_port` (nothing names its port) or `not_running`. The sentence says what puts it right.
 
 In an app's tests, `open(def, home)` is the app with no ports: `core.call(...)` for its methods and
 `fetch(request)` for what the page port would answer.
