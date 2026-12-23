@@ -43,6 +43,12 @@ test("an app writes its own section of config.toml, and no other", () => {
   setOwnConfig(photos, fresh, { title: 'Ada\'s "best"\n[network]', shared: false });
   expect(loadConfig(fresh).values).toEqual({ photos: { title: 'Ada\'s "best"\n[network]', shared: false } });
 
+  // A file with Windows line endings keeps them, on the lines around and on the new ones.
+  const windows = tmpHome('# mine\r\n[photos] # where\r\nfolders = [\r\n  "one",\r\n]\r\n\r\n[page]\r\nport = 4801');
+  setOwnConfig(photos, windows, { folders: ["two"], depth: 3 });
+  setOwnConfig({ name: "albums" }, windows, { depth: 1 });
+  expect(toml(windows)).toBe('# mine\r\n[photos] # where\r\nfolders = ["two"]\r\ndepth = 3\r\n\r\n[page]\r\nport = 4801\r\n\r\n[albums]\r\ndepth = 1\r\n');
+
   // The kit's sections are not to be had by an app's name or by a setting's.
   const before = toml(home);
   for (const name of ["core", "page", "network", "admin", "installer", "install"]) expect(() => setOwnConfig({ name }, home, { port: 1 })).toThrow("the kit's own section");

@@ -187,7 +187,7 @@ const tomlValue = (v: Exclude<Setting, null>): string => (Array.isArray(v) ? `[$
 function linesOf(lines: readonly string[], at: number): number {
   for (let n = 1; at + n <= lines.length; n++) {
     try {
-      Bun.TOML.parse(lines.slice(at, at + n).join("\n"));
+      Bun.TOML.parse(`${lines.slice(at, at + n).join("\n")}\n`);
       return n;
     } catch {
       // Not the whole of it yet.
@@ -198,13 +198,15 @@ function linesOf(lines: readonly string[], at: number): number {
 
 /** `before`, the text of a config.toml, with one setting written in it and every other line as it was. */
 function withSetting(before: string, section: string, key: string, value: Setting): string {
-  const lines = before.split(/\r?\n/);
-  const header = lines.findIndex((l) => new RegExp(`^\\s*\\[\\s*${section}\\s*\\]\\s*(#.*)?$`).test(l));
-  const entry = value === null ? null : `${key} = ${tomlValue(value)}`;
+  // A line keeps the ending it has, and a new one gets the file's: Windows' is a carriage return, then a newline.
+  const cr = before.includes("\r\n") ? "\r" : "";
+  const lines = (before === "" || before.endsWith("\n") ? before : `${before}${cr}\n`).split("\n");
+  const header = lines.findIndex((l) => new RegExp(`^\\s*\\[\\s*${section}\\s*\\]\\s*(#.*)?\\s*$`).test(l));
+  const entry = value === null ? null : `${key} = ${tomlValue(value)}${cr}`;
   if (header === -1) {
     if (entry === null) return before;
     while (lines.length > 0 && lines.at(-1)!.trim() === "") lines.pop();
-    lines.push(...(lines.length > 0 ? [""] : []), `[${section}]`, entry);
+    lines.push(...(lines.length > 0 ? [cr] : []), `[${section}]${cr}`, entry, "");
   } else {
     let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
     if (end === -1) end = lines.length;
@@ -216,7 +218,7 @@ function withSetting(before: string, section: string, key: string, value: Settin
       lines.splice(last, 0, entry);
     }
   }
-  return lines.join("\n").replace(/\n*$/, "\n");
+  return lines.join("\n");
 }
 
 /** The text of a home's config.toml; empty when there is none. */
