@@ -95,8 +95,8 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
 /**
  * Starts an app in `home`: takes the home's lock, opens the store, builds the page and listens on both
  * ports. Throws an `Error` whose message is for the person, with nothing to trace, when it cannot: the home
- * is not set up, its `config.toml` cannot be read, another core holds the lock, a port is taken. `as` is
- * passed to the page port (see `servePage`).
+ * is not set up, its `config.toml` cannot be read or the app says it is wrong, another core holds the lock, a
+ * port is taken. `as` is passed to the page port (see `servePage`).
  */
 export async function start(
   def: AppDef,
@@ -107,7 +107,7 @@ export async function start(
   const token = ownerToken(home, def.name);
   if (token === null || !existsSync(p.home)) throw new Error(`${titleOf(def)} is not set up here. Run \`${def.name} setup\`.`);
   // Settings that cannot be read are not taken for none: refused before the home's lock is taken.
-  const config = requireConfig(home);
+  const config = requireConfig(home, def);
   try {
     acquireLock(p.lock, { check: CORE_LOCK });
   } catch (e) {

@@ -201,8 +201,8 @@ function signInCommands(def: AppDef, home: string): Commands {
 /**
  * The commands that need no setting, by their first word, the app's own of that name included: asking how the
  * app is used, setting its home up, stopping it and whether it starts at sign-in. They are the way out of a
- * home whose `config.toml` cannot be read, where every other command refuses. `_facts` is asked of code
- * before it is installed.
+ * home whose `config.toml` cannot be read, or is wrong by the app's `configProblem`, where every other command
+ * refuses. `_facts` is asked of code before it is installed.
  */
 const NO_SETTINGS = new Set(["help", "--help", "-h", "version", "--version", "setup", "stop", "startup", "_facts"]);
 
@@ -222,7 +222,8 @@ function commandOf(commands: Commands, args: readonly string[]): { name: string;
  * before the kit's own: an app may have its own `help`, and `spacemonkey check` says when one takes the place of a
  * command that sets up, installs or runs the app. `--json` among a method's words prints its result as JSON.
  * Everything printed is made inert first (see `inert`): what is stored is never a terminal's instruction.
- * In a home whose `config.toml` cannot be read, only the commands that need no setting run (`NO_SETTINGS`).
+ * In a home whose `config.toml` cannot be read, or is wrong by the app's `configProblem`, only the commands
+ * that need no setting run (`NO_SETTINGS`).
  */
 export async function run(def: AppDef, args: readonly string[], given: Io, target: Target = {}, system?: Sys): Promise<number> {
   checkDef(def);
@@ -230,9 +231,10 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
   const home = target.home ?? homeDir(def.name);
   const io: Io = { ...given, out: (s) => given.out(inert(s)), err: (s) => given.err(inert(s)) };
   try {
-    // The one place a file that cannot be read is refused for the command line: before the app's own commands
-    // and the kit's, so that none stops, moves or asks anything on settings that would be a guess.
-    if (args[0] !== undefined && !NO_SETTINGS.has(args[0])) requireConfig(home);
+    // The one place a file that cannot be read, or that the app says is wrong, is refused for the command
+    // line: before the app's own commands and the kit's, so that none stops, moves or asks
+    // anything on settings that would be a guess.
+    if (args[0] !== undefined && !NO_SETTINGS.has(args[0])) requireConfig(home, def);
     const commands: Commands = { ...signInCommands(def, home), ...def.commands };
     const own = commandOf(commands, args);
     if (own !== null) {

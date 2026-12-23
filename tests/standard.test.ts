@@ -599,6 +599,60 @@ test("nothing is done in a home whose config.toml cannot be read, and what is wr
   expect(installation(notes, home)).toMatchObject({ address: "http://127.0.0.1:4991", ports: { core: 4990, page: 4991 } });
 });
 
+test("an app's own section that is wrong is refused as a file that cannot be read is", async () => {
+  const broken = '[core]\nport = 4990\n\n[notes]\nfolders = "one"\n';
+  const home = tmpHome(broken);
+  ensureToken(home, "notes");
+  const file = join(home, "config.toml");
+  const ran: string[] = [];
+  const notes: AppDef = {
+    name: "notes",
+    port: 4900,
+    methods: { "note.list": method({ about: "The notes.", run: () => [] }) },
+    commands: { tidy: { about: "Tidy the home.", run: () => ran.push("tidy") && 0 } },
+    // Said over two lines, as a validator's words can be.
+    configProblem: (config) => (Array.isArray((config.notes as { folders?: unknown } | undefined)?.folders ?? []) ? null : "`[notes] folders`\n  takes a list"),
+  };
+  const refusal = `${file} is wrong, so nothing was done (\`[notes] folders\` takes a list). Put the file right, then run this again.`;
+  const said: string[] = [];
+  const io = { out: (s: string) => void said.push(s), err: (s: string) => void said.push(s) };
+  const nowhere = new Proxy({ platform: "linux" } as Sys, {
+    get: (known, key) => {
+      if (key in known) return known[key as keyof Sys];
+      throw new Error(`the system was asked for ${String(key)}`);
+    },
+  });
+  const cli = (...args: string[]) => run(notes, args, io, { home }, nowhere);
+
+  for (const args of [["serve"], ["note", "list"], ["about"], ["mcp"], ["web", "link"], ["tidy"], ["install"], ["install", "--plan"], ["rollback"], ["start"], ["restart"], ["network", "local"]]) {
+    said.length = 0;
+    expect(await cli(...args)).toBe(1);
+    expect(said).toEqual([refusal]);
+  }
+  expect(ran).toEqual([]);
+
+  // From code as well, and before the store is made.
+  await expect(start(notes, home, { port: 0 })).rejects.toThrow(refusal);
+  await expect(open(notes, home)).rejects.toThrow(refusal);
+  await expect(call(notes, "note.list", {}, { home })).rejects.toThrow(refusal);
+  expect(() => events(notes, { home })).toThrow(refusal);
+  expect(existsSync(paths(home, "notes").db)).toBe(false);
+  expect(readFileSync(file, "utf8")).toBe(broken);
+
+  // The way out stays open, and the kit's own sections are still read.
+  for (const args of [["help"], ["version"], ["setup"], ["startup"], ["_facts"], ["stop"]]) expect(await cli(...args)).toBe(0);
+  expect(installation(notes, home).address).toBe("http://127.0.0.1:4991");
+
+  // A file that cannot be read is said to be that, and the app is not asked about it.
+  writeFileSync(file, "[notes\n");
+  await expect(open({ ...notes, configProblem: () => { throw new Error("asked"); } }, home)).rejects.toThrow("cannot be read");
+
+  // Put right, the app's own command runs.
+  writeFileSync(file, '[notes]\nfolders = ["one"]\n');
+  expect(await cli("tidy")).toBe(0);
+  expect(ran).toEqual(["tidy"]);
+});
+
 /** Notes with a setting kept to the administrator, and one an agent may read as well. */
 const kept = (): AppDef => {
   const folder = method({ about: "Where files are kept.", who: ["administrator"], run: () => "kept" });

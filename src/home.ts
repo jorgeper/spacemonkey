@@ -158,12 +158,18 @@ function parsed(home: string): { values: Record<string, unknown>; wrong: string 
  * and what is wrong in it. A file that cannot be read is never taken for an empty one: the ports, the network
  * and the person who installed the app would all be guessed, and the guess is another installation's. The
  * command line asks this once, before any command that needs a setting; starting a core and calling one ask
- * it themselves, for code that does either without the command line.
+ * it themselves, for code that does either without the command line. Those three give the `app`, whose own
+ * sections are then refused in the same way when it says they are wrong (`configProblem`).
  */
-export function requireConfig(home: string): Record<string, unknown> {
+export function requireConfig(home: string, app: Pick<AppDef, "configProblem"> = {}): Record<string, unknown> {
   const { values, wrong } = parsed(home);
-  if (wrong === null) return values;
-  throw new CliError(`${join(home, "config.toml")} cannot be read, so nothing was done (${wrong}). Put the file right, then run this again.`, "config");
+  const refusal = (state: string, why: string) =>
+    new CliError(`${join(home, "config.toml")} ${state}, so nothing was done (${why}). Put the file right, then run this again.`, "config");
+  if (wrong !== null) throw refusal("cannot be read", wrong);
+  const problem = app.configProblem?.(values) ?? null;
+  // The refusal is one line, however the app's own words are laid out.
+  if (problem !== null) throw refusal("is wrong", problem.trim().replace(/\s+/g, " "));
+  return values;
 }
 
 const tomlValue = (v: string | number | boolean | readonly string[]): string => (Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(", ")}]` : JSON.stringify(v));

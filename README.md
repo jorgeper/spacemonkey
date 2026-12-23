@@ -524,6 +524,24 @@ word, so the app can still be stopped. From code, `start`, `open` and `call` ref
 commands: it gives no address and no administrator. An app reading its own section with `loadConfig` gets no
 values and a `problem`; it need not check, since no core is started there and none of its commands is run.
 
+An app's own section can be wrong in a file that can be read. The app says so in `configProblem`, and the
+kit then refuses in the same way, with the same commands left running:
+
+```ts
+const own = z.object({ folders: z.array(z.string()) }).optional();
+
+await app({
+  name: "photos",
+  configProblem: (config) => (own.safeParse(config.photos).success ? null : "`[photos] folders` takes a list of folders"),
+  // …
+});
+```
+
+Every other command then says that the file, by its full path, is wrong, with those words. The app keeps no
+list of commands and prints no refusal. One that needs its section while it builds its definition takes a
+wrong one for an empty one there, so that `help` and `stop` still have a definition to run on.
+`installation()` answers as usual, since the kit's own sections can be read.
+
 An app with a store from before it used the kit says where it is in `store`, and makes its first migration
 one that can meet the tables already there. `env` names the port variables when the app has its own.
 

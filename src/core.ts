@@ -95,6 +95,14 @@ export type AppDef = {
    * (the core's) and `<NAME>_PAGE_PORT`.
    */
   env?: { port?: string; pagePort?: string };
+  /**
+   * What is wrong in the app's own sections of `config.toml`, in a few words for the person, or null when
+   * nothing is. Asked with the whole file as written, before anything is done with it. When something is
+   * wrong the kit refuses as it does for a file it cannot read: only `help`, `version`, `setup`, `stop` and
+   * `startup` run, and every other command names the file, says this and changes nothing. Those few still
+   * need the definition, so an app that reads its section to build it takes a wrong one for an empty one there.
+   */
+  configProblem?: (config: Record<string, unknown>) => string | null;
   /** The most a request to the app's own routes may carry, in bytes. Left out, 64 MB. A call is 1 MB at most. */
   maxBody?: number;
   /**
@@ -279,7 +287,7 @@ export class Core {
   ) {
     checkDef(def);
     this.hub = new Hub(def.personOf);
-    this.config = requireConfig(home);
+    this.config = requireConfig(home, def);
     this.db = openStore(def.store ?? paths(home, def.name).db, def.migrations);
     this.tokens = new Tokens(this.db, clock);
     this.table = { ...builtins(this, this.tokens), ...administration(), ...def.methods };

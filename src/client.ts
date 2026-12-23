@@ -1,3 +1,4 @@
+import type { AppDef } from "./core.ts";
 import { CliError } from "./errors.ts";
 import { envName, homeDir, type Named, ownerToken, paths, ports, readEnv, requireConfig, titleOf } from "./home.ts";
 
@@ -11,7 +12,7 @@ const CALL_TIMEOUT_MS = 60_000;
  */
 export type Target = { home?: string; port?: number; token?: string; page?: { address: string; bearer: string } };
 
-type App = Named & { port: number; pagePort?: number; env?: { port?: string; pagePort?: string } };
+type App = Named & Pick<AppDef, "port" | "pagePort" | "env" | "configProblem">;
 type Reply = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
 
 /** The core's port and the token to call it with. */
@@ -19,7 +20,7 @@ export function where(app: App, target: Target = {}): { port: number; token: str
   const home = target.home ?? homeDir(app.name);
   const token = target.token ?? ownerToken(home, app.name);
   if (!token) throw new CliError(`${titleOf(app)} is not set up here. Run \`${app.name} setup\`.`, "not_set_up");
-  return { port: target.port ?? ports(app.name, requireConfig(home), app).core, token };
+  return { port: target.port ?? ports(app.name, requireConfig(home, app), app).core, token };
 }
 
 async function postCore(app: App, path: "/rpc" | "/mcp", body: string, target: Target): Promise<unknown> {
