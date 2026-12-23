@@ -115,6 +115,9 @@ test("on macOS starting at sign-in is a file, written and taken away with the ru
     expect(startupState(app, home, sys)).toBe(false);
     expect(() => setStartup(app, home, sys, true)).toThrow("not installed");
     mkdirSync(join(home, "app"), { recursive: true });
+    // Refused by macOS, it is not left on.
+    expect(() => setStartup(app, home, { ...sys, run: () => ({ code: 125, stdout: "", stderr: "Domain does not support specified action\n" }) }, true)).toThrow("Domain does not support");
+    expect(existsSync(file)).toBe(false);
     setStartup(app, home, sys, true);
     expect(startupState(app, home, sys)).toBe(true);
     expect(readFileSync(file, "utf8")).toContain(`<key>PATH</key><string>${dirname(sys.bun)}${delimiter}`.replaceAll("&", "&amp;"));

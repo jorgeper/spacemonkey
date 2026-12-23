@@ -226,13 +226,14 @@ function launchAgentOn(name: string, sys: Sys): boolean {
 function setLaunchAgent(def: AppDef, home: string, sys: Sys, on: boolean): void {
   const file = launchAgentFile(def.name);
   if (!on) return rmSync(file, { force: true });
+  // First, so that when macOS refuses no file is left that would start the app all the same.
+  const enabled = launchctl(sys, "enable", `/${launchAgentLabel(def.name)}`);
+  if (enabled.code !== 0) throw new CliError(complaint(enabled) || `launchctl ended with ${enabled.code}`, "task");
   mkdirSync(dirname(file), { recursive: true });
   // The folder its output goes to: macOS makes the file and not the folder.
   mkdirSync(dirname(paths(home, def.name).out), { recursive: true });
   const path = [dirname(sys.bun), ...(process.env.PATH ?? "").split(delimiter), "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
   writeFileSync(file, launchAgentPlist(def, home, sys, [...new Set(path.filter((dir) => dir !== ""))].join(delimiter)), { mode: 0o644 });
-  const enabled = launchctl(sys, "enable", `/${launchAgentLabel(def.name)}`);
-  if (enabled.code !== 0) throw new CliError(complaint(enabled) || `launchctl ended with ${enabled.code}`, "task");
 }
 
 /** Whether the app starts when the person signs in. */
