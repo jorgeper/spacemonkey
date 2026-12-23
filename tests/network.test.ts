@@ -31,8 +31,10 @@ function fakeSys(answer: (argv: string[]) => Partial<Ran> | undefined, programs 
     kill: () => {},
     sleep: async () => {},
     portFree: () => true,
-    cwd: () => process.cwd(),
-    rename: () => {},
+    cwd: () => "C:\\Users\\ada",
+    rename: () => {
+      throw new Error("Nothing here renames through the system.");
+    },
     which: (name) => (programs.includes(name) ? name : null),
     command: () => null,
     ...more,

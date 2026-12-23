@@ -65,7 +65,10 @@ function git(sys: Sys, cwd: string, args: string[], env?: Record<string, string>
   return r.stdout.trim();
 }
 
-/** A rename that waits out a folder Windows has not let go of yet, just after its program stopped. */
+/**
+ * A rename that waits out a folder Windows has not let go of yet, just after its program stopped. One that
+ * cannot be made at all is said in a sentence, with what usually keeps a folder.
+ */
 async function move(sys: Sys, from: string, to: string): Promise<void> {
   for (let i = 0; ; i++) {
     try {
@@ -73,39 +76,80 @@ async function move(sys: Sys, from: string, to: string): Promise<void> {
       return;
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
-      if (i >= 40 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw e;
-      await sys.sleep(250);
+      if (i < 40 && (code === "EPERM" || code === "EBUSY" || code === "EACCES")) {
+        await sys.sleep(250);
+        continue;
+      }
+      throw new CliError(`${from} could not be moved${code === undefined ? "" : ` (${code})`}: something has it open, a shell standing in it or a program reading it. Close that, then run this again.`, "not_moved");
     }
   }
 }
 
 /**
- * Makes each move in turn. When one cannot be made, those made before it are taken back, the last first, so
- * that every folder is where it was, and the one that could not be moved is said.
+ * What a command has done since it stopped the app, each thing with how it is taken back. `back` takes all
+ * of it back, the last first, and gives what could not be: one thing that will not go back never keeps the
+ * rest from going back.
  */
-async function moveAll(sys: Sys, steps: readonly (readonly [from: string, to: string])[]): Promise<void> {
-  const made: (readonly [string, string])[] = [];
-  for (const step of steps) {
+type Journal = { did(what: string, undo: () => unknown): void; back(): Promise<string[]> };
+
+function journal(): Journal {
+  const done: { what: string; undo: () => unknown }[] = [];
+  return {
+    did: (what, undo) => void done.push({ what, undo }),
+    async back() {
+      const left: string[] = [];
+      for (const { what, undo } of done.splice(0).reverse()) {
+        try {
+          await undo();
+        } catch (e) {
+          left.push(`${what} (${e instanceof Error ? e.message : String(e)})`);
+        }
+      }
+      return left;
+    },
+  };
+}
+
+/** A move written in the journal, to be made the other way when what follows it fails. */
+async function moveIn(done: Journal, sys: Sys, from: string, to: string): Promise<void> {
+  await move(sys, from, to);
+  done.did(`${from}, which is now ${to}`, () => move(sys, to, from));
+}
+
+/**
+ * After something failed while the app was stopped: takes back what was done, starts the app again when it
+ * ran, and says how things stand, never more than is so. `outcome` is the sentence up to the build the app
+ * is on (`… was not installed, so notes is still on`); with no build, nothing ran here before. The exit code.
+ */
+async function backOut(def: AppDef, home: string, sys: Sys, io: Io, done: Journal, outcome: string, on: Build | null, running: boolean, e: unknown): Promise<number> {
+  const said = (x: unknown) => (x instanceof Error ? x.message : String(x));
+  const left = await done.back();
+  let now = "";
+  if (running) {
     try {
-      await move(sys, step[0], step[1]);
-      made.push(step);
-    } catch (e) {
-      for (const [from, to] of made.reverse()) await move(sys, to, from).catch(() => {});
-      const code = (e as NodeJS.ErrnoException).code;
-      throw new CliError(`${step[0]} could not be moved${code === undefined ? "" : ` (${code})`}: something has it open, a shell standing in it or a program reading it. Close that, then run this again.`, "not_moved");
+      await startApp(def, home, sys);
+      now = " and running";
+    } catch (again) {
+      now = `, but it did not start again: start it with \`${def.name} start\`. ${said(again)}`;
     }
   }
+  io.err(on === null ? `${outcome}.` : `${outcome} ${buildWords(on)}${now}${now.endsWith(".") ? "" : "."}`);
+  if (left.length > 0) io.err(`Not everything could be put back as it was: ${left.join("; ")}.`);
+  io.err(said(e));
+  return 1;
 }
 
 /**
- * Refuses when the command is typed in a folder it is about to move. Where the system does not let go of a
- * folder someone stands in, the move would fail once the app was stopped.
+ * Refuses a command typed in a folder it moves. Windows does not let go of a folder someone stands in, so
+ * the move would fail once the app was stopped; where the system does let go, nothing is refused.
  */
-function notStandingIn(def: AppDef, home: string, sys: Sys, command: string): void {
+function requireElsewhere(def: AppDef, home: string, sys: Sys, command: "install" | "rollback"): void {
+  if (sys.platform !== "win32") return;
   const p = paths(home, def.name);
   const here = sys.cwd();
-  const moved = [p.app, p.previous, p.next].find((dir) => within(dir, here));
-  if (moved !== undefined) throw new CliError(`Run \`${def.name} ${command}\` from another folder: this one is in ${moved}, which it moves. Nothing was changed.`, "standing_in");
+  // The copies change places, and the data's folder is moved aside when saved data is put back.
+  const inTheWay = [p.app, p.previous, p.next, join(home, "state")].find((dir) => within(dir, here));
+  if (inTheWay !== undefined) throw new CliError(`Run \`${def.name} ${command}\` from another folder: this one is in ${inTheWay}, which it moves. Nothing was changed.`, "standing_in");
 }
 
 const VERSION = /^v?(\d+\.\d+\.\d+)$/;
@@ -261,22 +305,41 @@ function saveData(home: string, name: string, store: string | null, label: strin
   return dir;
 }
 
-/** Puts saved data back. What is there now is kept beside it, in a folder of `backups` named `…-replaced`. */
-async function putBack(home: string, name: string, sys: Sys, backup: string, store: string | null): Promise<string> {
+/**
+ * Puts saved data back. What is there now is kept beside it, in a folder of `backups` named `…-replaced`.
+ * Each step is written in `done`: taken back, the data is what it was before this, and the folder is gone.
+ */
+async function putBack(home: string, name: string, sys: Sys, backup: string, store: string | null, done: Journal): Promise<string> {
   const p = paths(home, name);
   const replaced = join(p.backups, `${stamp()}-replaced`);
+  const state = join(home, "state");
   mkdirSync(replaced, { recursive: true, mode: 0o700 });
-  await move(sys, join(home, "state"), join(replaced, "state"));
-  cpSync(join(backup, "state"), join(home, "state"), { recursive: true, preserveTimestamps: true });
+  done.did(`the folder ${replaced}`, () => rmSync(replaced, { recursive: true, force: true }));
+  await moveIn(done, sys, state, join(replaced, "state"));
+  done.did(`the data put in ${state}`, () => rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+  cpSync(join(backup, "state"), state, { recursive: true, preserveTimestamps: true });
   if (store !== null && existsSync(join(backup, "store"))) {
     mkdirSync(join(replaced, "store"));
     for (const end of ["", "-wal", "-shm"]) {
-      if (existsSync(store + end)) await move(sys, store + end, join(replaced, "store", basename(store) + end));
+      if (existsSync(store + end)) await moveIn(done, sys, store + end, join(replaced, "store", basename(store) + end));
       const saved = join(backup, "store", basename(store) + end);
-      if (existsSync(saved)) copyFileSync(saved, store + end);
+      if (!existsSync(saved)) continue;
+      done.did(`the data put in ${store + end}`, () => rmSync(store + end, { force: true }));
+      copyFileSync(saved, store + end);
     }
   }
   return replaced;
+}
+
+/** The same, as one thing done or not done at all: for where it is itself the taking back of something. */
+async function putBackWhole(home: string, name: string, sys: Sys, backup: string, store: string | null): Promise<void> {
+  const own = journal();
+  try {
+    await putBack(home, name, sys, backup, store, own);
+  } catch (e) {
+    await own.back();
+    throw e;
+  }
 }
 
 /** The ports to run on: the ones set, or, when another program has one of them, the next pair that is free. */
@@ -340,7 +403,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   // From a checkout: the worktree it is, or `main` from the main checkout. From the installed copy, it must be said.
   const source: Source | null = asked.source ?? (at.installed ? null : at.checkout === at.main ? { kind: "main" } : { kind: "worktree" });
   if (source === null) throw usageError(`Say what to install: \`${def.name} install main\`, or \`${def.name} install release\` for the newest release.`);
-  if (!asked.plan) notStandingIn(def, home, sys, "install");
+  if (!asked.plan) requireElsewhere(def, home, sys, "install");
   const before = readInstalled(home, def.name);
   const first = !existsSync(p.app);
   // Asked before anything is fetched: when it cannot be told whether the app runs, nothing is begun.
@@ -393,57 +456,48 @@ export async function install(def: AppDef, home: string, args: readonly string[]
     io.out(`Stopping ${def.name}…`);
     await stopApp(def, home, sys);
   }
+  // From here until the new build answers, the app is stopped. Whatever fails, what was done is taken back,
+  // the app is started again when it ran, and what is said is how things then stand.
+  const done = journal();
+  const was = first ? null : (before?.build ?? readBuild(p.app));
   let saved: string | null = null;
-  if (backup) {
-    saved = saveData(home, def.name, store, "before-install");
-    io.out(`The data's tables change with this build: the data as it is now is saved in ${saved}.`);
-  }
-  const configBefore = existsSync(p.config) ? readFileSync(p.config, "utf8") : null;
-  const free = freePorts(def, home, sys);
-  if (free.moved || first) {
-    setConfig(home, "core", "port", free.core);
-    setConfig(home, "page", "port", free.page);
-    if (free.moved) io.out(`Ports ${configured.core} and ${configured.page} are taken on this computer: ${def.name} now uses ${free.core} and ${free.page}.`);
-  }
-  ensureInstaller(home);
-
-  rmSync(p.previous + ".old", { recursive: true, force: true });
+  let begun = false;
+  let free: ReturnType<typeof freePorts>;
   try {
-    await moveAll(sys, [...(existsSync(p.previous) && !first ? [[p.previous, p.previous + ".old"] as const] : []), ...(first ? [] : [[p.app, p.previous] as const]), [p.next, p.app]]);
-  } catch (e) {
-    // Nothing was put in place: the copy that ran is where it was, on the ports it had, and runs again when it did.
-    rmSync(p.next, { recursive: true, force: true });
-    if (free.moved && configBefore !== null) writeFileSync(p.config, configBefore, { mode: 0o600 });
-    if (running) await startApp(def, home, sys).catch(() => {});
-    io.err(`${buildWords(build)} was not installed${first ? "" : `, so ${def.name} is still on ${buildWords(before?.build ?? readBuild(p.app))}${running ? " and running" : ""}`}.`);
-    io.err(e instanceof Error ? e.message : String(e));
-    return 1;
-  }
+    // The copy made ready goes last of all: by then the copy that did not start is back in its place.
+    done.did(`the copy in ${p.next}`, () => rmSync(p.next, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+    if (backup) {
+      const copy = saveData(home, def.name, store, "before-install");
+      saved = copy;
+      io.out(`The data's tables change with this build: the data as it is now is saved in ${copy}.`);
+      // A build that was started may have changed the tables: the data goes back from the copy, which is
+      // kept. One that never was leaves the data as the copy has it, and the copy is not left lying.
+      done.did("the data as it was", () => (begun ? putBackWhole(home, def.name, sys, copy, store) : rmSync(copy, { recursive: true, force: true })));
+    }
+    const configBefore = existsSync(p.config) ? readFileSync(p.config, "utf8") : null;
+    free = freePorts(def, home, sys);
+    if (free.moved || first) {
+      // Ports moved for this build go back with it.
+      if (free.moved && configBefore !== null) done.did("the ports in config.toml", () => writeFileSync(p.config, configBefore, { mode: 0o600 }));
+      setConfig(home, "core", "port", free.core);
+      setConfig(home, "page", "port", free.page);
+      if (free.moved) io.out(`Ports ${configured.core} and ${configured.page} are taken on this computer: ${def.name} now uses ${free.core} and ${free.page}.`);
+    }
+    ensureInstaller(home);
 
-  io.out(`Starting ${buildWords(build)}…`);
-  try {
+    rmSync(p.previous + ".old", { recursive: true, force: true });
+    if (existsSync(p.previous) && !first) await moveIn(done, sys, p.previous, p.previous + ".old");
+    if (!first) await moveIn(done, sys, p.app, p.previous);
+    await moveIn(done, sys, p.next, p.app);
+
+    io.out(`Starting ${buildWords(build)}…`);
+    begun = true;
     const about = await startApp(def, home, sys);
     if (!sameBuild(about.build, build)) throw new CliError(`What answers is ${JSON.stringify(about.build)}, not the build just installed.`, "install");
   } catch (e) {
-    // Back to how it was: the copy before, the data before, and running when it was.
-    await stopApp(def, home, sys).catch(() => {});
-    rmSync(p.next, { recursive: true, force: true });
-    if (!first) {
-      await move(sys, p.app, p.next);
-      await move(sys, p.previous, p.app);
-      if (existsSync(p.previous + ".old")) await move(sys, p.previous + ".old", p.previous);
-      rmSync(p.next, { recursive: true, force: true });
-      if (saved !== null) await putBack(home, def.name, sys, saved, store);
-      if (running) await startApp(def, home, sys).catch(() => {});
-    } else {
-      // Nothing ran here before: the copy that does not start is not left to be taken for one that did.
-      rmSync(p.app, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
-    }
-    // Ports moved for this build go back with it.
-    if (free.moved && configBefore !== null) writeFileSync(p.config, configBefore, { mode: 0o600 });
-    io.err(`${buildWords(build)} did not start${first ? "" : `, so ${def.name} is back on ${buildWords(before?.build ?? readBuild(p.app))}${running ? " and running" : ""}`}.`);
-    io.err(e instanceof Error ? e.message : String(e));
-    return 1;
+    if (begun) await stopApp(def, home, sys).catch(() => {});
+    const outcome = `${buildWords(build)} ${begun ? "did not start" : "was not installed"}`;
+    return await backOut(def, home, sys, io, done, was === null ? outcome : `${outcome}, so ${def.name} is ${begun ? "back" : "still"} on`, was, running, e);
   }
   rmSync(p.previous + ".old", { recursive: true, force: true });
   const previous = first ? null : (before?.build ?? readBuild(p.previous));
@@ -488,7 +542,7 @@ export async function rollback(def: AppDef, home: string, args: readonly string[
   if (args.some((a) => a !== "--keep-data")) throw usageError(`Use it as: ${def.name} rollback [--keep-data]`);
   const p = paths(home, def.name);
   if (!existsSync(p.previous)) throw new CliError(`There is no build before this one to go back to.`, "rollback");
-  notStandingIn(def, home, sys, "rollback");
+  requireElsewhere(def, home, sys, "rollback");
   const before = readInstalled(home, def.name);
   const from = before?.build ?? readBuild(p.app);
   const to = before?.previous ?? readBuild(p.previous);
@@ -502,41 +556,35 @@ export async function rollback(def: AppDef, home: string, args: readonly string[
     throw new CliError(`${buildWords(to)} cannot read the data as it is now (its tables were changed since), and no copy of the data from before was kept${before?.backup != null && args.includes("--keep-data") ? ": leave out --keep-data to go back to the copy saved at the install" : ""}.`, "rollback");
   }
   const running = await stopApp(def, home, sys);
-  // Going forward again to a build that changes the tables: the data is saved first, as an install does.
-  const saved = restore === null && knows !== null && had !== null && knows.migrations > had ? saveData(home, def.name, store, "before-install") : null;
-  if (saved !== null) io.out(`The data's tables change with ${buildWords(to)}: the data as it is now is saved in ${saved}.`);
-  // The two copies change places, so the same command goes forward again.
-  rmSync(p.next, { recursive: true, force: true });
+  // From here until the copy gone back to answers, the app is stopped. Whatever fails, what was done is
+  // taken back, the app is started again when it ran, and what is said is how things then stand.
+  const done = journal();
+  let saved: string | null = null;
+  let begun = false;
   try {
-    await moveAll(sys, [[p.app, p.next], [p.previous, p.app], [p.next, p.previous]]);
-  } catch (e) {
-    // Neither copy changed places: the app runs again when it did, on the build it was on.
-    if (running) await startApp(def, home, sys).catch(() => {});
-    io.err(`${buildWords(to)} was not gone back to, so ${def.name} is still on ${buildWords(from)}${running ? " and running" : ""}.`);
-    io.err(e instanceof Error ? e.message : String(e));
-    return 1;
-  }
-  let replaced: string | null = null;
-  if (restore !== null) {
-    replaced = await putBack(home, def.name, sys, restore, store);
-    io.out(`The data is as it was before ${buildWords(from)} was installed. What was there since is kept in ${replaced}.`);
-  }
-  // Going back is an install of the copy before: it is started and asked, whether or not the app was running.
-  try {
+    // Going forward again to a build that changes the tables: the data is saved first, as an install does.
+    if (restore === null && knows !== null && had !== null && knows.migrations > had) {
+      const copy = saveData(home, def.name, store, "before-install");
+      saved = copy;
+      io.out(`The data's tables change with ${buildWords(to)}: the data as it is now is saved in ${copy}.`);
+      done.did("the data as it was", () => (begun ? putBackWhole(home, def.name, sys, copy, store) : rmSync(copy, { recursive: true, force: true })));
+    }
+    // The two copies change places, so the same command goes forward again.
+    rmSync(p.next, { recursive: true, force: true });
+    await moveIn(done, sys, p.app, p.next);
+    await moveIn(done, sys, p.previous, p.app);
+    await moveIn(done, sys, p.next, p.previous);
+    if (restore !== null) {
+      const replaced = await putBack(home, def.name, sys, restore, store, done);
+      io.out(`The data is as it was before ${buildWords(from)} was installed. What was there since is kept in ${replaced}.`);
+    }
+    // Going back is an install of the copy before: it is started and asked, whether or not the app was running.
+    begun = true;
     const about = await startApp(def, home, sys);
     if (!sameBuild(about.build, to)) throw new CliError(`What answers is ${JSON.stringify(about.build)}, not ${buildWords(to)}.`, "rollback");
   } catch (e) {
-    // It does not start: the two copies and the data go back to how they were a moment ago.
-    await stopApp(def, home, sys).catch(() => {});
-    await move(sys, p.app, p.next);
-    await move(sys, p.previous, p.app);
-    await move(sys, p.next, p.previous);
-    const undo = replaced ?? saved;
-    if (undo !== null) await putBack(home, def.name, sys, undo, store);
-    if (running) await startApp(def, home, sys).catch(() => {});
-    io.err(`${buildWords(to)} did not start, so ${def.name} is still on ${buildWords(from)}${running ? " and running" : ""}.`);
-    io.err(e instanceof Error ? e.message : String(e));
-    return 1;
+    if (begun) await stopApp(def, home, sys).catch(() => {});
+    return await backOut(def, home, sys, io, done, `${buildWords(to)} ${begun ? "did not start" : "was not gone back to"}, so ${def.name} is still on`, from, running, e);
   }
   writeFileSync(p.installed, `${JSON.stringify({ source: before?.source ?? null, origin: before?.origin ?? null, build: to, previous: from, backup: saved, store: knows?.store ?? store } satisfies Installed, null, 2)}\n`);
   writeCommand(def, home, sys);

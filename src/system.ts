@@ -1,9 +1,9 @@
 // Everything installing, starting and the network commands do to the computer goes through a `Sys`, so the
 // tests start no program, register no task and write no command.
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, renameSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, realpathSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { systemProc, type ProcInfo } from "./lock.ts";
 
 /** What a program that was run to its end said. */
@@ -51,10 +51,19 @@ export const samePath = (a: string, b: string) => {
   return process.platform === "win32" ? x.toLowerCase() === y.toLowerCase() : x === y;
 };
 
-/** Whether `path` is the folder `dir` or anywhere inside it. */
+/** A path as the system knows the place, through whatever links lead there; as written when nothing is there. */
+const place = (path: string): string => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return resolve(path);
+  }
+};
+
+/** Whether `path` is the folder `dir` or anywhere inside it, by whatever links either is reached. */
 export const within = (dir: string, path: string): boolean => {
-  const from = relative(resolve(dir), resolve(path));
-  return from === "" || (!from.startsWith("..") && !isAbsolute(from));
+  const inside = relative(place(dir), place(path));
+  return inside === "" || (inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside));
 };
 
 /** Whether `home` is where the app `name` lives when nothing says otherwise: only that one gets a command and a start at sign-in. */
