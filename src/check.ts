@@ -187,6 +187,13 @@ const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[
     fix: "Remove it and the refusal it is for, and say what is wrong in the app's section of config.toml in `configProblem`.",
   },
   {
+    id: "own-config",
+    // The file named where it is written to; what is written may name it, in a page or a message.
+    pattern: /\b(?:(?:write|append)File(?:Sync)?|Bun\.write)\(\s*(?:(?:(?:[\w$]+\.)*(?:join|resolve)\([^()]*?)?["'`][^"'`\n]*\bconfig\.toml["'`]|paths\([^()]*\)\.config\b)/,
+    says: "writes config.toml itself",
+    fix: "Remove it, and write the app's own section with `setOwnConfig()` from `spacemonkey`; the kit writes its own.",
+  },
+  {
     id: "linux",
     pattern: /\bsystemctl\b|\bsystemd\b|\[Unit\]/,
     says: "has a Linux install",

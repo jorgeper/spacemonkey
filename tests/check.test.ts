@@ -119,6 +119,21 @@ test("a copy of the kit's list of commands that run without settings is found, a
   expect(check(dir).findings.map((f) => `${f.id}: ${f.says}`)).toEqual(["own-refusal: It keeps a copy of the kit's list of commands that run without settings (`src/config.ts`)."]);
 });
 
+test("an app that writes config.toml itself is found, and one that uses the kit or only names the file is not", () => {
+  const dir = fresh();
+  const writes = [
+    'writeFileSync(join(home, "config.toml"), "[photos]\\n")',
+    "await Bun.write(`${home}/config.toml`, text)",
+    'appendFileSync(\n  paths(home, "photos").config,\n  text,\n)',
+  ];
+  for (const write of writes) {
+    put(dir, "src/keep.ts", `export const keep = async (home: string, text: string) => { ${write}; };\n`);
+    expect(check(dir).findings.map((f) => `${f.id}: ${f.says}`)).toEqual(["own-config: It writes config.toml itself (`src/keep.ts`)."]);
+  }
+  put(dir, "src/keep.ts", 'export const keep = (home: string) => { setOwnConfig({ name: "photos" }, home, { depth: 1 }); writeFileSync(join(home, "note.txt"), "config.toml"); readFileSync(join(home, "config.toml")); };\n');
+  expect(ids(dir)).toEqual([]);
+});
+
 test("a launcher in bin is found, and what is no launcher there is not", () => {
   const dir = fresh();
   put(dir, "bin/photos.cmd", '@echo off\r\nbun "%~dp0..\\src\\main.ts" %*\r\n');
