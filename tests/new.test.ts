@@ -53,6 +53,16 @@ test("a new app is whole: what its repo says about itself, its icons, and the lo
   for (const file of ["icon.svg", "apple-touch-icon.png", "manifest.webmanifest"]) expect(read(dir, "src/web/index.html")).toContain(file);
 });
 
+test("a new app's style writes out no colour and no size: each is one of Tofu's tokens", () => {
+  const dir = scaffold("photo-box", join(tmpEmptyDir(), "photo-box"));
+  const style = read(dir, "src/web/app.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  expect(style).not.toMatch(/\d(?:px|r?em|ch|v[wh])\b|#[0-9a-f]{3,8}\s*;|\brgba?\(/i);
+  const tokens = readFileSync(join(import.meta.dir, "..", "node_modules/tofu/src/tokens.css"), "utf8");
+  const used = [...style.matchAll(/var\((--t-[\w-]+)/g)].map((m) => m[1]!);
+  expect(used).not.toEqual([]);
+  for (const token of used) expect(tokens).toContain(`${token}:`);
+});
+
 test("an app's first icons are its first letter, on a colour from its name", () => {
   expect(colorFor("photos")).toBe(colorFor("photos"));
   const icons = firstIcons("photos");

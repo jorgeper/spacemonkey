@@ -7,7 +7,7 @@
       "dependencies": {
         "@cedar-policy/cedar-wasm": "4.16.0",
         "@node-oauth/oauth2-server": "5.3.1",
-        "tofu": "github:jorgeper/tofu#v0.33.0",
+        "tofu": "github:jorgeper/tofu#v0.34.0",
         "zod": "^4",
       },
       "devDependencies": {
@@ -81,7 +81,7 @@
 
     "safe-buffer": ["safe-buffer@5.1.2", "", {}, "sha512-Gd2UZBJDkXlY7GbJxfsE8/nvKkUEU1G38c1siN6QP6a9PT9MmHB8GnpscSmMJSoF8LOIrt8ud/wPtojys4G6+g=="],
 
-    "tofu": ["tofu@github:jorgeper/tofu#29b1e5a", {}, "jorgeper-tofu-29b1e5a", "sha512-67OuME13yOCicZI7hizJ4HTtrVjZQ7QGaFQbXFOlM17NTL9hZHNvaOe+lxr8A2WwGYc1x0fdayBDDe0E5FRhTg=="],
+    "tofu": ["tofu@github:jorgeper/tofu#c65db52", {}, "jorgeper-tofu-c65db52", "sha512-CAj7WNnbyHuLwVpQcm3CYyDLUZBckxx3BVY42G6AJ25CV9fgWunjG9Wz2xBSyxHs1JKHBsPcbGO6HJv8sSO+KA=="],
 
     "type-is": ["type-is@2.1.0", "", { "dependencies": { "content-type": "^2.0.0", "media-typer": "^1.1.0", "mime-types": "^3.0.0" } }, "sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA=="],
 

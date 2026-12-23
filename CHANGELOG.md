@@ -16,6 +16,8 @@
 
 ### Changed
 
+- A new app starts on Tofu 0.34.0, and the kit uses it too, so `spacemonkey check` says so of an app on an older one (`look-behind`).
+- The rule that no size is written out in an app can be kept: Tofu 0.34.0 has tokens for how wide a small thing is (`--t-short-w`, `--t-label-w`, `--t-note-w`, `--t-cell-w`), and the rules name them, say what to do when none is near, and say that `spacemonkey check` does not look for a colour, a size or a font written out. A new app's own style no longer writes one.
 - The rules say which file names are only a new app's: `src/main.ts`, `src/app.ts`, `src/methods.ts`, and the page's `app.ts` and `app.css`. An app that has the same things under other names keeps them, and `spacemonkey check` says nothing of it, as before.
 
 ### Fixed
