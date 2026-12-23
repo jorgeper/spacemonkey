@@ -256,13 +256,17 @@ export type Installer = { id: string; names: string[] };
 
 const lower = (v: unknown): string => (typeof v === "string" ? v.trim().toLowerCase() : "");
 
+/** What config.toml says under `[installer]`; empty when it says nothing there. */
+const installerSection = (config: Record<string, unknown>): Record<string, unknown> =>
+  typeof config.installer === "object" && config.installer !== null ? (config.installer as Record<string, unknown>) : {};
+
 /**
  * Who the installer is, as `[installer]` in config.toml says. In a home where that is not written yet, what
  * `ensureInstaller` would write: the administrator's login when one is recorded (the kit records the
  * installer's own there, when the app goes on a tailnet), else the account this runs under.
  */
 export function installerOf(config: Record<string, unknown>): Installer {
-  const said = typeof config.installer === "object" && config.installer !== null ? (config.installer as Record<string, unknown>) : {};
+  const said = installerSection(config);
   const admin = adminLogin(config);
   const id = lower(said.id) || admin || installer();
   const names = Array.isArray(said.names) ? said.names.map(lower) : [installer(), admin ?? ""];
@@ -270,8 +274,7 @@ export function installerOf(config: Record<string, unknown>): Installer {
 }
 
 /** Whether config.toml says who the installer is already: the id there is never written a second time. */
-export const installerWritten = (config: Record<string, unknown>): boolean =>
-  typeof config.installer === "object" && config.installer !== null && lower((config.installer as Record<string, unknown>).id) !== "";
+export const installerWritten = (config: Record<string, unknown>): boolean => lower(installerSection(config).id) !== "";
 
 /** `login` as the app knows that person: the installer's id for any of the installer's names, else as it is. */
 export const asInstaller = (who: Installer, login: string): string => (who.names.includes(login.trim().toLowerCase()) ? who.id : login);
@@ -284,7 +287,7 @@ export const asInstaller = (who: Installer, login: string): string => (who.names
 export function ensureInstaller(home: string, also = ""): Installer {
   const config = requireConfig(home);
   const who = installerOf(config);
-  const said = typeof config.installer === "object" && config.installer !== null ? (config.installer as Record<string, unknown>) : {};
+  const said = installerSection(config);
   const names = [...new Set([...who.names, also.trim().toLowerCase()])].filter((n) => n !== "");
   if (!installerWritten(config)) setConfig(home, "installer", "id", who.id);
   if (!Array.isArray(said.names) || names.length !== who.names.length) setConfig(home, "installer", "names", names);
