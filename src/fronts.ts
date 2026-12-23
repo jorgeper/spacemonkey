@@ -10,7 +10,7 @@ import { noOnePage, type SignIn } from "./signin.ts";
 import { RpcError } from "./errors.ts";
 import type { Log } from "./log.ts";
 import { reply as mcpReply, type Server as McpServer, toolsOf } from "./mcp.ts";
-import type { Caller } from "./methods.ts";
+import { ADMINISTRATOR, type Caller } from "./methods.ts";
 import type { Page } from "./page.ts";
 import { type RouteSocketData, routeSocket, type SocketHandlers } from "./sockets.ts";
 
@@ -328,8 +328,9 @@ export function pageRoute(
   const callerOf = async (req: Request): Promise<Caller | null> => {
     const person = (await (core.def.identify ?? opts.identify)?.(req)) ?? (opts.as === undefined ? null : { id: opts.as, role: "member", name: opts.as });
     if (person === null) return null;
-    // Whatever `identify` answers, a person is never the owner or an agent: those hold a token.
-    if (person.role === "owner" || person.role === "agent" || person.role === "*") return null;
+    // Whatever `identify` answers, a person is never the owner or an agent: those hold a token. Nor is
+    // "administrator" a role: the core says who administers the app.
+    if (person.role === "owner" || person.role === "agent" || person.role === "*" || person.role === ADMINISTRATOR) return null;
     return { kind: "person", person };
   };
 

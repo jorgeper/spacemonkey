@@ -54,6 +54,12 @@ test("an API that only grew breaks nothing", () => {
 test("a method that went away, closed to a role, or with another tool name breaks its callers", () => {
   expect(against({})).toEqual(["album.create is gone."]);
   expect(against({ "album.create": create({ who: ["agent"] }) })).toEqual(['album.create: "member" may no longer call it.']);
+  // Kept to the administrator, a method is closed to every other member; the file says who it is for.
+  expect(against({ "album.create": create({ who: ["administrator", "agent"] }) })).toEqual(['album.create: "member" may no longer call it.']);
+  const kept = apiOf(app({ "album.create": create({ who: ["administrator"] }) }));
+  expect(kept.methods["album.create"]!.who).toEqual(["administrator"]);
+  expect(kept.methods["admin.change"]!.who).toEqual(["administrator"]);
+  expect(breaks(kept, apiOf(app({ "album.create": create({ who: ["agent"] }) })))).toEqual(["album.create: the administrator may no longer call it."]);
   expect(against({ "album.create": create({ tool: "make_album" }) })).toEqual(['album.create: its tool was "album_create" and is now "make_album".']);
 });
 

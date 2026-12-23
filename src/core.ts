@@ -360,13 +360,12 @@ export class Core {
 
   /** Checks and runs one method, its events and ends kept in `pending`; a method it calls shares them. */
   private run(caller: Caller, name: string, params: unknown, pending: Pending[]): unknown {
-    if(name.startsWith("admin.") && !this.access.admin(caller)) deny();
     const candidate=Object.hasOwn(this.table,name)?this.table[name]:undefined;
     if (candidate && !this.access.visible(caller,candidate)) {
       this.access.audit(caller,name,"-","no eligible resource or grant");
       deny();
     }
-    const { method: m, input } = resolve(this.table, caller, name, params, this.def.refused);
+    const { method: m, input } = resolve(this.table, caller, name, params, this.def.refused, (c) => this.access.admin(c));
     const ctx: Ctx = {
       caller,
       access:this.access,

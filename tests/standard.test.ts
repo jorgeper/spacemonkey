@@ -598,3 +598,46 @@ test("nothing is done in a home whose config.toml cannot be read, and what is wr
   writeFileSync(file, '[core]\nport = 4990\n');
   expect(installation(notes, home)).toMatchObject({ address: "http://127.0.0.1:4991", ports: { core: 4990, page: 4991 } });
 });
+
+test('a method with "administrator" in who is the administrator\'s and the owner\'s, and the catalog says so', async () => {
+  const folder = method({ about: "Where files are kept.", who: ["administrator"], run: () => "kept" });
+  const both = method({ about: "The schedule.", who: ["administrator", "agent"], run: () => "weekly" });
+  const def = notes({ methods: { ...notes().methods, "folder.show": folder, "schedule.show": both } });
+  const app = await open(def, tmpHome('[network]\nmode = "tailscale"\nhost = "notes.example.ts.net"\n[admin]\nlogin = "ada@example.net"\n'));
+  const host = "https://notes.example.ts.net";
+  const as = (login: string) => ({ "tailscale-user-login": login, host: "notes.example.ts.net" });
+  const person = (id: string, more: object = {}): Caller => ({ kind: "person", person: { id, role: "member" }, ...more });
+  try {
+    expect((await (await app.fetch(rpc(host, "folder.show", as("ada@example.net")))).json()).result).toBe("kept");
+    expect((await (await app.fetch(rpc(host, "folder.show", as("guy@example.net")))).json()).error.code).toBe("forbidden");
+    expect(await app.core.call(OWNER, "folder.show", {})).toBe("kept");
+    await expect(app.core.call({ kind: "agent", name: "helper" }, "folder.show", {})).rejects.toMatchObject({ code: "forbidden" });
+    expect(await app.core.call({ kind: "agent", name: "helper" }, "schedule.show", {})).toBe("weekly");
+    // Not by the word as a role, and not through a connected app acting for the administrator.
+    await expect(app.core.call({ kind: "person", person: { id: "guy@example.net", role: "administrator" } }, "folder.show", {})).rejects.toMatchObject({ code: "forbidden" });
+    await expect(app.core.call(person("ada@example.net", { grant: "g1" }), "folder.show", {})).rejects.toMatchObject({ code: "forbidden" });
+    // What the member may call is as before.
+    expect((await (await app.fetch(rpc(host, "note.list", as("guy@example.net")))).json()).result).toEqual([]);
+    const seen = (await app.core.call(person("ada@example.net"), "admin.inspect", {})) as { methods: { name: string; who: string[] }[] };
+    const who = (name: string) => seen.methods.find((m) => m.name === name)?.who;
+    expect(who("folder.show")).toEqual(["administrator"]);
+    expect(who("admin.change")).toEqual(["administrator"]);
+  } finally {
+    app.stop();
+  }
+  // With no administrator named, the method is the owner's alone.
+  const unnamed = await open(def, tmpHome('[network]\nmode = "tailscale"\n'));
+  try {
+    expect((await (await unnamed.fetch(rpc(host, "folder.show", as("ada@example.net")))).json()).error.code).toBe("forbidden");
+    expect(await unnamed.core.call(OWNER, "folder.show", {})).toBe("kept");
+  } finally {
+    unnamed.stop();
+  }
+  // An app that says who is looking itself cannot make anyone the administrator by calling them that.
+  const own = await open({ ...def, identify: () => ({ id: "guy@example.net", role: "administrator" }) }, tmpHome('[admin]\nlogin = "ada@example.net"\n'));
+  try {
+    expect((await own.fetch(rpc(LOCAL, "me"))).status).toBe(401);
+  } finally {
+    own.stop();
+  }
+});

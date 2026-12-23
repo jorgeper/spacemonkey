@@ -30,6 +30,8 @@ thing, the kit's own way replaces it.
   agent's tools are read from it; nothing is written a second time.
 - A method with no `who` is the owner's alone. Decide `who` for each method, and add `"agent"` only where an
   agent should be able to do it unasked.
+- A method that only the administrator may call says so in `who` (`who: ["administrator"]`). It is never
+  opened to a role and then checked in `run`: `api.json` would say every member may call it.
 - A method says what it gives (`output`), and the `checkApi` test holds the app to `api.json`. A change that
   would stop a caller working is a decision (`SPACEMONKEY_API=break bun test`), never a slip.
 - The store's tables are `migrations`. One that has been run is never changed: the change is a new one at
@@ -115,8 +117,8 @@ Settings are one place, opened from the bar: `(await settings({ name, groups }))
 - The app's pages come first, in `groups`. A group is a title and its pages; a page is groups of rows, each
   row a name, a few words, and a switch, a value or a chevron (Tofu's `settingsGroup()` and `pageRow()`).
 - A setting that is the person's own (how a list is sorted) is kept in the browser. One that is the app's
-  (where it keeps files) is a method the owner or the administrator may call, and is kept in the store or in
-  the app's own section of `config.toml`.
+  (where it keeps files) is a method the owner or the administrator may call (`who: ["administrator"]`),
+  and is kept in the store or in the app's own section of `config.toml`.
 - No theme choice, version, sign-out or link to Administration anywhere else in the app.
 
 ## Icons

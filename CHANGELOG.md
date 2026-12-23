@@ -8,7 +8,13 @@
 - `photos status` says the core's address on this computer as well (`Core: http://127.0.0.1:4900`, and `core` with `--json`), so a README or a program can name a command for where to send, in place of a line in `config.toml`. An app with a `status` of its own has it in `coreAddress`, on the core its `started` is handed.
 - `install --plan` says which id the person who installs the app would have and whether it is written already (`installer: { id, written }`), and which home it would install into and whether that is the usual one (`home`, `usualHome`).
 - An app's `permissions.person` is handed where the app is and who administers it (`person(db, id, at)`), as `resources` and `facts` are, so an app whose people depend on either no longer asks `installation()` for them first.
+- A method can be kept to the app's administrator: `who: ["administrator"]`. The owner and the administrator may call it and no other member may, the kit checks it with the rest of `who`, and `api.json` and Administration's Interfaces show it. Before, a setting's method had to be open to every member and check for the administrator itself. An app with such a method changes its `who` and drops the check (a change `checkApi` reports as a break, which it is for the other members).
 - On macOS an app can start when you sign in: `startup on` and `off`, and by default on the first install. Built, and not yet tried on a Mac.
+
+### Breaking
+
+- `"administrator"` in a method's `who` now means the app's administrator, and is no longer a role of an app's own. An app whose `identify` gives someone the role `"administrator"` gives them another word; a person with that role is no longer signed in.
+- `admin.inspect` and `admin.change` say `"administrator"` in `who`, where they said `"member"` and refused everyone else anyway. Nobody loses anything, but the `checkApi` test of an app says `"member" may no longer call it` for both: run the tests once with `SPACEMONKEY_API=break` to take the new `api.json`.
 
 ### Fixed
 

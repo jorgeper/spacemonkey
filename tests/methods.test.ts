@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { checkDef } from "../src/core.ts";
-import { checkTable, inputSchema, mayCall, method, resolve } from "../src/methods.ts";
+import { type Caller, checkTable, inputSchema, mayCall, method, resolve } from "../src/methods.ts";
 import { ada, AGENT, albums, guest, OWNER } from "./helpers.ts";
 
 const table = albums.methods;
@@ -14,6 +14,23 @@ test("the owner may call everything; anyone else only what a method's who names"
   expect(mayCall(AGENT, ["member"])).toBe(false);
   expect(mayCall(AGENT, ["agent"])).toBe(true);
   expect(mayCall(guest, ["*"])).toBe(true);
+});
+
+test('"administrator" in who is for whoever the core says administers the app, and is never a role', () => {
+  expect(mayCall(OWNER, ["administrator"])).toBe(true);
+  expect(mayCall(ada, ["administrator"])).toBe(false);
+  expect(mayCall(ada, ["administrator"], true)).toBe(true);
+  expect(mayCall(AGENT, ["administrator"])).toBe(false);
+  // Administering the app opens nothing that does not name the administrator.
+  expect(mayCall(guest, ["member"], true)).toBe(false);
+  expect(mayCall(ada, undefined, true)).toBe(false);
+  // A person whose role is the word itself is not the administrator by that.
+  const named: Caller = { kind: "person", person: { id: "eve@example.net", role: "administrator" } };
+  expect(mayCall(named, ["administrator"])).toBe(false);
+  const settings = { "folder.set": method({ about: "Where files are kept.", who: ["administrator"], run: () => "ok" }) };
+  expect(() => resolve(settings, ada, "folder.set", {})).toThrow(expect.objectContaining({ code: "forbidden" }));
+  expect(() => resolve(settings, ada, "folder.set", {}, undefined, () => false)).toThrow(expect.objectContaining({ code: "forbidden" }));
+  expect(resolve(settings, ada, "folder.set", {}, undefined, (c) => c === ada).method).toBe(settings["folder.set"]);
 });
 
 test("a method that is not there is refused like one the caller may not call, and only the owner is told", () => {

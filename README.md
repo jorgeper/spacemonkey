@@ -167,10 +167,17 @@ Each method says who may call it, in `who`. The check is made by the core on eve
 | **owner** | Whoever holds the token in `~/.photos/.env`: the command line on the same machine. | Everything. |
 | **agent** | Whoever holds an access token made with `photos token create <name>`. | Methods with `"agent"` in `who`. |
 | **a person** | Whoever `identify` says is looking at the page, with the role it gives them. | Methods with their role in `who`. |
+| **the administrator** | The one person who administers the app: the person who installed it, or the login `[admin] login` names. They have a role like anyone else. | Those, and methods with `"administrator"` in `who`. |
 
 A method with no `who` is the owner's alone, so a method you forget to decide about is closed, not open.
 `"*"` in `who` means anyone who got in. To anyone but the owner, a method that does not exist is refused
 exactly like one they may not call.
+
+`"administrator"` is for what only the person who looks after the app should change from its page: where it
+keeps files, a schedule. On a tailnet everyone Tailscale names is a `member`, so `who: ["member"]` opens a
+setting to all of them; `who: ["administrator"]` keeps it to one. It is not a role: nobody is the
+administrator by what `identify` calls them, and an app connected in their name is not either. `api.json` and
+Administration's Interfaces show the word as they show the others.
 
 ## Two ports
 

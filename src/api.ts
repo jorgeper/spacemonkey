@@ -1,13 +1,13 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { type AppDef, describe } from "./core.ts";
-import { inputSchema, outputSchema, toolName } from "./methods.ts";
+import { ADMINISTRATOR, inputSchema, outputSchema, toolName } from "./methods.ts";
 
 type Schema = Record<string, unknown>;
 
 /** What a caller can count on from one method. */
 export type ApiMethod = {
   about: string;
-  /** The roles that may call it besides the owner, in order. */
+  /** The roles that may call it besides the owner, in order; "administrator" is the person who administers the app. */
   who: string[];
   /** Its name as an MCP tool, when agents may call it. */
   tool?: string;
@@ -148,7 +148,7 @@ export function breaks(before: Api, after: Api): string[] {
       continue;
     }
     const say = (what: string) => void out.push(`${name}: ${what}.`);
-    for (const role of was.who) if (!is.who.includes(role) && !is.who.includes("*")) say(`"${role}" may no longer call it`);
+    for (const role of was.who) if (!is.who.includes(role) && !is.who.includes("*")) say(`${role === ADMINISTRATOR ? "the administrator" : `"${role}"`} may no longer call it`);
     if (was.tool !== undefined && is.tool !== undefined && was.tool !== is.tool) say(`its tool was "${was.tool}" and is now "${is.tool}"`);
     misfits(was.input, is.input, "input", "").forEach(say);
     if (was.output !== undefined) {

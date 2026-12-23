@@ -136,8 +136,8 @@ function apply(a:Access,c:Caller,input:string) {
 
 export function administration():Table {
   return {
-    "admin.inspect":method({about:"Review permissions and interfaces.",who:["member"],run:({caller,access})=>inspect(access!,caller)}),
-    "admin.change":method({about:"Apply an administration request as JSON.",who:["member"],changes:true,
+    "admin.inspect":method({about:"Review permissions and interfaces.",who:["administrator"],run:({caller,access})=>inspect(access!,caller)}),
+    "admin.change":method({about:"Apply an administration request as JSON.",who:["administrator"],changes:true,
       input:z.object({request:z.string().max(16000)}),
       run:({caller,access,db},{request})=>db.transaction(()=>apply(access!,caller,request))()})
   };

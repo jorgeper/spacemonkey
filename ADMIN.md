@@ -78,8 +78,9 @@ Declare actions, resources, membership facts and a trusted person lookup under p
 Bind each method to actions and synchronous targets. The core requires all targets, including
 nested calls. Recheck after asynchronous work. For rows and custom routes call ctx.allowed
 or core.allowed and filter events through permissions.event. Declare route descriptions.
-Keep unbound operations restricted with who. Remote tools require explicit remote and
-permissions. Keep resource IDs stable and invalidate assignments before reusing an ID.
+Keep unbound operations restricted with who; `"administrator"` in who keeps one to the
+administrator. Remote tools require explicit remote and permissions. Keep resource IDs stable
+and invalidate assignments before reusing an ID.
 
 The internal decision follows the subject, action, resource and context model of AuthZEN.
 Cedar validates generated policy against its schema. On Bun 1.4.5 for Windows a single-action

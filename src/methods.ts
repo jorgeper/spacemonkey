@@ -24,6 +24,12 @@ export type Person = {
  */
 export type Caller = { kind: "owner" } | { kind: "agent"; name: string } | { kind: "person"; person: Person; grant?: string };
 
+/**
+ * The word in a method's `who` for the app's administrator: the one person who administers the installation,
+ * whatever role they have. The core says who that is (`core.access.admin`); no role is ever this word.
+ */
+export const ADMINISTRATOR = "administrator";
+
 /** The word a method's `who` is checked against: "owner", "agent", or the person's own role. */
 export const roleOf = (caller: Caller): string => (caller.kind === "person" ? caller.person.role : caller.kind);
 
@@ -73,8 +79,9 @@ export type Method<S extends z.ZodObject = z.ZodObject, O extends z.ZodType = z.
   /** One sentence saying what it does: the command's help and the tool's description. */
   about: string;
   /**
-   * The roles that may call it besides the owner, who may call everything: "agent", an app's own roles, or
-   * "*" for anyone the fronts let in. Left out, only the owner may.
+   * The roles that may call it besides the owner, who may call everything: "agent", an app's own roles,
+   * "administrator" for the person who administers the installation, or "*" for anyone the fronts let in.
+   * Left out, only the owner may.
    */
   who?: readonly string[];
   /** The MCP tool's name, when agents may call it and it is not the method's with `_` for `.`. */
@@ -108,10 +115,16 @@ export const method = <S extends z.ZodObject, O extends z.ZodType = z.ZodType>(m
 const NAME = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*$/;
 const NOTHING = z.object({});
 
-/** Whether `caller` may call a method with this `who`. */
-export function mayCall(caller: Caller, who: readonly string[] | undefined): boolean {
+/**
+ * Whether `caller` may call a method with this `who`. `administrator` is whether the core says the caller
+ * administers the installation: "administrator" in `who` is for them, and is never matched as a role.
+ */
+export function mayCall(caller: Caller, who: readonly string[] | undefined, administrator = false): boolean {
   if (caller.kind === "owner") return true;
-  return who !== undefined && (who.includes("*") || who.includes(roleOf(caller)));
+  if (who === undefined) return false;
+  if (who.includes("*") || (administrator && who.includes(ADMINISTRATOR))) return true;
+  const role = roleOf(caller);
+  return role !== ADMINISTRATOR && who.includes(role);
 }
 
 /** The methods agents may call: the ones offered as MCP tools. */
@@ -184,7 +197,8 @@ function problem(error: z.ZodError): string {
 /**
  * Checks that `caller` may call `name` and that `params` is what it takes, and gives the method with its
  * input. The permission comes first, so nobody learns what else exists: to anyone but the owner a method
- * that is not there is refused like one they may not call.
+ * that is not there is refused like one they may not call. `administrator` says whether a caller administers
+ * the installation, for a method with "administrator" in `who`; left out, nobody but the owner does.
  */
 export function resolve(
   table: Table,
@@ -192,9 +206,10 @@ export function resolve(
   name: string,
   params: unknown,
   refused?: (caller: Caller, method: string) => string,
+  administrator?: (caller: Caller) => boolean,
 ): { method: Method; input: unknown } {
   const m = Object.hasOwn(table, name) ? table[name] : undefined;
-  if (!mayCall(caller, m?.who)) throw new RpcError("forbidden", refused?.(caller, name) ?? "You may not do that.");
+  if (!mayCall(caller, m?.who, m?.who?.includes(ADMINISTRATOR) && administrator?.(caller))) throw new RpcError("forbidden", refused?.(caller, name) ?? "You may not do that.");
   if (m === undefined) throw new RpcError("not_found", "There is no such method.");
   if (typeof params !== "object" || params === null || Array.isArray(params)) throw new RpcError("invalid", "The parameters must be an object.");
   const parsed = (m.input ?? NOTHING).safeParse(params);
