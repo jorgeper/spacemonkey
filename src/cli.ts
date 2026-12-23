@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { call, events, mcpMessage, mcpToken, type Target, where } from "./client.ts";
+import { call, events, mcpMessage, mcpToken, notSetUp, type Target, where } from "./client.ts";
 import { type AppDef, checkDef, describe } from "./core.ts";
 import { CliError, usageError } from "./errors.ts";
 import { browserCommands } from "./browser-sessions.ts";
@@ -189,7 +189,7 @@ function signInCommands(def: AppDef, home: string): Commands {
       about: "Print a link that signs one browser in. It works once, for five minutes. `--local` is for this computer when the app is also behind a tunnel.",
       run(args, io) {
         if (args.length > 1 || (args.length === 1 && args[0] !== "--local")) throw new CliError(`Use ${def.name} web link [--local].`);
-        if (!existsSync(paths(home, def.name).env)) throw new CliError(`${titleOf(def)} is not set up here. Run \`${def.name} install\`.`, "not_set_up");
+        if (!existsSync(paths(home, def.name).env)) throw notSetUp(def);
         const remote = net.mode === "dev-tunnel" && net.host !== null && args.length === 0;
         io.out(`Open this link within five minutes, in the browser to sign in:\n${makeLink(home, remote ? `https://${net.host}` : `http://127.0.0.1:${page}`)}`);
         return 0;

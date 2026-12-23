@@ -15,6 +15,9 @@ export type Target = { home?: string; port?: number; token?: string; page?: { ad
 type App = Named & Pick<AppDef, "port" | "pagePort" | "env" | "configProblem">;
 type Reply = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
 
+/** What is said where the app has no home yet: by a call, and by a command that needs one. */
+export const notSetUp = (app: Named) => new CliError(`${titleOf(app)} is not set up here. Run \`${app.name} install\`.`, "not_set_up");
+
 const notRunning = (app: App) => new CliError(`${titleOf(app)} is not running. Start it with \`${app.name} start\`.`, "not_running");
 
 /**
@@ -24,7 +27,7 @@ const notRunning = (app: App) => new CliError(`${titleOf(app)} is not running. S
 export function where(app: App, target: Target = {}): { port: number; token: string } {
   const home = target.home ?? homeDir(app.name);
   const token = target.token ?? ownerToken(home, app.name);
-  if (!token) throw new CliError(`${titleOf(app)} is not set up here. Run \`${app.name} install\`.`, "not_set_up");
+  if (!token) throw notSetUp(app);
   const port = target.port ?? ports(app.name, requireConfig(home, app), app).core;
   if (port === 0) throw new CliError(`No port is known for ${titleOf(app)}: its config.toml names none. Put the port it runs on there, as \`port\` under \`[core]\`.`, "no_port");
   return { port, token };
