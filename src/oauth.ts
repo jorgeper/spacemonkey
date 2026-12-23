@@ -33,7 +33,7 @@ function vault(a:Access) {
 }
 
 function asPerson(a:Access,id:string):Caller|null {
-  const person=a.spec.person?.(a.db,id);
+  const person=a.person(id);
   return person && person.id===id && person.role==="member"?{kind:"person",person}:null;
 }
 function client(a:Access,id:string) {

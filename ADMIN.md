@@ -9,8 +9,8 @@ approved at that address, and Administration answers there only: on this compute
 `http://127.0.0.1:<the page's port>`, not `localhost`. An app that signs people in itself, behind a proxy of
 its own, is reached in a way the kit does not know, and gives all three: a fixed member login as `admin`, the
 canonical page URL, without a trailing slash, as `origin` (without one it has no connected apps), and what
-signs people in as `provider`. `resources` and `facts` are handed the address and the administrator, for a
-resource that names either. For Notes, behind a proxy:
+signs people in as `provider`. `resources`, `facts` and `person` are handed the address and the administrator, for a
+resource or a person that depends on either. For Notes, behind a proxy:
 
 ```ts
 export const def: AppDef = {

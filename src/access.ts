@@ -33,7 +33,8 @@ export type Permissions = {
   resources(db:Database, at:At): Resource[];
   // Called only for real resources. A missing fact always refuses the call.
   facts(db:Database, caller:Caller, resource:Resource, action:string, at:At): {member:boolean; legacy?:boolean} | null;
-  person?(db:Database, id:string): Person | null;
+  /** Who a login is, or null for no one. `at` is as `resources` has it, for a person who is one by the address or the administrator. */
+  person?(db:Database, id:string, at:At): Person | null;
   event?(core:Core, caller:Caller, event:object): boolean;
   routes?: {path:string; action?:string; restriction?:string}[];
   manage?: {
@@ -123,6 +124,8 @@ export class Access {
     // With no administrator named, only the owner is one: an empty login never matches a person.
     return c.kind==="owner" || (c.kind==="person" && !c.grant && c.person.role==="member" && !!this.spec.admin && c.person.id===this.spec.admin);
   }
+  /** Who the app says a login is: null when it says no one, undefined when it has no `person` to ask. */
+  person(id:string) { return this.spec.person?.(this.db,id,this.at); }
   resources() {
     const rows=this.spec.resources(this.db,this.at);
     if(new Set(rows.map(r=>r.id)).size!==rows.length || rows.some(r=>!r.id)) throw Error("Ambiguous resources");

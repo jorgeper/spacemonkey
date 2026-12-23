@@ -333,7 +333,7 @@ computer.
   its definition, and never reads the kit's sections of `config.toml`. It answers for the definition it is
   given: an app that asks before its definition is built gives the same `name`, `port`, `pagePort`, `env`,
   `identify` and `permissions.admin` that definition will have. In a running core they are `core.address` and
-  `core.administrator` (and `core.coreAddress` is the core's own address, on this computer), and an app's `resources` and `facts` are handed both. In a home whose `config.toml`
+  `core.administrator` (and `core.coreAddress` is the core's own address, on this computer), and an app's `resources`, `facts` and `person` are handed both. In a home whose `config.toml`
   cannot be read it gives no address and no administrator (both null), and never refuses.
 - **`about`**, a method anyone let in may call: the app's version, the Space Monkey and Tofu versions, and
   the build it runs. The build is what installing wrote in `build.json` beside the code: a release, `main` at

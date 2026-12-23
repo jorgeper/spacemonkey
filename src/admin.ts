@@ -18,7 +18,7 @@ function subject(id:string) {
 function user(a:Access,id:string):Caller {
   if(id.startsWith("agent:")) return {kind:"agent",name:id.slice(6)};
   const login=id.replace(/^person:/,"");
-  return {kind:"person",person:a.spec.person?.(a.db,login)??{id:login,role:"member"}};
+  return {kind:"person",person:a.person(login)??{id:login,role:"member"}};
 }
 
 // Only built-in roles that still match the declaration can be offered to a creator.

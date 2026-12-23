@@ -421,7 +421,7 @@ test("an app that signs people in itself is reached in a way the kit does not kn
   }
 });
 
-test("an app's resources and facts are handed where it is and who administers it", async () => {
+test("an app's resources, facts and person are handed where it is and who administers it", async () => {
   const handed: unknown[] = [];
   const app = await open(
     notes({
@@ -429,6 +429,7 @@ test("an app's resources and facts are handed where it is and who administers it
         ...permissions,
         resources: (_, at) => [{ id: "notes", label: "Notes", type: "book", members: [at.administrator] }],
         facts: (_db, _caller, _resource, _action, at) => (handed.push(at), { member: true }),
+        person: (_, id, at) => ({ id, role: id === at.administrator ? "member" : "guest", data: { at: at.address } }),
       },
     }),
     tmpHome('[network]\nmode = "tailscale"\nhost = "notes.example.ts.net"\n[admin]\nlogin = "ada@example.net"\n'),
@@ -437,6 +438,8 @@ test("an app's resources and facts are handed where it is and who administers it
     expect(app.core.access.resources()).toEqual([{ id: "notes", label: "Notes", type: "book", members: ["ada@example.net"] }]);
     app.core.allowed({ kind: "person", person: { id: "ada@example.net", role: "member" } }, "read", "notes");
     expect(handed).toEqual([{ address: "https://notes.example.ts.net", administrator: "ada@example.net" }]);
+    expect(app.core.access.person("ada@example.net")).toEqual({ id: "ada@example.net", role: "member", data: { at: "https://notes.example.ts.net" } });
+    expect(app.core.access.person("guy@example.net")).toMatchObject({ role: "guest" });
   } finally {
     app.stop();
   }
