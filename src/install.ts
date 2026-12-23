@@ -11,7 +11,7 @@ import { appRoot, type Build, BUILD_FILE, buildWords, readBuild } from "./build.
 import { kitTables } from "./access.ts";
 import { CliError, usageError } from "./errors.ts";
 import type { AppDef } from "./core.ts";
-import { ensureHome, ensureInstaller, ensureToken, installerOf, installerWritten, network, paths, ports, requireConfig, setConfig } from "./home.ts";
+import { ensureHome, ensureInstaller, ensureToken, installerOf, installerWritten, network, paths, ports, requireConfig, setConfig, titleOf } from "./home.ts";
 import type { Io } from "./serve.ts";
 import { tablesIn } from "./store.ts";
 import { complaint, isDefaultHome, samePath, type Sys, withoutLogin, within } from "./system.ts";
@@ -210,7 +210,7 @@ function whereAmI(def: AppDef, home: string, sys: Sys): Where {
   const top = sys.run(["git", "rev-parse", "--show-toplevel"], { cwd: root });
   if (top.code !== 0) throw new CliError(`${root} is not in a Git repository: install from the folder the code is kept in.`, "install");
   const checkout = resolve(top.stdout.trim());
-  if (!samePath(checkout, root)) throw new CliError(`${def.name} must be at the top of its repository to be installed from it (${checkout}).`, "install");
+  if (!samePath(checkout, root)) throw new CliError(`${titleOf(def)} must be at the top of its repository to be installed from it (${checkout}).`, "install");
   const main = resolve(/^worktree (.*)$/m.exec(git(sys, checkout, ["worktree", "list", "--porcelain"]))?.[1] ?? checkout);
   const origin = sys.run(["git", "remote", "get-url", "origin"], { cwd: checkout });
   return { root, installed: false, checkout, main, origin: origin.code === 0 ? origin.stdout.trim() : (before?.origin ?? null) };
@@ -242,7 +242,7 @@ function stage(def: AppDef, sys: Sys, at: Where, source: Source, into: string): 
     return { kind: "worktree", name: basename(at.checkout), commit: git(sys, at.checkout, ["rev-parse", "HEAD"]), dirty };
   }
   if (source.kind === "main") {
-    if (at.main === null || !existsSync(at.main)) throw new CliError(`The folder ${def.name}'s code is kept in is not known here. Install from that folder once: there, run \`bun src/main.ts install main\`.`, "install");
+    if (at.main === null || !existsSync(at.main)) throw new CliError(`The folder ${titleOf(def)}'s code is kept in is not known here. Install from that folder once: there, run \`bun src/main.ts install main\`.`, "install");
     const commit = git(sys, at.main, ["rev-parse", "--verify", "main^{commit}"]);
     // `main` as it is committed, whatever is checked out or changed in that folder, through an index of its own.
     const index = { GIT_INDEX_FILE: `${into}.index` };
@@ -254,7 +254,7 @@ function stage(def: AppDef, sys: Sys, at: Where, source: Source, into: string): 
     }
     return { kind: "main", commit };
   }
-  if (at.origin === null) throw new CliError(`Where ${def.name} is published is not known: its repository has no \`origin\`.`, "install");
+  if (at.origin === null) throw new CliError(`Where ${titleOf(def)} is published is not known: its repository has no \`origin\`.`, "install");
   const version = source.version ?? newest(sys, at.main ?? dirname(into), at.origin);
   rmSync(into, { recursive: true, force: true });
   git(sys, dirname(into), ["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", `v${version}`, at.origin, into]);
@@ -441,7 +441,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   const before = readInstalled(home, def.name);
   const first = !existsSync(p.app);
   // Asked before anything is fetched: when it cannot be told whether the app runs, nothing is begun.
-  const running = holder(home, def.name) !== null;
+  const running = holder(home, def.name, titleOf(def)) !== null;
   // A plan changes nothing here: what it looks at is put together in a folder of its own, and thrown away.
   const staged = asked.plan ? join(mkdtempSync(join(tmpdir(), `${def.name}-plan-`)), "app") : p.next;
   if (!asked.plan) {
@@ -497,7 +497,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   if (asked.backup === true && !backup) io.out("There is no data here yet, so none is saved.");
 
   if (running) {
-    io.out(`Stopping ${def.name}…`);
+    io.out(`Stopping ${titleOf(def)}…`);
     await stopApp(def, home, sys);
   }
   // From here until the new build answers, the app is stopped. Whatever fails, what was done is taken back,
@@ -527,7 +527,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
       if (free.moved && configBefore !== null) done.did("the ports in config.toml", () => writeFileSync(p.config, configBefore, { mode: 0o600 }));
       setConfig(home, "core", "port", free.core);
       setConfig(home, "page", "port", free.page);
-      if (free.moved) io.out(`Ports ${configured.core} and ${configured.page} are taken on this computer: ${def.name} now uses ${free.core} and ${free.page}.`);
+      if (free.moved) io.out(`Ports ${configured.core} and ${configured.page} are taken on this computer: ${titleOf(def)} now uses ${free.core} and ${free.page}.`);
     }
     ensureInstaller(home);
 
@@ -543,13 +543,13 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   } catch (e) {
     if (begun) await stopApp(def, home, sys).catch(() => {});
     const outcome = `${buildWords(build)} ${begun ? "did not start" : "was not installed"}`;
-    return await backOut(def, home, sys, io, done, was === null ? outcome : `${outcome}, so ${def.name} is ${begun ? "back" : "still"} on`, was, running, e);
+    return await backOut(def, home, sys, io, done, was === null ? outcome : `${outcome}, so ${titleOf(def)} is ${begun ? "back" : "still"} on`, was, running, e);
   }
   rmSync(p.previous + ".old", { recursive: true, force: true });
   const previous = first ? null : (before?.build ?? readBuild(p.previous));
   writeFileSync(p.installed, `${JSON.stringify({ source: at.main, origin: at.origin === null ? null : withoutLogin(at.origin), build, previous, backup: saved, store } satisfies Installed, null, 2)}\n`);
 
-  io.out(`${def.name} runs ${buildWords(build)}.${previous === null ? "" : ` Before it: ${buildWords(previous)}; \`${def.name} rollback\` goes back.`}`);
+  io.out(`${titleOf(def)} runs ${buildWords(build)}.${previous === null ? "" : ` Before it: ${buildWords(previous)}; \`${def.name} rollback\` goes back.`}`);
   const command = writeCommand(def, home, sys);
   if (first && command !== null) io.out(`Its command is \`${def.name}\` (${command}).`);
   sayCommandBefore(def.name, sys, io);
@@ -575,7 +575,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
       return await networkCommand(def, home, [mode], io, sys);
     } catch (e) {
       if (!(e instanceof CliError)) throw e;
-      io.err(`${def.name} is installed, but its page is not reached from outside at its new port yet: ${e.message}`);
+      io.err(`${titleOf(def)} is installed, but its page is not reached from outside at its new port yet: ${e.message}`);
       return e.exit;
     }
   }
@@ -630,12 +630,12 @@ export async function rollback(def: AppDef, home: string, args: readonly string[
     if (!sameBuild(about.build, to)) throw new CliError(`What answers is ${JSON.stringify(about.build)}, not ${buildWords(to)}.`, "rollback");
   } catch (e) {
     if (begun) await stopApp(def, home, sys).catch(() => {});
-    return await backOut(def, home, sys, io, done, `${buildWords(to)} ${begun ? "did not start" : "was not gone back to"}, so ${def.name} is still on`, from, running, e);
+    return await backOut(def, home, sys, io, done, `${buildWords(to)} ${begun ? "did not start" : "was not gone back to"}, so ${titleOf(def)} is still on`, from, running, e);
   }
   writeFileSync(p.installed, `${JSON.stringify({ source: before?.source ?? null, origin: before?.origin ?? null, build: to, previous: from, backup: saved, store: knows?.store ?? store } satisfies Installed, null, 2)}\n`);
   writeCommand(def, home, sys);
   sayCommandBefore(def.name, sys, io);
   if (startupState(def, home, sys)) setStartup(def, home, sys, true);
-  io.out(`${def.name} is back on ${buildWords(to)}. \`${def.name} rollback\` again returns to ${buildWords(from)}${restore !== null ? ", without the data that was replaced" : ""}.`);
+  io.out(`${titleOf(def)} is back on ${buildWords(to)}. \`${def.name} rollback\` again returns to ${buildWords(from)}${restore !== null ? ", without the data that was replaced" : ""}.`);
   return 0;
 }

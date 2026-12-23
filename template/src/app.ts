@@ -4,6 +4,8 @@ import { methods, migrations } from "./methods.ts";
 
 export const def: AppDef = {
   name: "__name__",
+  // The name as people read it: on the sign-in page, in Settings and in what the commands say.
+  title: "__Name__",
   // The version is kept in package.json, and read from there.
   version: pkg.version,
   about: "__Name__ keeps short notes. Replace this sentence: people read it in `__name__ help` and agents are told it.",

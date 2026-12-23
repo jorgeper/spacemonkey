@@ -7,6 +7,8 @@ import { call } from "./client.ts";
 /** What `about` answers. */
 export type About = {
   name: string;
+  /** The app's name as people read it. */
+  title: string;
   version: string | null;
   kit: string;
   look: string | null;
@@ -23,7 +25,7 @@ export type About = {
 type Me = { kind: string; administration?: string; name?: string; id?: string; picture?: string };
 
 export type AppSettings = {
-  /** The app's name as people read it: "Photo Box". Left out, the name the app is run by. */
+  /** The app's name as people read it. Left out, as it should be: the `title` of the app's definition. */
   name?: string;
   /** The app's own pages, in their groups, shown before the kit's. */
   groups?: SettingsGroup[];
@@ -102,7 +104,7 @@ async function signOut(): Promise<void> {
  */
 export async function settings(options: AppSettings = {}): Promise<Settings> {
   const [me, about] = await Promise.all([call<Me>("me").catch((): Me => ({ kind: "nobody" })), call<About>("about")]);
-  const name = options.name ?? about.name;
+  const name = options.name ?? about.title;
   const page = (title: string, icon: IconName, sub: string, draw: () => Node | Node[]) => ({ name: title, icon, sub, draw });
   const own: SettingsGroup = {
     title: name,

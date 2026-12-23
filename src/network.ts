@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { holder, renewStartup, startApp, stopApp } from "./background.ts";
 import { CliError, usageError } from "./errors.ts";
 import type { AppDef } from "./core.ts";
-import { adminLogin, ensureInstaller, type Network, network, paths, ports, requireConfig, setConfig } from "./home.ts";
+import { adminLogin, ensureInstaller, type Network, network, paths, ports, requireConfig, setConfig, titleOf } from "./home.ts";
 import type { Io } from "./serve.ts";
 import { complaint, samePath, type Sys } from "./system.ts";
 
@@ -74,18 +74,18 @@ async function askUntil<T extends NodeStatus | null>(sys: Sys, node: Node, first
  * Starts the app's node when it does not answer: a second Tailscale on this computer, in the app's home, that
  * needs no network device and no administrator, and joins the tailnet under the app's name.
  */
-async function ensureNode(home: string, name: string, sys: Sys, node: Node): Promise<NodeStatus> {
+async function ensureNode(home: string, def: AppDef, sys: Sys, node: Node): Promise<NodeStatus> {
   const answers = nodeStatus(sys, node);
   if (answers !== null) return answers;
   mkdirSync(node.state, { recursive: true, mode: 0o700 });
   const pid = sys.spawnDetached(
     [node.daemon, ...(sys.platform === "win32" ? ["--windows-mode=dev"] : []), "--tun=userspace-networking", "--port=0", `--statedir=${node.state}`, `--socket=${node.socket}`],
     node.state,
-    paths(home, name).out,
+    paths(home, def.name).out,
   );
   writeFileSync(pidFile(home, "tailnet"), String(pid));
   const started = await askUntil<NodeStatus | null>(sys, node, null, 40, (status) => status !== null);
-  if (started === null) throw new CliError(`${name}'s tailnet node did not start. See ${paths(home, name).out}.`, "tailscale");
+  if (started === null) throw new CliError(`${titleOf(def)}'s tailnet node did not start. See ${paths(home, def.name).out}.`, "tailscale");
   return started;
 }
 
@@ -164,7 +164,7 @@ function carry(def: AppDef, io: Io, sys: Sys, node: Node, from: string): void {
   }
   if (samePath(source, node.state)) return;
   if (existsSync(join(node.state, STATE_FILE))) {
-    throw new CliError(`${def.name} already has a device of its own, in ${node.state}. Nothing was copied. To go on as the one in ${source} in its place: \`${def.name} network local\`, delete ${node.state}, and run this again.`, "tailscale");
+    throw new CliError(`${titleOf(def)} already has a device of its own, in ${node.state}. Nothing was copied. To go on as the one in ${source} in its place: \`${def.name} network local\`, delete ${node.state}, and run this again.`, "tailscale");
   }
   const all = daemons(sys);
   if (all === null) throw new CliError(`It could not be told whether a Tailscale daemon still runs on ${source}. Nothing was copied.`, "tailscale");
@@ -173,7 +173,7 @@ function carry(def: AppDef, io: Io, sys: Sys, node: Node, from: string): void {
     throw new CliError(`A Tailscale daemon still runs on ${source} (process ${there.join(", ")}). Stop it, and take away whatever starts it when you sign in, then run this again: two must never run as one device.`, "tailscale");
   }
   const here = runningOn(sys, all, node.state);
-  if (here.length > 0) throw new CliError(`${def.name}'s own tailnet node is running (process ${here.join(", ")}). Run \`${def.name} network local\`, which ends it, then this again. Nothing was copied.`, "tailscale");
+  if (here.length > 0) throw new CliError(`${titleOf(def)}'s own tailnet node is running (process ${here.join(", ")}). Run \`${def.name} network local\`, which ends it, then this again. Nothing was copied.`, "tailscale");
   const unseen = all.filter((daemon) => daemon.command === null).map((daemon) => daemon.pid);
   if (unseen.length > 0) {
     throw new CliError(`A Tailscale daemon runs on this computer whose folder is not shown (process ${unseen.join(", ")}: started as administrator, or by another account), so it could not be told whether it runs on ${source}. Stop it, then run this again. Nothing was copied.`, "tailscale");
@@ -185,13 +185,13 @@ function carry(def: AppDef, io: Io, sys: Sys, node: Node, from: string): void {
     copyFileSync(join(source, STATE_FILE), join(node.state, `${STATE_FILE}.part`));
     renameSync(join(node.state, `${STATE_FILE}.part`), join(node.state, STATE_FILE));
   } catch (e) {
-    throw new CliError(`The device could not be copied from ${source} into ${node.state}: ${e instanceof Error ? e.message : String(e)}. ${def.name} has no device yet: put that right and run this again.`, "tailscale");
+    throw new CliError(`The device could not be copied from ${source} into ${node.state}: ${e instanceof Error ? e.message : String(e)}. ${titleOf(def)} has no device yet: put that right and run this again.`, "tailscale");
   }
   try {
     renameSync(join(source, STATE_FILE), join(source, CARRIED));
-    io.out(`The device kept in ${source} is now ${def.name}'s own, in ${node.state}. In ${source} its file is now named ${CARRIED}, so that nothing started on that folder is this device again: delete the folder once ${def.name} answers on the tailnet.`);
+    io.out(`The device kept in ${source} is now ${titleOf(def)}'s own, in ${node.state}. In ${source} its file is now named ${CARRIED}, so that nothing started on that folder is this device again: delete the folder once ${titleOf(def)} answers on the tailnet.`);
   } catch {
-    io.out(`The device kept in ${source} is now ${def.name}'s own, in ${node.state}. Never start a Tailscale daemon on ${source} again: delete that folder once ${def.name} answers on the tailnet.`);
+    io.out(`The device kept in ${source} is now ${titleOf(def)}'s own, in ${node.state}. Never start a Tailscale daemon on ${source} again: delete that folder once ${titleOf(def)} answers on the tailnet.`);
   }
 }
 
@@ -213,14 +213,14 @@ async function tailscale(def: AppDef, home: string, io: Io, sys: Sys, from: stri
   if (from !== null) carry(def, io, sys, node, from);
   // Asked before the node is started: a device signed in before, here or where it was carried from.
   const held = holdsDevice(node.state);
-  let status = await ensureNode(home, def.name, sys, node);
+  let status = await ensureNode(home, def, sys, node);
   const signedInBefore = held || status.HaveNodeKey === true;
   if (signedInBefore) {
     // Such a device comes up by itself, and is given the time to: asked too soon it would be signed in again,
     // and named again, for nothing.
     status = await askUntil(sys, node, status, 240, (s) => SETTLED.includes(s.BackendState ?? ""));
     if (!SETTLED.includes(status.BackendState ?? "")) {
-      throw new CliError(`${def.name}'s device on the tailnet is still starting${status.BackendState ? ` (${status.BackendState})` : ""}. Nothing was changed: run this again in a minute.`, "tailscale");
+      throw new CliError(`${titleOf(def)}'s device on the tailnet is still starting${status.BackendState ? ` (${status.BackendState})` : ""}. Nothing was changed: run this again in a minute.`, "tailscale");
     }
   }
   // A device keeps the name it has: only a new one is given the app's.
@@ -235,7 +235,7 @@ async function tailscale(def: AppDef, home: string, io: Io, sys: Sys, from: stri
         const own = ownName(sys, node);
         const onTailnet = label(status.Self?.DNSName);
         if (own === null && onTailnet === "") {
-          throw new CliError(`${def.name}'s device has to be brought up again, and its node did not say what name it has. Nothing was changed, since another name would move its page. Run this again; if it says the same, see ${paths(home, def.name).out}.`, "tailscale");
+          throw new CliError(`${titleOf(def)}'s device has to be brought up again, and its node did not say what name it has. Nothing was changed, since another name would move its page. Run this again; if it says the same, see ${paths(home, def.name).out}.`, "tailscale");
         }
         asName = own === null ? [`--hostname=${onTailnet}`] : own === "" ? [] : [`--hostname=${own}`];
         deviceName = onTailnet || own || def.name;
@@ -255,16 +255,16 @@ async function tailscale(def: AppDef, home: string, io: Io, sys: Sys, from: stri
     }
     if (status.BackendState !== "Running" && status.BackendState !== "NeedsMachineAuth") {
       if (!status.AuthURL) {
-        throw new CliError(`Tailscale did not bring ${def.name}'s device up, and gave no address to sign in at.${told === "" ? "" : ` It said: ${told}`} See ${paths(home, def.name).out}, and run this again.`, "tailscale");
+        throw new CliError(`Tailscale did not bring ${titleOf(def)}'s device up, and gave no address to sign in at.${told === "" ? "" : ` It said: ${told}`} See ${paths(home, def.name).out}, and run this again.`, "tailscale");
       }
-      throw new Waiting(`Sign ${def.name} in to your tailnet ${signedInBefore ? `again, as the device "${deviceName}"` : "as a new device"}: open ${status.AuthURL} in a browser, with your usual Tailscale account. Then run \`${def.name} network tailscale\` again.`);
+      throw new Waiting(`Sign ${titleOf(def)} in to your tailnet ${signedInBefore ? `again, as the device "${deviceName}"` : "as a new device"}: open ${status.AuthURL} in a browser, with your usual Tailscale account. Then run \`${def.name} network tailscale\` again.`);
     }
   }
   if (status.BackendState === "NeedsMachineAuth") {
     throw new Waiting(`Approve the ${signedInBefore ? "" : "new "}device "${deviceName}" at https://login.tailscale.com/admin/machines, then run \`${def.name} network tailscale\` again.`);
   }
   const host = (status.Self?.DNSName ?? "").replace(/\.$/, "").toLowerCase();
-  if (host === "") throw new CliError(`${def.name}'s node is signed in but has no name on the tailnet: turn on MagicDNS for the tailnet, and run this again.`, "tailscale");
+  if (host === "") throw new CliError(`${titleOf(def)}'s node is signed in but has no name on the tailnet: turn on MagicDNS for the tailnet, and run this again.`, "tailscale");
   const page = ports(def.name, requireConfig(home), def).page;
   const target = `http://127.0.0.1:${page}`;
   const serving = askNode(sys, node, ["serve", "status", "--json"]);
@@ -290,7 +290,7 @@ async function tailscale(def: AppDef, home: string, io: Io, sys: Sys, from: stri
   const called = label(host);
   if (called !== def.name) io.out(signedInBefore ? `This device keeps the name it has on the tailnet: ${called}.` : `The name ${def.name} was taken on the tailnet: this device is ${called}.`);
   const installed = await restart(def, home, io, sys);
-  io.out(`${def.name} is at https://${host} on your tailnet${admin ?? login ? `, and ${admin ?? login} is its administrator` : ""}.`);
+  io.out(`${titleOf(def)} is at https://${host} on your tailnet${admin ?? login ? `, and ${admin ?? login} is its administrator` : ""}.`);
   if (!installed) return;
   let answers = false;
   try {
@@ -349,7 +349,7 @@ async function devTunnel(def: AppDef, home: string, io: Io, sys: Sys): Promise<v
   setConfig(home, "network", "host", host);
   setConfig(home, "network", "tunnel", id!);
   const installed = await restart(def, home, io, sys);
-  io.out(`${def.name} is at https://${host}. Only the account that made the tunnel can open it: sign in there when asked, then \`${def.name} web link\` prints the link that signs the browser in to ${def.name}.`);
+  io.out(`${titleOf(def)} is at https://${host}. Only the account that made the tunnel can open it: sign in there when asked, then \`${def.name} web link\` prints the link that signs the browser in to ${titleOf(def)}.`);
   if (!installed) return;
   // Asked through the tunnel as the account itself: the page's sign-in answers only when the request arrives as it expects.
   let answer: number | null = null;
@@ -400,7 +400,7 @@ export async function beside(def: AppDef, home: string, mode: Network["mode"], s
   try {
     if (mode === "tailscale") {
       const node = nodeOf(def, home, sys);
-      await ensureNode(home, def.name, sys, node);
+      await ensureNode(home, def, sys, node);
       return () => endHelper(sys, home, "tailnet");
     }
     if (mode === "dev-tunnel") {
@@ -419,13 +419,13 @@ export async function beside(def: AppDef, home: string, mode: Network["mode"], s
 /** Restarts the installed app so it reads its network anew. False when none is installed. */
 async function restart(def: AppDef, home: string, io: Io, sys: Sys): Promise<boolean> {
   if (!existsSync(paths(home, def.name).app)) {
-    io.out(`${def.name} is not installed here yet: the setting is kept for when it is.`);
+    io.out(`${titleOf(def)} is not installed here yet: the setting is kept for when it is.`);
     return false;
   }
   try {
     renewStartup(def, home, sys);
   } catch (e) {
-    io.out(`What starts ${def.name} when you sign in could not be written again, so it may not be reachable after that: ${e instanceof Error ? e.message : String(e)}. Run \`${def.name} startup on\`.`);
+    io.out(`What starts ${titleOf(def)} when you sign in could not be written again, so it may not be reachable after that: ${e instanceof Error ? e.message : String(e)}. Run \`${def.name} startup on\`.`);
   }
   await stopApp(def, home, sys);
   await startApp(def, home, sys);
@@ -438,13 +438,13 @@ function current(def: AppDef, home: string, sys: Sys): string {
   // Whether it runs is said when it can be told; how the page is reached is said either way.
   let running: boolean | null = null;
   try {
-    running = holder(home, def.name) !== null;
+    running = holder(home, def.name, titleOf(def)) !== null;
   } catch {
     // The lock names a process that could not be read.
   }
   const page = `http://127.0.0.1:${ports(def.name, config, def).page}`;
   const where = net.mode === "local" ? `on this computer only, at ${page}` : net.host === null ? `set to ${net.mode}, but not set up: run \`${def.name} network ${net.mode}\`` : net.mode === "tailscale" ? `on your tailnet at https://${net.host}` : `through a Dev Tunnel at https://${net.host}`;
-  return `${def.name} is ${where}${running === null ? " (whether it is running could not be told)" : running ? "" : " (it is not running)"}.`;
+  return `${titleOf(def)} is ${where}${running === null ? " (whether it is running could not be told)" : running ? "" : " (it is not running)"}.`;
 }
 
 /** `<app> network [local | tailscale [--from <folder>] | dev-tunnel]`. */
@@ -459,7 +459,7 @@ export async function networkCommand(def: AppDef, home: string, args: readonly s
     io.out(current(def, home, sys));
     return 0;
   }
-  if (def.identify !== undefined && mode !== "local") io.out(`${def.name} says itself who is looking at its page, so the kit's sign-in for ${mode} is not used.`);
+  if (def.identify !== undefined && mode !== "local") io.out(`${titleOf(def)} says itself who is looking at its page, so the kit's sign-in for ${mode} is not used.`);
   if (mode === "tailscale") await tailscale(def, home, io, sys, from);
   else if (mode === "dev-tunnel") await devTunnel(def, home, io, sys);
   else {

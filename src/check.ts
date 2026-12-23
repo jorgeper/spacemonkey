@@ -373,6 +373,10 @@ export function check(folder: string): Checked {
   }
   const versions = program.filter(([file, body]) => does(file, body, "own-version", /\bversion\s*:\s*["'`]\d+\.\d+\.\d+/, marked)).map(([file]) => file);
   if (versions.length > 0) find("own-version", `It writes a version out in its code (${versions.map((f) => `\`${f}\``).join(", ")}).`, "Read the app's version from `package.json`, as a new app does (`version: pkg.version`).");
+  // Where the definition is, by its type or by the call that runs it; the type is gone once the file is parsed.
+  const defines = program.filter(([, body]) => /\bAppDef\b|\bapp\(\s*\{/.test(body));
+  if (defines.length > 0 && !defines.some(([file, body]) => /\btitle\s*[:,}]/.test(asRead(file, body))))
+    find("title", `Its definition gives no \`title\` (${defines.map(([file]) => `\`${file}\``).join(", ")}): the sign-in page and the commands call it by its command's name.`, 'Add the name as people read it (`title: "Photo Box"`), and leave `name` out of `settings()`.');
   const identifies = program.filter(([, body]) => /\bidentify\s*[:(=]/.test(body)).map(([file]) => file);
   if (identifies.length > 0) find("own-signin", `It says who is looking at the page itself (\`identify\` in ${identifies.map((f) => `\`${f}\``).join(", ")}).`, "Remove `identify`, and let the kit sign people in for the network the app is on.");
 

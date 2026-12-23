@@ -351,3 +351,19 @@ test("the command says it in words or as JSON, and ends with 1 when something de
   expect(main(["check", tmpEmptyDir()], io)).toBe(2);
   expect(main(["check", dir, "more"], io)).toBe(2);
 });
+
+test("a definition with no title is found, wherever the definition is", () => {
+  const dir = fresh();
+  const def = readFileSync(join(dir, "src/app.ts"), "utf8");
+  expect(def).toContain('title: "Photos"');
+  const without = def.replace(/^ *title: .*\n/m, "");
+  put(dir, "src/app.ts", without);
+  expect(ids(dir)).toEqual(["title"]);
+  expect(check(dir).findings[0]!.says).toContain("`src/app.ts`");
+  // Only said in a comment, it is not given.
+  put(dir, "src/app.ts", without.replace('name: "photos",', 'name: "photos", // title: "Photos"'));
+  expect(ids(dir)).toEqual(["title"]);
+  // One made elsewhere and put in by its name is.
+  put(dir, "src/app.ts", 'const title = "Photos";\n' + without.replace('name: "photos",', 'name: "photos", title,'));
+  expect(ids(dir)).toEqual([]);
+});

@@ -8,7 +8,7 @@ import type { Build } from "./build.ts";
 import { call } from "./client.ts";
 import type { AppDef } from "./core.ts";
 import { CliError } from "./errors.ts";
-import { envName, paths } from "./home.ts";
+import { envName, paths, titleOf } from "./home.ts";
 import { CORE_LOCK, lockHolder } from "./lock.ts";
 import { complaint, isDefaultHome, type Sys } from "./system.ts";
 
@@ -42,14 +42,15 @@ export function entryOf(root: string, name: string): string {
  * The process of the core running in `home`, when there is one: the live process the home's lock names, shown
  * to be a core by when it started and what it runs. A lock left by a core that ended without releasing it may
  * name a number the system has since given to another program, and that one is never taken for the core.
+ * `title` is what the app is called when that cannot be told.
  */
-export function holder(home: string, name: string): number | null {
+export function holder(home: string, name: string, title = name): number | null {
   const lock = paths(home, name).lock;
   const held = lockHolder(lock, CORE_LOCK);
   // Neither shown to be the core nor shown not to be: nothing is done on a guess either way. Taking it for
   // the core could end another program; taking it for nothing would change the app's files under a core that runs.
   if (held !== null && !held.verified) {
-    throw new CliError(`${lock} names process ${held.pid}, and it could not be told whether that is ${name} running. Nothing was changed. Run this again; when ${name} is not running, delete that file first.`, "not_shown");
+    throw new CliError(`${lock} names process ${held.pid}, and it could not be told whether that is ${title} running. Nothing was changed. Run this again; when ${title} is not running, delete that file first.`, "not_shown");
   }
   return held?.pid ?? null;
 }
@@ -69,14 +70,14 @@ function tail(file: string, from: number, n = 8): string {
   }
 }
 
-const notInstalled = (name: string) => new CliError(`${name} is not installed here. In the folder its code is in, run \`bun src/main.ts install\`.`, "not_installed");
+const notInstalled = (def: AppDef) => new CliError(`${titleOf(def)} is not installed here. In the folder its code is in, run \`bun src/main.ts install\`.`, "not_installed");
 
 /** Starts the installed app and waits until its core answers. What it says about itself. */
 export async function startApp(def: AppDef, home: string, sys: Sys): Promise<About> {
   const p = paths(home, def.name);
   const entry = join(p.app, entryOf(p.app, def.name));
-  if (!existsSync(entry)) throw notInstalled(def.name);
-  const running = holder(home, def.name);
+  if (!existsSync(entry)) throw notInstalled(def);
+  const running = holder(home, def.name, titleOf(def));
   if (running !== null) return await call<About>(def, "about", {}, { home });
   rmSync(p.stop, { force: true });
   // Only what this start says is its reason when it fails, not what the log held before.
@@ -95,7 +96,7 @@ export async function startApp(def: AppDef, home: string, sys: Sys): Promise<Abo
     const gone = !sys.alive(child) && shownCore(home, def.name) === null;
     if (gone || Date.now() >= end) {
       const last = tail(p.out, logged);
-      throw new CliError(`${def.name} ${gone ? "stopped as it started" : `did not answer within ${START_WAIT_MS / 1000} seconds`}. See ${p.out}.${last === "" ? "" : `\nIts last lines:\n${last}`}`, "not_started");
+      throw new CliError(`${titleOf(def)} ${gone ? "stopped as it started" : `did not answer within ${START_WAIT_MS / 1000} seconds`}. See ${p.out}.${last === "" ? "" : `\nIts last lines:\n${last}`}`, "not_started");
     }
   }
 }
@@ -104,7 +105,7 @@ export async function startApp(def: AppDef, home: string, sys: Sys): Promise<Abo
 export async function stopApp(def: AppDef, home: string, sys: Sys): Promise<boolean> {
   const p = paths(home, def.name);
   // Only a process shown to be the core is asked to stop, and later ended. Any other is left alone.
-  const pid = holder(home, def.name);
+  const pid = holder(home, def.name, titleOf(def));
   if (pid === null) return false;
   // Windows has no signal one program can send and another catch: the core watches for this file instead.
   if (sys.platform === "win32") writeFileSync(p.stop, String(pid));
@@ -121,7 +122,7 @@ export async function stopApp(def: AppDef, home: string, sys: Sys): Promise<bool
     await sys.sleep(POLL_MS);
   }
   rmSync(p.stop, { force: true });
-  if (sys.alive(pid)) throw new CliError(`${def.name} (process ${pid}) could not be stopped.`, "not_stopped");
+  if (sys.alive(pid)) throw new CliError(`${titleOf(def)} (process ${pid}) could not be stopped.`, "not_stopped");
   return true;
 }
 
@@ -151,7 +152,7 @@ function powershell(sys: Sys, script: string): string {
 /** Why the app in this home cannot start at sign-in, in a sentence; null when it can. */
 export function whyNoStartup(def: AppDef, home: string, sys: Sys): string | null {
   if (sys.platform !== "win32" && sys.platform !== "darwin") return "Starting at sign-in is built for Windows and macOS only.";
-  if (!isDefaultHome(home, def.name)) return `Only the ${def.name} in its usual folder starts at sign-in, not one in ${home}.`;
+  if (!isDefaultHome(home, def.name)) return `Only the ${titleOf(def)} in its usual folder starts at sign-in, not one in ${home}.`;
   return null;
 }
 
@@ -167,7 +168,7 @@ export function taskScript(def: AppDef, home: string, sys: Sys): string {
     `$a = New-ScheduledTaskAction -Execute ${ps(conhost)} -Argument ${ps(args)} -WorkingDirectory ${ps(app)}`,
     `$t = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME`,
     `$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)`,
-    `Register-ScheduledTask -TaskPath ${ps(TASK_PATH)} -TaskName ${ps(def.name)} -Description ${ps(`Starts ${def.name} when you sign in.`)} -Action $a -Trigger $t -Settings $s -Force | Out-Null`,
+    `Register-ScheduledTask -TaskPath ${ps(TASK_PATH)} -TaskName ${ps(def.name)} -Description ${ps(`Starts ${titleOf(def)} when you sign in.`)} -Action $a -Trigger $t -Settings $s -Force | Out-Null`,
   ].join("; ");
 }
 
@@ -257,7 +258,7 @@ export function setStartup(def: AppDef, home: string, sys: Sys, on: boolean): vo
   if (!on && !startupState(def, home, sys)) return;
   const why = whyNoStartup(def, home, sys);
   if (why !== null) throw new CliError(why, "unsupported");
-  if (on && !existsSync(paths(home, def.name).app)) throw notInstalled(def.name);
+  if (on && !existsSync(paths(home, def.name).app)) throw notInstalled(def);
   if (sys.platform === "darwin") return setLaunchAgent(def, home, sys, on);
   if (on) {
     powershell(sys, taskScript(def, home, sys));

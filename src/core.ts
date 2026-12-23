@@ -6,7 +6,7 @@ import { type Clock, realClock } from "./clock.ts";
 import { RpcError } from "./errors.ts";
 import { Hub } from "./hub.ts";
 import { appRoot, buildWords, KIT_VERSION, lookVersion, readBuild } from "./build.ts";
-import { type Installer, installationFrom, installerOf, type Network, paths, requireConfig } from "./home.ts";
+import { type Installer, installationFrom, installerOf, type Network, paths, requireConfig, titleOf } from "./home.ts";
 import type { Target } from "./client.ts";
 import type { Log } from "./log.ts";
 import { type Caller, checked, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
@@ -63,6 +63,11 @@ export type CommandIo = {
 export type AppDef = {
   /** Lower-case, like `photos`: the command, the home folder (`~/.photos`) and the start of its environment variables. */
   name: string;
+  /**
+   * The name as people read it, like `Photo Box`: what the sign-in page, Settings, Administration and what the
+   * commands say call the app. Left out, they call it by `name`.
+   */
+  title?: string;
   version?: string;
   /** One sentence saying what the app is: the top of `help`, and what agents are told unless `instructions` says more. */
   about?: string;
@@ -152,6 +157,8 @@ const RESERVED = ["me", "about", "token.create", "token.list", "token.revoke"];
 /** Throws when an app's description cannot be run. */
 export function checkDef(def: AppDef): void {
   if (!APP_NAME.test(def.name)) throw new Error(`The app name "${def.name}" must be lower-case letters, digits and -, starting with a letter.`);
+  // One line of text: it goes into sentences, and into what starts the app at sign-in.
+  if (def.title !== undefined && (def.title.trim() === "" || /\p{Cc}/u.test(def.title))) throw new Error(`The title of "${def.name}" must be one line of text.`);
   if(Object.keys(def.methods).some(x=>x.startsWith("admin."))) throw Error("Reserved admin method");
   checkTable(def.methods);
   validateBindings(def.permissions?.actions??[],def.methods);
@@ -180,13 +187,13 @@ function builtins(core: Core, tokens: Tokens): Table {
       about: "The app's version, the versions of what it is built on, and the build it runs.",
       who: ["*"],
       run: () => core.about(),
-      show: (r) => [`${r.name} ${r.version ?? ""}`.trim(), `Space Monkey ${r.kit}`, ...(r.look === null ? [] : [`Tofu ${r.look}`]), buildWords(r.build)].join("\n"),
+      show: (r) => [`${r.title} ${r.version ?? ""}`.trim(), `Space Monkey ${r.kit}`, ...(r.look === null ? [] : [`Tofu ${r.look}`]), buildWords(r.build)].join("\n"),
     }),
     status: method({
       about: "Whether the core is running, its version, since when, and the core's address on this computer.",
       who: ["agent"],
-      run: () => ({ name: core.def.name, version: core.def.version ?? null, started: core.started, core: core.coreAddress }),
-      show: (r) => `${r.name}${r.version === null ? "" : ` ${r.version}`} is running, since ${new Date(r.started).toISOString()}.${r.core === null ? "" : `\nCore: ${r.core}`}`,
+      run: () => ({ name: core.def.name, title: titleOf(core.def), version: core.def.version ?? null, started: core.started, core: core.coreAddress }),
+      show: (r) => `${r.title}${r.version === null ? "" : ` ${r.version}`} is running, since ${new Date(r.started).toISOString()}.${r.core === null ? "" : `\nCore: ${r.core}`}`,
     }),
     "token.create": method({
       about: "Make an access token for an agent. It is shown once.",
@@ -247,7 +254,7 @@ export class Core {
     const root = this.def.root ?? appRoot();
     // How people come in: the app's own way, Tailscale's word, or the kit's link, which is the one a page can sign out of.
     const signIn = this.def.identify !== undefined ? "app" : this.network.mode === "tailscale" ? "tailscale" : "link";
-    return { name: this.def.name, version: this.def.version ?? null, kit: KIT_VERSION, look: lookVersion(root), build: readBuild(root), network: this.network.mode, signIn } as const;
+    return { name: this.def.name, title: titleOf(this.def), version: this.def.version ?? null, kit: KIT_VERSION, look: lookVersion(root), build: readBuild(root), network: this.network.mode, signIn } as const;
   }
   readonly db: Database;
   readonly started: number;

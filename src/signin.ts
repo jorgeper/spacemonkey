@@ -6,12 +6,15 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BrowserSessions } from "./browser-sessions.ts";
 import type { Identify } from "./core.ts";
-import { installer, type Network } from "./home.ts";
+import { installer, type Network, titleOf } from "./home.ts";
 
 const LINK_MS = 5 * 60 * 1000;
 const KEY = /^[a-f0-9]{64}$/;
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const linkFile = (home: string) => join(home, "state", "link");
+
+/** The app as its sign-in names it: what it is run by, and what people read. */
+type App = { name: string; title?: string };
 
 /** Where a request reached the page, and whose sessions count there; null for one that came another way. */
 type Via = { address: string; owner: string };
@@ -57,12 +60,13 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
  * link leads, it spends the link's key; anywhere else it keeps the address that was asked for, in the browser,
  * and the browser is taken back there once a link has signed it in.
  */
-function signInPage(name: string): Response {
+function signInPage(app: App): Response {
+  const title = esc(titleOf(app));
   const nonce = randomBytes(16).toString("base64");
   const body = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark"><link rel="stylesheet" href="/admin.css"><title>Sign in</title>
-<body><main class="t-page t-stack"><h1>Sign in to ${esc(name)}</h1>
-<p id="how">On the computer ${esc(name)} is installed on, run <code>${esc(name)} web link</code> and open the link it prints in this browser.</p>
+<body><main class="t-page t-stack"><h1>Sign in to ${title}</h1>
+<p id="how">On the computer ${title} is installed on, run <code>${esc(app.name)} web link</code> and open the link it prints in this browser.</p>
 <p id="said" role="status"></p></main>
 <script nonce="${nonce}">
 const key = location.hash.slice(1);
@@ -100,11 +104,11 @@ if (/^[a-f0-9]{64}$/.test(key)) {
  * What a browser is shown on a tailnet when Tailscale names no one for it: a device with no user, or a request
  * that did not come through the tailnet. There is nothing to sign in with, so it says why nothing is shown.
  */
-export function noOnePage(name: string): Response {
+export function noOnePage(title: string): Response {
   const body = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark"><link rel="stylesheet" href="/admin.css"><title>Not signed in</title>
-<body><main class="t-page t-stack"><h1>You are not signed in to ${esc(name)}</h1>
-<p>${esc(name)} is reached over a tailnet, where Tailscale says who is looking, and it named no one for this request. Open ${esc(name)} at its tailnet address, from a device that is signed in to Tailscale as a person.</p></main></body></html>`;
+<body><main class="t-page t-stack"><h1>You are not signed in to ${esc(title)}</h1>
+<p>${esc(title)} is reached over a tailnet, where Tailscale says who is looking, and it named no one for this request. Open ${esc(title)} at its tailnet address, from a device that is signed in to Tailscale as a person.</p></main></body></html>`;
   return new Response(body, {
     status: 401,
     headers: {
@@ -130,11 +134,11 @@ export type SignIn = {
 };
 
 /**
- * The link sign-in for the app `name` in `home`. `pagePort` only names the cookie, so two apps on one computer
+ * The link sign-in for `app` in `home`. `pagePort` only names the cookie, so two apps on one computer
  * keep apart. `who` is the id the person it signs in has: the installer's, whatever this computer calls them.
  */
-export function linkSignIn(name: string, home: string, net: Network, pagePort: number, who: string = installer(), now = Date.now): SignIn {
-  const sessions = new BrowserSessions(home, name, pagePort, now);
+export function linkSignIn(app: App, home: string, net: Network, pagePort: number, who: string = installer(), now = Date.now): SignIn {
+  const sessions = new BrowserSessions(home, app.name, pagePort, now);
   const session = (req: Request) => {
     const at = via(req, net);
     return at === null ? null : sessions.read(req, at.address, at.owner);
@@ -146,7 +150,7 @@ export function linkSignIn(name: string, home: string, net: Network, pagePort: n
       const at = via(req, net);
       // Reached some other way than this app is set up for: nothing is answered, signed in or not.
       if (at === null) return plain(403, "This address is not one the app is set up to be reached at.");
-      if (path === "/_signin" && req.method === "GET") return signInPage(name);
+      if (path === "/_signin" && req.method === "GET") return signInPage(app);
       if (path === "/_login" && req.method === "POST") {
         if (req.headers.get("origin") !== at.address) return plain(403);
         if (!spend(home, at.address, (await req.text()).trim(), now)) return plain(401);
@@ -160,7 +164,7 @@ export function linkSignIn(name: string, home: string, net: Network, pagePort: n
       }
       return undefined;
     },
-    shown: () => signInPage(name),
+    shown: () => signInPage(app),
     close: () => sessions.close(),
   };
 }

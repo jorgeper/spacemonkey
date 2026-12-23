@@ -15,7 +15,7 @@ const { toast } = await import("tofu");
 
 // Settings are the kit's: the theme, the versions and the build, Administration for the administrator, and
 // signing out. __Name__'s own pages go in `groups`, before them.
-$("settings").onclick = async () => (await settings({ name: "__Name__" })).open();
+$("settings").onclick = async () => (await settings()).open();
 
 /** What went wrong, said to the person. */
 const say = (e: unknown) => toast(e instanceof CallError ? e.message : "Something went wrong.");

@@ -1,6 +1,7 @@
 import { randomBytes, createHash } from "node:crypto";
 import OAuth from "@node-oauth/oauth2-server";
 import type { Access, Limit } from "./access.ts";
+import { titleOf } from "./home.ts";
 import { mayCall, type Caller } from "./methods.ts";
 import { reply, toolOf } from "./mcp.ts";
 
@@ -50,7 +51,7 @@ function authorizationError(a:Access,req:Request,c:Caller|null,title:string,help
   const next=admin ? '<a class="t-btn primary" href="./admin#connected-apps">Open Connected apps</a>' : "";
   return html(`<h1>${esc(title)}</h1><section class="t-stack"><p>${esc(help)}</p>
     <p>No new access was granted. Return to the app that started this connection and try again.</p>
-    <div class="t-cluster">${next}<a class="t-btn" href="./">Open ${esc(a.core.def.name)}</a></div></section>`,400);
+    <div class="t-cluster">${next}<a class="t-btn" href="./">Open ${esc(titleOf(a.core.def))}</a></div></section>`,400);
 }
 
 function consent(a:Access,c:Caller,req:Request,params:URLSearchParams) {
@@ -83,7 +84,7 @@ function consent(a:Access,c:Caller,req:Request,params:URLSearchParams) {
     if(!allowed.length) return "";
     return `<section><h2>${esc(id)}</h2>${allowed.map(x=>`<label><input type="checkbox" name="action" value="${esc(JSON.stringify([id,x]))}" ${t.resources.length===1?"checked":""}> ${esc(a.spec.actions.find(d=>d.id===x)!.label)} (${esc(x)})</label><br>`).join("")}</section>`;
   }).join("");
-  return html(`<h1>Connect ${esc(app.id)}?</h1><p>Signed in as ${esc(t.subject)} · ${esc(a.core.def.name)}</p>
+  return html(`<h1>Connect ${esc(app.id)}?</h1><p>Signed in as ${esc(t.subject)} · ${esc(titleOf(a.core.def))}</p>
     <p>Return to ${esc(t.redirect)}</p><form method="post" action="./authorize" class="t-stack">
     <input type="hidden" name="nonce" value="${nonce}">${choices||"No access available. Ask your administrator."}
     <p>Choose permissions on one resource. Access continues until revoked.</p>

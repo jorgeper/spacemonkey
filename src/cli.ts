@@ -3,7 +3,7 @@ import { call, events, mcpMessage, mcpToken, type Target, where } from "./client
 import { type AppDef, checkDef, describe } from "./core.ts";
 import { CliError, usageError } from "./errors.ts";
 import { browserCommands } from "./browser-sessions.ts";
-import { ensureHome, ensureToken, homeDir, loadConfig, network, paths, ports, requireConfig } from "./home.ts";
+import { ensureHome, ensureToken, homeDir, loadConfig, network, paths, ports, requireConfig, titleOf } from "./home.ts";
 import { makeLink } from "./signin.ts";
 import { inert, safeJson } from "./inert.ts";
 import { serveStdio, toolsOf } from "./mcp.ts";
@@ -177,7 +177,7 @@ function signInCommands(def: AppDef, home: string): Commands {
       "web link": {
         about: "How to sign in.",
         run(_, io) {
-          io.out(`${def.name} is on your tailnet${net.host === null ? "" : ` at https://${net.host}`}: Tailscale says who is looking, and no link is needed.`);
+          io.out(`${titleOf(def)} is on your tailnet${net.host === null ? "" : ` at https://${net.host}`}: Tailscale says who is looking, and no link is needed.`);
           return 0;
         },
       },
@@ -189,7 +189,7 @@ function signInCommands(def: AppDef, home: string): Commands {
       about: "Print a link that signs one browser in. It works once, for five minutes. `--local` is for this computer when the app is also behind a tunnel.",
       run(args, io) {
         if (args.length > 1 || (args.length === 1 && args[0] !== "--local")) throw new CliError(`Use ${def.name} web link [--local].`);
-        if (!existsSync(paths(home, def.name).env)) throw new CliError(`${def.name} is not set up here. Run \`${def.name} setup\`.`);
+        if (!existsSync(paths(home, def.name).env)) throw new CliError(`${titleOf(def)} is not set up here. Run \`${def.name} setup\`.`);
         const remote = net.mode === "dev-tunnel" && net.host !== null && args.length === 0;
         io.out(`Open this link within five minutes, in the browser to sign in:\n${makeLink(home, remote ? `https://${net.host}` : `http://127.0.0.1:${page}`)}`);
         return 0;
@@ -252,7 +252,7 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
     if (first === "setup") {
       ensureHome(home);
       ensureToken(home, def.name);
-      io.out(`${def.name} is set up in ${home}. Settings go in ${paths(home, def.name).config}. Start it with \`${def.name} serve\`.`);
+      io.out(`${titleOf(def)} is set up in ${home}. Settings go in ${paths(home, def.name).config}. Start it with \`${def.name} serve\`.`);
       return 0;
     }
     if (first === "_facts") {
@@ -268,17 +268,17 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
       if (first === "startup") {
         if (rest.length > 1 || (rest.length === 1 && rest[0] !== "on" && rest[0] !== "off")) throw usageError(`Use it as: ${def.name} startup [on | off]`);
         if (rest.length === 1) setStartup(def, home, sys, rest[0] === "on");
-        io.out(startupState(def, home, sys) ? `${def.name} starts when you sign in to this computer.` : `${def.name} does not start when you sign in.`);
+        io.out(startupState(def, home, sys) ? `${titleOf(def)} starts when you sign in to this computer.` : `${titleOf(def)} does not start when you sign in.`);
         return 0;
       }
       if (rest.length > 0) throw usageError(`Use it as: ${def.name} ${first}`);
       const stopped = first === "start" ? false : await stopApp(def, home, sys);
       if (first === "stop") {
-        io.out(stopped ? `${def.name} is stopped.` : `${def.name} is not running.`);
+        io.out(stopped ? `${titleOf(def)} is stopped.` : `${titleOf(def)} is not running.`);
         return 0;
       }
       const about = await startApp(def, home, sys);
-      io.out(`${def.name} is running: ${buildWords(about.build)}.`);
+      io.out(`${titleOf(def)} is running: ${buildWords(about.build)}.`);
       return 0;
     }
     if (first === "serve") {

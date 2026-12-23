@@ -7,7 +7,7 @@ import { type AppDef, Core, type Ended, type Identify } from "./core.ts";
 import { tailscaleIdentity } from "./identity.ts";
 import { linkSignIn, type SignIn } from "./signin.ts";
 import { type Front, pageRoute, serveCore, servePage, withHeaders } from "./fronts.ts";
-import { asInstaller, ensureInstaller, origins, ownerToken, paths, ports, requireConfig } from "./home.ts";
+import { asInstaller, ensureInstaller, origins, ownerToken, paths, ports, requireConfig, titleOf } from "./home.ts";
 import { acquireLock, CORE_LOCK, LockHeldError, releaseLock } from "./lock.ts";
 import { jsonLogger, type Log } from "./log.ts";
 import { buildPage } from "./page.ts";
@@ -53,7 +53,7 @@ function people(core: Core, home: string, pagePort: number, as: string | undefin
       return person === null ? null : { ...person, id: asInstaller(who, person.id) };
     } };
   }
-  const signIn = linkSignIn(core.def.name, home, core.network, pagePort, who.id);
+  const signIn = linkSignIn(core.def, home, core.network, pagePort, who.id);
   return { identify: signIn.identify, signIn };
 }
 
@@ -105,13 +105,13 @@ export async function start(
 ): Promise<Running> {
   const p = paths(home, def.name);
   const token = ownerToken(home, def.name);
-  if (token === null || !existsSync(p.home)) throw new Error(`${def.name} is not set up here. Run \`${def.name} setup\`.`);
+  if (token === null || !existsSync(p.home)) throw new Error(`${titleOf(def)} is not set up here. Run \`${def.name} setup\`.`);
   // Settings that cannot be read are not taken for none: refused before the home's lock is taken.
   const config = requireConfig(home);
   try {
     acquireLock(p.lock, { check: CORE_LOCK });
   } catch (e) {
-    if (e instanceof LockHeldError) throw new Error(`${def.name} is already running here (process ${e.pid}).`);
+    if (e instanceof LockHeldError) throw new Error(`${titleOf(def)} is already running here (process ${e.pid}).`);
     throw e;
   }
   const log = opts.log ?? jsonLogger(p.log);

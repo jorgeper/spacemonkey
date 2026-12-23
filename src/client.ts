@@ -1,5 +1,5 @@
 import { CliError } from "./errors.ts";
-import { envName, homeDir, ownerToken, paths, ports, readEnv, requireConfig } from "./home.ts";
+import { envName, homeDir, ownerToken, paths, ports, readEnv, requireConfig, titleOf } from "./home.ts";
 
 /** How long one call waits for the core's answer. */
 const CALL_TIMEOUT_MS = 60_000;
@@ -11,14 +11,14 @@ const CALL_TIMEOUT_MS = 60_000;
  */
 export type Target = { home?: string; port?: number; token?: string; page?: { address: string; bearer: string } };
 
-type App = { name: string; port: number; pagePort?: number; env?: { port?: string; pagePort?: string } };
+type App = { name: string; title?: string; port: number; pagePort?: number; env?: { port?: string; pagePort?: string } };
 type Reply = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
 
 /** The core's port and the token to call it with. */
 export function where(app: App, target: Target = {}): { port: number; token: string } {
   const home = target.home ?? homeDir(app.name);
   const token = target.token ?? ownerToken(home, app.name);
-  if (!token) throw new CliError(`${app.name} is not set up here. Run \`${app.name} setup\`.`, "not_set_up");
+  if (!token) throw new CliError(`${titleOf(app)} is not set up here. Run \`${app.name} setup\`.`, "not_set_up");
   return { port: target.port ?? ports(app.name, requireConfig(home), app).core, token };
 }
 
@@ -34,14 +34,14 @@ async function postCore(app: App, path: "/rpc" | "/mcp", body: string, target: T
     });
   } catch (e) {
     if ((e as Error)?.name === "TimeoutError") throw timedOut();
-    throw new CliError(`${app.name} is not running. Start it with \`${app.name} serve\`.`, "not_running");
+    throw new CliError(`${titleOf(app)} is not running. Start it with \`${app.name} serve\`.`, "not_running");
   }
   if (res.status === 401) throw new CliError(`Whatever answers on port ${port} did not accept the token. Is it another app's core?`, "token");
   if (path === "/mcp" && res.status === 202) return null;
   try {
     return await res.json();
   } catch {
-    throw new CliError(`Whatever answers on port ${port} is not ${app.name}'s core (HTTP ${res.status}).`, "not_core");
+    throw new CliError(`Whatever answers on port ${port} is not ${titleOf(app)}'s core (HTTP ${res.status}).`, "not_core");
   }
 }
 
@@ -61,8 +61,8 @@ export async function call<T>(app: App, method: string, params: object = {}, tar
 }
 
 const timedOut = () => new CliError(`The core did not answer within ${CALL_TIMEOUT_MS / 1000} seconds.`, "timeout");
-const unreachable = (app: App, address: string) => new CliError(`${app.name} at ${address} cannot be reached.`, "unreachable");
-const signedOut = (app: App, address: string) => new CliError(`You are signed out of ${app.name} at ${address}.`, "signed_out");
+const unreachable = (app: App, address: string) => new CliError(`${titleOf(app)} at ${address} cannot be reached.`, "unreachable");
+const signedOut = (app: App, address: string) => new CliError(`You are signed out of ${titleOf(app)} at ${address}.`, "signed_out");
 const isReply = (v: unknown): v is Reply => typeof v === "object" && v !== null && typeof (v as { ok?: unknown }).ok === "boolean";
 
 /** What an answer from a page that is not a reply means, by its status. */
@@ -70,9 +70,9 @@ function pageRefusal(app: App, address: string, status: number): CliError {
   if (status === 401) return signedOut(app, address);
   // A proxy in front answers these when the core behind it is not there.
   if (status === 502 || status === 503 || status === 504) return unreachable(app, address);
-  if (status === 404 || status === 421) return new CliError(`${app.name} does not answer under ${address}. Check the address.`, "wrong_address");
-  if (status === 403) return new CliError(`${app.name} at ${address} refused the request.`, "refused");
-  return new CliError(`Whatever answers at ${address} is not ${app.name} (HTTP ${status}).`, "not_app");
+  if (status === 404 || status === 421) return new CliError(`${titleOf(app)} does not answer under ${address}. Check the address.`, "wrong_address");
+  if (status === 403) return new CliError(`${titleOf(app)} at ${address} refused the request.`, "refused");
+  return new CliError(`Whatever answers at ${address} is not ${titleOf(app)} (HTTP ${status}).`, "not_app");
 }
 
 /**
@@ -134,14 +134,14 @@ export function events(app: App, target: Target = {}): Promise<WebSocket> {
       // The socket does not say why: a call does (signed out, refused, not there).
       try {
         await pageCall(app, page, "me", {});
-        return new CliError(`${app.name} at ${page.address} would not let this listen.`, "refused");
+        return new CliError(`${titleOf(app)} at ${page.address} would not let this listen.`, "refused");
       } catch (e) {
         return e instanceof CliError ? e : unreachable(app, page.address);
       }
     });
   }
   const { port, token } = where(app, target);
-  return socket(`ws://127.0.0.1:${port}/events`, token, async () => new CliError(`${app.name} is not running. Start it with \`${app.name} serve\`.`, "not_running"));
+  return socket(`ws://127.0.0.1:${port}/events`, token, async () => new CliError(`${titleOf(app)} is not running. Start it with \`${app.name} serve\`.`, "not_running"));
 }
 
 /**

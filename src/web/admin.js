@@ -85,12 +85,12 @@ function render(){
   for(const tab of ["Overview","Interfaces",...(manage?[manage]:[]),...shared,"Audit","Diagnostics","Data"]){
     nav.append(button(tab,()=>{view=tab;statusLine.textContent="";render()},view===tab))
   }
-  const back=el("a","← "+data.service)
+  const back=el("a","← "+data.title)
   back.href="./"
   main.replaceChildren(back,el("h1","Administration"),nav,statusLine)
   const options=actions.map(x=>[x.id,x.label+" · "+x.id])
   if(view==="Diagnostics"){
-    section(data.service+" "+(data.version||""),el("p","Administration RPC responded · "+new Date().toLocaleString()),
+    section(data.title+" "+(data.version||""),el("p","Administration RPC responded · "+new Date().toLocaleString()),
       el("p","Identity provider · "+data.provider),el("p","Address · "+(data.origin||location.origin)),
       el("p",methods.length+" methods · "+data.routes.length+" declared routes"),button("Check again",()=>load()))
   }
@@ -99,11 +99,11 @@ function render(){
       el("p",resources.length+" visible resources"))
   }
   if(view==="Overview"){
-    section(data.service+" "+(data.version||""),el("p","Signed in as · "+data.actor),
+    section(data.title+" "+(data.version||""),el("p","Signed in as · "+data.actor),
       el("p","Administrator · "+(data.administrator||"the owner, on the command line")),el("p","Identity provider · "+data.provider),
       el("p","CLI · RPC · Web · Local MCP"+(data.origin?" · OAuth at "+data.origin+(data.resourcePath||"/mcp"):"")),
       ...(actions.length?[el("p",roles.length+" roles · "+assignments.length+" assignments · "+data.clients.length+" apps")]:[]),button("Read again",()=>load()))
-    section("Versions",el("p",data.service+" · "+(data.version||"no version")),el("p","Space Monkey · "+data.kit),
+    section("Versions",el("p",data.title+" · "+(data.version||"no version")),el("p","Space Monkey · "+data.kit),
       ...(data.look?[el("p","Tofu · "+data.look)]:[]),el("p","Build · "+data.build),el("p","Network · "+data.network))
   }
   if(view==="Interfaces"){

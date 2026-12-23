@@ -4,6 +4,7 @@ import { actor } from "./cedar.ts";
 import { ADMINISTRATOR, type Caller, method, type Table } from "./methods.ts";
 import { RpcError } from "./errors.ts";
 import { buildWords } from "./build.ts";
+import { titleOf } from "./home.ts";
 
 const text=z.string().trim().min(1).max(160).regex(/^[^\p{C}]+$/u);
 const change=z.object({
@@ -39,7 +40,7 @@ function inspect(a:Access,c:Caller) {
   const {db,spec,core}=a;
   const about=core.about();
   return {
-    service:core.def.name, version:core.def.version, actor:actor(c), provider:spec.provider,
+    service:core.def.name, title:titleOf(core.def), version:core.def.version, actor:actor(c), provider:spec.provider,
     kit:about.kit, look:about.look, build:buildWords(about.build), network:about.network, administrator:spec.admin,
     storage:core.def.store===undefined?"Default SQLite store in the app home":"App-defined store",
     backup:core.def.backup==="state"?"State folder":"No state-folder backup declared",

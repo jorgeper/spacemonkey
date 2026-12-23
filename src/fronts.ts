@@ -8,6 +8,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { Core, Identify } from "./core.ts";
 import { noOnePage, type SignIn } from "./signin.ts";
 import { RpcError } from "./errors.ts";
+import { titleOf } from "./home.ts";
 import type { Log } from "./log.ts";
 import { reply as mcpReply, type Server as McpServer, toolsOf } from "./mcp.ts";
 import { type Caller, isRole } from "./methods.ts";
@@ -419,7 +420,7 @@ export function pageRoute(
     if (stranger) {
       // The page itself, or an address with no file that a browser asked for as a page.
       const aPage = reads && (path === "/" || path === "/index.html" || (file === null && /\btext\/html\b/.test(req.headers.get("accept") ?? "")));
-      if (aPage) return opts.signIn?.shown() ?? noOnePage(core.def.name);
+      if (aPage) return opts.signIn?.shown() ?? noOnePage(titleOf(core.def));
       // Something of the app's routes may be there for someone: who is asking is the first thing to settle.
       if (file === null && core.def.routes !== undefined) return refuse(401, SAID.signedOut);
     }

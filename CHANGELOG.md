@@ -4,6 +4,7 @@
 
 ### Added
 
+- An app gives its name as people read it once, as `title` in its definition (`title: "Photo Box"`). The sign-in page, Settings, Administration, the page that approves a connected app and what the commands say then use it, where they said the command's name in small letters; `about` and `status` answer it as `title`. Commands, folders and the device on the tailnet keep `name`, and an app with no `title` is called by it as before. `settings()` no longer needs `name`. `spacemonkey check` says when an app has no `title` (`title`), so an app that passed before may have that finding now.
 - `photos mcp` reads its access token from the `.env` in the app's home (`PHOTOS_MCP_TOKEN=…` in `~/.photos/.env`) when the variable of that name is not set, so an agent's own configuration need not hold a token. The variable still comes first. With a token in neither place, it says both.
 - `photos status` says the core's address on this computer as well (`Core: http://127.0.0.1:4900`, and `core` with `--json`), so a README or a program can name a command for where to send, in place of a line in `config.toml`. An app with a `status` of its own has it in `coreAddress`, on the core its `started` is handed.
 - `install --plan` says which id the person who installs the app would have and whether it is written already (`installer: { id, written }`), and which home it would install into and whether that is the usual one (`home`, `usualHome`).

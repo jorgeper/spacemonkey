@@ -94,7 +94,7 @@ export const methods: Table = {
 import { app } from "spacemonkey";
 import { methods, migrations } from "./methods.ts";
 
-await app({ name: "photos", port: 4900, methods, migrations, web: new URL("./web", import.meta.url).pathname });
+await app({ name: "photos", title: "Photos", port: 4900, methods, migrations, web: new URL("./web", import.meta.url).pathname });
 ```
 
 That is the whole program. What it is depends on how it is run:
@@ -348,12 +348,15 @@ computer.
   the build it runs. The build is what installing wrote in `build.json` beside the code: a release, `main` at
   a commit, or a worktree by name, marked when it had uncommitted changes. With no such file the app is run
   from its source folder.
+- **Its name as people read it**: `title` in the definition (`name: "photo-box", title: "Photo Box"`). The
+  sign-in page, Settings, Administration and what the commands say use it; commands, folders and the app's
+  device on the tailnet keep `name`. Left out, `name` is used everywhere.
 - **Settings**, for a page that uses tofu:
 
   ```ts
   import { settings } from "spacemonkey/settings";
 
-  button.onclick = async () => (await settings({ name: "Photos", groups: [/* the app's own pages */] })).open();
+  button.onclick = async () => (await settings({ groups: [/* the app's own pages */] })).open();
   ```
 
   It gives the theme (system, light, dark), About with the versions and the build, the way to Administration

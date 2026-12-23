@@ -6,6 +6,9 @@ import type { AppDef } from "./core.ts";
 import { CliError } from "./errors.ts";
 
 /** An app's name as the start of its environment variables: `photo-box` is `PHOTO_BOX`. */
+/** The app's name as people read it: `title`, or the name it is run by when it gives none. For a sentence, never for a command, a path or an identifier. */
+export const titleOf = (app: { name: string; title?: string }): string => app.title ?? app.name;
+
 export const envName = (name: string): string => name.toUpperCase().replaceAll("-", "_");
 
 /** Where an app keeps everything: `<NAME>_HOME`, else `~/.<name>`. */

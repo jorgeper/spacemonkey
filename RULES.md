@@ -54,6 +54,7 @@ is changed in the kit, released, and the app's pin is moved.
 | Its address and its administrator | `installation()` from `spacemonkey`, `core.address` and `core.administrator`, and what `resources`, `facts` and `person` are handed | none: it never reads `[network]`, `[admin]` or the ports from `config.toml` |
 | The person who installed it | one id on every network setting (`installation().installer`, `core.installer`), whichever way they sign in | none: it files what is theirs under the id it is given, and never renames rows when `network` is switched |
 | Versions and the build | the `about` method, shown in Settings and in Administration | the version, in `package.json` alone |
+| Its name as people read it | on the sign-in page, in Settings and Administration, and in what the commands say | `title`, in its definition. Its own page and manifest say it too |
 | Settings | `settings()` from `spacemonkey/settings` | its own pages, in `groups` |
 | Ports | given from the name when the app is made, moved at install when taken. `<app> status` says the core's address, for a README or a program that must name it | none: no port written anywhere else |
 
@@ -110,9 +111,9 @@ try; `bun run standard` refuses that pin, so it cannot land.
 
 ## Settings
 
-Settings are one place, opened from the bar: `(await settings({ name, groups })).open()`.
+Settings are one place, opened from the bar: `(await settings({ groups })).open()`.
 
-- The kit's own pages come last, under the app's name: Appearance (the theme), About (the versions, the
+- The kit's own pages come last, under the app's `title`: Appearance (the theme), About (the versions, the
   build, the network), Administration for the administrator, and Sign out where the kit signed the browser in.
 - The app's pages come first, in `groups`. A group is a title and its pages; a page is groups of rows, each
   row a name, a few words, and a switch, a value or a chevron (Tofu's `settingsGroup()` and `pageRow()`).

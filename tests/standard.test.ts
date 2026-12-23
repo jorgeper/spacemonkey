@@ -7,7 +7,7 @@ import { z } from "zod";
 import { buildWords, KIT_VERSION, lookVersion, readBuild } from "../src/build.ts";
 import { run } from "../src/cli.ts";
 import { call, events } from "../src/client.ts";
-import { type AppDef, Core } from "../src/core.ts";
+import { type AppDef, checkDef, Core } from "../src/core.ts";
 import { adminLogin, asInstaller, ensureInstaller, ensureToken, installation, installer, installerOf, loadConfig, network, paths, setConfig } from "../src/home.ts";
 import { type Caller, method } from "../src/methods.ts";
 import { open, start } from "../src/serve.ts";
@@ -65,7 +65,7 @@ test("about gives the app's version, the kit's, the look's and the build, to any
   const app = await open(notes({ root }), tmpHome(), { as: "ada" });
   try {
     const said = await (await app.fetch(rpc(LOCAL, "about"))).json();
-    expect(said.result).toEqual({ name: "notes", version: "2.1.0", kit: KIT_VERSION, look: "0.30.1", build: { kind: "main", commit }, network: "local", signIn: "link" });
+    expect(said.result).toEqual({ name: "notes", title: "notes", version: "2.1.0", kit: KIT_VERSION, look: "0.30.1", build: { kind: "main", commit }, network: "local", signIn: "link" });
     const lines: string[] = [];
     expect(() => run(notes({ about: "x", methods: { about: method({ about: "Mine.", run: () => 1 }) } }), ["help"], { out: (s) => void lines.push(s), err: () => {} })).toThrow("the kit's own");
   } finally {
@@ -662,4 +662,42 @@ test("the administrator is a member: under another role of the app's own, nobody
   } finally {
     app.stop();
   }
+});
+
+test("an app is called by its title where people read it, and by its name where a command is typed", async () => {
+  const def = notes({ title: "Field <Notes>" });
+  const app = await open(def, tmpHome());
+  try {
+    const page = await (await app.fetch(new Request(`${LOCAL}/_signin`))).text();
+    expect(page).toContain("<h1>Sign in to Field &#60;Notes&#62;</h1>");
+    expect(page).toContain("On the computer Field &#60;Notes&#62; is installed on, run <code>notes web link</code>");
+    expect(app.core.about()).toMatchObject({ name: "notes", title: "Field <Notes>" });
+    expect(await app.core.call(OWNER, "status", {})).toMatchObject({ name: "notes", title: "Field <Notes>" });
+    expect(await app.core.call(OWNER, "admin.inspect", {})).toMatchObject({ service: "notes", title: "Field <Notes>" });
+  } finally {
+    app.stop();
+  }
+
+  const home = tmpHome();
+  const said: string[] = [];
+  const cli = (on: AppDef, ...args: string[]) => run(on, args, { out: (s) => void said.push(s), err: (s) => void said.push(s) }, { home });
+  await cli(def, "note", "list");
+  expect(said.pop()).toBe("Field <Notes> is not set up here. Run `notes setup`.");
+  await cli(def, "setup");
+  expect(said.pop()).toStartWith(`Field <Notes> is set up in ${home}.`);
+  expect(said).toEqual([]);
+  await cli(def, "stop");
+  expect(said.pop()).toBe("Field <Notes> is not running.");
+  await cli(def, "stop", "now");
+  expect(said.pop()).toBe("Use it as: notes stop");
+  await cli(def, "network");
+  expect(said.pop()).toStartWith("Field <Notes> is on this computer only");
+  // With no title, the name is all there is to call it.
+  await cli(notes(), "stop");
+  expect(said.pop()).toBe("notes is not running.");
+});
+
+test("a title is one line of text", () => {
+  for (const title of ["", "  ", "Field\nNotes", "Notes\u001b[2J"]) expect(() => checkDef(notes({ title }))).toThrow("one line of text");
+  expect(() => checkDef(notes({ title: "Félix's Notes" }))).not.toThrow();
 });
