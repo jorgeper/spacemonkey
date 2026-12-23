@@ -4,7 +4,7 @@ import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync,
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { agentPlist, holder, setStartup, startupState, stopApp, taskScript } from "../src/background.ts";
+import { holder, launchAgentPlist, setStartup, startupState, stopApp, taskScript } from "../src/background.ts";
 import { run } from "../src/cli.ts";
 import type { AppDef } from "../src/core.ts";
 import { installer, loadConfig, paths, setConfig } from "../src/home.ts";
@@ -83,7 +83,7 @@ test("the task that starts an app at sign-in runs the installed copy, with no wi
 test("on macOS the file that starts an app at sign-in runs the installed copy, once", () => {
   const sys = { ...realSys(tmpEmptyDir(), "crates"), platform: "darwin", bun: "/opt/homebrew/bin/bun" };
   const home = join(tmpEmptyDir(), "a & b");
-  const plist = agentPlist({ name: "crates", port: 4800, methods: {} }, home, sys, "/opt/homebrew/bin:/usr/bin");
+  const plist = launchAgentPlist({ name: "crates", port: 4800, methods: {} }, home, sys, "/opt/homebrew/bin:/usr/bin");
   const app = join(home, "app").replace("&", "&amp;");
   const argv = [...plist.split("<array>")[1]!.split("</array>")[0]!.matchAll(/<string>(.*)<\/string>/g)].map((m) => m[1]);
   expect(argv).toEqual(["/opt/homebrew/bin/bun", "--no-env-file", join(app, "src", "main.ts"), "serve"]);
