@@ -31,7 +31,8 @@ __name__ rollback            # back to the build before
 __name__ token create helper     # printed once
 ```
 
-Run `__name__ mcp` as an MCP server over stdio, with that token in the variable the command names.
+Run `__name__ mcp` as an MCP server over stdio, with that token in the variable the command names: set where
+the agent starts it, or written under that name in `~/.__name__/.env`.
 
 ## Where things are kept
 

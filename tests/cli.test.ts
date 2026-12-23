@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs, run } from "../src/cli.ts";
-import { ownerToken } from "../src/home.ts";
+import { call } from "../src/client.ts";
+import { ownerToken, setEnv } from "../src/home.ts";
 import { serveStdio, toolsOf } from "../src/mcp.ts";
 import { inputSchema } from "../src/methods.ts";
 import { type Running, start } from "../src/serve.ts";
@@ -153,6 +154,42 @@ test("MCP over stdio: a line in, a line out, and nothing for a notification or a
   expect(written[2].result).toEqual({ content: [{ type: "text", text: "made" }], isError: false });
   expect(written[3].error.code).toBe(-32601);
 });
+
+/** `albums mcp` run as a program and asked over stdio to make one album: how it ended, its answer and what it said. */
+async function mcpStdio(title: string, variable?: string): Promise<{ exit: number; answer: any; said: string }> {
+  const { ALBUMS_MCP_TOKEN: _, ...env } = process.env;
+  const child = Bun.spawn([process.execPath, resolve(import.meta.dir, "fixtures", "mcp-stdio.ts"), home, String(app.port)], {
+    stdin: "pipe", stdout: "pipe", stderr: "pipe",
+    env: variable === undefined ? env : { ...env, ALBUMS_MCP_TOKEN: variable },
+  });
+  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "album_create", arguments: { title } } })}\n`);
+  child.stdin.end();
+  const [answer, said, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  return { exit, answer: answer.trim() === "" ? null : JSON.parse(answer), said: said.trim() };
+}
+
+test("`mcp` takes its token from the variable, and with none set from the `.env` in the app's home", async () => {
+  const { token } = await call<{ token: string }>(albums, "token.create", { name: "helper" }, { home, port: app.port });
+
+  // With no token in either place nothing is served: it says where one goes, and how one is made.
+  const none = await mcpStdio("Trips");
+  expect(none).toMatchObject({ exit: 1, answer: null });
+  expect(none.said).toBe(`Give the access token in ALBUMS_MCP_TOKEN: in the environment, or in ${join(home, ".env")}. Make one with \`albums token create <name>\`.`);
+
+  // In the `.env` in the home, beside the owner's token: the call is made with it, as the agent.
+  setEnv(home, "ALBUMS_MCP_TOKEN", token);
+  const fromHome = await mcpStdio("Trips");
+  expect(fromHome).toMatchObject({ exit: 0, said: "", answer: { id: 1, result: { isError: false } } });
+  expect(JSON.parse(fromHome.answer.result.content[0].text)).toEqual({ id: 1, title: "Trips", year: null });
+
+  // The variable comes first when it is set: one the core does not know is not helped out by the file.
+  const wrong = await mcpStdio("More", "not-a-token");
+  expect(wrong.answer.result.isError).toBe(true);
+  expect(wrong.answer.result.content[0].text).toContain("did not accept the token");
+  expect(wrong.answer.result.content[0].text).not.toContain("not-a-token");
+  const right = await mcpStdio("More", token);
+  expect(right.answer.result.isError).toBe(false);
+}, 30_000);
 
 test("a method's show is given the input it was called with", async () => {
   const def = { ...albums, methods: { ...albums.methods, "album.create": { ...albums.methods["album.create"]!, show: (r: { id: number }, input: { title: string }) => `Made ${input.title} (${r.id}).` } } };

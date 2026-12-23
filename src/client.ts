@@ -1,5 +1,5 @@
 import { CliError } from "./errors.ts";
-import { envName, homeDir, ownerToken, ports, requireConfig } from "./home.ts";
+import { envName, homeDir, ownerToken, ports, readEnv, requireConfig } from "./home.ts";
 
 /** How long one call waits for the core's answer. */
 const CALL_TIMEOUT_MS = 60_000;
@@ -146,3 +146,11 @@ export function events(app: App, target: Target = {}): Promise<WebSocket> {
 
 /** The name of the variable `<name> mcp` reads its access token from. */
 export const mcpTokenName = (name: string): string => `${envName(name)}_MCP_TOKEN`;
+
+/**
+ * The access token `<name> mcp` calls the core with: the variable when it is set, else the same name in the
+ * `.env` in the app's home, so that an agent's own configuration need not hold a token. Null when neither
+ * has one.
+ */
+export const mcpToken = (home: string, name: string): string | null =>
+  process.env[mcpTokenName(name)] || readEnv(home)[mcpTokenName(name)] || null;

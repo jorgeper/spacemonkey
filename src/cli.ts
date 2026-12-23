@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { call, events, mcpMessage, mcpTokenName, type Target, where } from "./client.ts";
+import { call, events, mcpMessage, mcpToken, mcpTokenName, type Target, where } from "./client.ts";
 import { type AppDef, checkDef, describe } from "./core.ts";
 import { CliError, usageError } from "./errors.ts";
 import { browserCommands } from "./browser-sessions.ts";
@@ -120,7 +120,7 @@ const OWN: [string, string][] = [
   ["startup", "Whether it starts when you sign in to this computer; `startup on` and `startup off` change it."],
   ["network", "How the page is reached: `network local`, `network tailscale` or `network dev-tunnel` sets it up; alone, it says how it is. `network tailscale --from <folder>` goes on as a device the app already has, kept in that folder."],
   ["serve", "Run the core here, until stopped. `--as <login>` takes every visitor of the page to be that person, to try it on one computer."],
-  ["mcp", "Serve the tools as an MCP server over stdio, for an agent."],
+  ["mcp", "Serve the tools as an MCP server over stdio, for an agent. Its access token is in the variable it names, or under that name in the `.env` in the app's folder."],
   ["help", "This list, or `help <command>` for one command. `--json` after any command prints its result as JSON."],
   ["version", "The version."],
 ];
@@ -287,8 +287,10 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
       return await runServe(def, home, io, { as, sys: system ?? realSys(home, def.name) });
     }
     if (first === "mcp") {
-      const token = process.env[mcpTokenName(def.name)];
-      if (!token) throw new CliError(`Give the access token in ${mcpTokenName(def.name)}. Make one with \`${def.name} token create <name>\`.`, "token");
+      const token = mcpToken(home, def.name);
+      if (token === null) {
+        throw new CliError(`Give the access token in ${mcpTokenName(def.name)}: in the environment, or in ${paths(home, def.name).env}. Make one with \`${def.name} token create <name>\`.`, "token");
+      }
       const at = { ...target, home, token };
       where(def, at);
       const tools = toolsOf(table);
