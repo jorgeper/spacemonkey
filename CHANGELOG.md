@@ -15,7 +15,7 @@
 
 ### Fixed
 
-- What is said when an app is not running or not set up names the commands people use, `photos start` and `photos install`, where it named `photos serve` and `photos setup`.
+- What a method's command, `web link`, `call` and `events` say when an app is not running or not set up names the commands people use, `photos start` and `photos install`, where it named `photos serve` and `photos setup`.
 - `install --plan` no longer says `startup: true` where the app cannot start at sign-in, such as in a home that is not the usual one. `whyNoStartup` says why.
 - `install --backup` saves the data whatever the store's tables do. Before, it saved nothing unless they changed, so an app that keeps files of its own in `state` could not ask for a copy. With no data there yet, it says that none is saved.
 - An install that only adds the kit's own tables to the store counts as a change to it: the plan says `database: "changes"`, and the data is saved first. Before, a store made by an older kit got new tables with nothing saved.
