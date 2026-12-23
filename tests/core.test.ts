@@ -99,6 +99,15 @@ test("the core's address is its port on this computer: the one it is told, else 
   } finally {
     for (const c of [told, read, none]) c.stop();
   }
+  // The environment comes before config.toml, as it does for the port itself.
+  process.env.ALBUMS_PORT = "4321";
+  try {
+    const named = new Core(albums, tmpHome("[core]\nport = 4100\n"));
+    expect(named.coreAddress).toBe("http://127.0.0.1:4321");
+    named.stop();
+  } finally {
+    delete process.env.ALBUMS_PORT;
+  }
 });
 
 test("a method is given the app's own part of config.toml", () => {
