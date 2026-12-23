@@ -363,6 +363,9 @@ test("a definition with no title is found, wherever the definition is", () => {
   // Only said in a comment, it is not given.
   put(dir, "src/app.ts", without.replace('name: "photos",', 'name: "photos", // title: "Photos"'));
   expect(ids(dir)).toEqual(["title"]);
+  // Nor is it by a method that takes one.
+  put(dir, "src/app.ts", `${without}\nexport const input = { title: z.string() };\n`);
+  expect(ids(dir)).toEqual(["title"]);
   // One made elsewhere and put in by its name is.
   put(dir, "src/app.ts", 'const title = "Photos";\n' + without.replace('name: "photos",', 'name: "photos", title,'));
   expect(ids(dir)).toEqual([]);
