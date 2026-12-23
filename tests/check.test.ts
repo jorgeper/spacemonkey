@@ -111,6 +111,14 @@ test("a page that sets the theme, or offers a choice of it, has one of its own",
   }
 });
 
+test("a copy of the kit's list of commands that run without settings is found, and a configProblem is not", () => {
+  const dir = fresh();
+  put(dir, "src/config.ts", 'export const configProblem = (config: Record<string, unknown>) => (config.photos === undefined ? null : "`[photos]` takes nothing");\n');
+  expect(ids(dir)).toEqual([]);
+  put(dir, "src/config.ts", 'export const RUNS = ["help", "version", "setup", "stop", "startup", "_facts"];\n');
+  expect(check(dir).findings.map((f) => `${f.id}: ${f.says}`)).toEqual(["own-refusal: It keeps a copy of the kit's list of commands that run without settings (`src/config.ts`)."]);
+});
+
 test("a launcher in bin is found, and what is no launcher there is not", () => {
   const dir = fresh();
   put(dir, "bin/photos.cmd", '@echo off\r\nbun "%~dp0..\\src\\main.ts" %*\r\n');

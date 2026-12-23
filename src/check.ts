@@ -179,6 +179,14 @@ const OWN_MACHINERY: { id: string; pattern: RegExp; says: string; fix: string }[
     fix: "Remove it, and ask `installation()` from `spacemonkey`; an app with `permissions` leaves `admin`, `origin` and `provider` out.",
   },
   {
+    id: "own-refusal",
+    // `_facts` is the kit's own word, asked of an app and never typed: named in an app's code, it is in a copy
+    // of the list of commands that run without settings.
+    pattern: /["'`]_facts["'`]/,
+    says: "keeps a copy of the kit's list of commands that run without settings",
+    fix: "Remove it and the refusal it is for, and say what is wrong in the app's section of config.toml in `configProblem`.",
+  },
+  {
     id: "linux",
     pattern: /\bsystemctl\b|\bsystemd\b|\[Unit\]/,
     says: "has a Linux install",
