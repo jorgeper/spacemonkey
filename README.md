@@ -546,7 +546,7 @@ wrong one for an empty one there, so that `help` and `stop` still have a definit
 An app writes its own section, the one under its name, with `setOwnConfig`, in a method, a test or a script:
 
 ```ts
-import { loadConfig, method, setOwnConfig } from "spacemonkey";
+import { method, setOwnConfig } from "spacemonkey";
 
 "folders.set": method({
   about: "Say where photos are kept.",
@@ -563,6 +563,9 @@ changes nothing, when the file cannot be read or when `configProblem` would call
 method that is a fault nobody is told the words of, so the method checks what it is given first. The kit's own
 sections cannot be written with it, and a secret goes in `.env`, with `setEnv`. `ctx.config` is the file as it
 was when the core started: a method that must see what was written since reads `loadConfig(home).values.photos`.
+
+An app that kept such settings in `.env` moves them once: where its section has no value yet, it writes what
+`readEnv(home)` gives there with `setOwnConfig`, and from then on reads the section alone.
 
 An app with a store from before it used the kit says where it is in `store`, and makes its first migration
 one that can meet the tables already there. `env` names the port variables when the app has its own.

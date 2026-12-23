@@ -121,7 +121,7 @@ Settings are one place, opened from the bar: `(await settings({ groups })).open(
   (where it keeps files) is a method the owner or the administrator may call (`who: ["administrator"]`),
   and is kept in the store or in the app's own section of `config.toml`, the one under its name.
 - The app writes that section with `setOwnConfig()` from `spacemonkey`, never as TOML of its own, and never
-  writes the kit's sections. A setting that is no secret is not kept in `.env`.
+  writes the kit's sections.
 - What is wrong in the app's own section of `config.toml` is said in `configProblem`, and the kit refuses:
   the app never prints that refusal itself, and keeps no list of the commands that still run.
 - No theme choice, version, sign-out or link to Administration anywhere else in the app.
