@@ -599,13 +599,18 @@ test("nothing is done in a home whose config.toml cannot be read, and what is wr
   expect(installation(notes, home)).toMatchObject({ address: "http://127.0.0.1:4991", ports: { core: 4990, page: 4991 } });
 });
 
-test('a method with "administrator" in who is the administrator\'s and the owner\'s, and the catalog says so', async () => {
+/** Notes with a setting kept to the administrator, and one an agent may read as well. */
+const kept = (): AppDef => {
   const folder = method({ about: "Where files are kept.", who: ["administrator"], run: () => "kept" });
   const both = method({ about: "The schedule.", who: ["administrator", "agent"], run: () => "weekly" });
-  const def = notes({ methods: { ...notes().methods, "folder.show": folder, "schedule.show": both } });
-  const app = await open(def, tmpHome('[network]\nmode = "tailscale"\nhost = "notes.example.ts.net"\n[admin]\nlogin = "ada@example.net"\n'));
+  return notes({ methods: { ...notes().methods, "folder.show": folder, "schedule.show": both } });
+};
+const onTailnet = (login: string) => ({ "tailscale-user-login": login, host: "notes.example.ts.net" });
+
+test('a method with "administrator" in who is the administrator\'s and the owner\'s, and the catalog says so', async () => {
+  const app = await open(kept(), tmpHome('[network]\nmode = "tailscale"\nhost = "notes.example.ts.net"\n[admin]\nlogin = "ada@example.net"\n'));
   const host = "https://notes.example.ts.net";
-  const as = (login: string) => ({ "tailscale-user-login": login, host: "notes.example.ts.net" });
+  const as = onTailnet;
   const person = (id: string, more: object = {}): Caller => ({ kind: "person", person: { id, role: "member" }, ...more });
   try {
     expect((await (await app.fetch(rpc(host, "folder.show", as("ada@example.net")))).json()).result).toBe("kept");
@@ -625,16 +630,20 @@ test('a method with "administrator" in who is the administrator\'s and the owner
   } finally {
     app.stop();
   }
-  // With no administrator named, the method is the owner's alone.
-  const unnamed = await open(def, tmpHome('[network]\nmode = "tailscale"\n'));
+});
+
+test("with no administrator named, a method kept to the administrator is the owner's alone", async () => {
+  const unnamed = await open(kept(), tmpHome('[network]\nmode = "tailscale"\n'));
   try {
-    expect((await (await unnamed.fetch(rpc(host, "folder.show", as("ada@example.net")))).json()).error.code).toBe("forbidden");
+    expect((await (await unnamed.fetch(rpc("https://notes.example.ts.net", "folder.show", onTailnet("ada@example.net")))).json()).error.code).toBe("forbidden");
     expect(await unnamed.core.call(OWNER, "folder.show", {})).toBe("kept");
   } finally {
     unnamed.stop();
   }
-  // An app that says who is looking itself cannot make anyone the administrator by calling them that.
-  const own = await open({ ...def, identify: () => ({ id: "guy@example.net", role: "administrator" }) }, tmpHome('[admin]\nlogin = "ada@example.net"\n'));
+});
+
+test("an app that says who is looking itself makes nobody the administrator by calling them that", async () => {
+  const own = await open({ ...kept(), identify: () => ({ id: "guy@example.net", role: "administrator" }) }, tmpHome('[admin]\nlogin = "ada@example.net"\n'));
   try {
     expect((await own.fetch(rpc(LOCAL, "me"))).status).toBe(401);
   } finally {
