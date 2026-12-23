@@ -148,7 +148,12 @@ export function breaks(before: Api, after: Api): string[] {
       continue;
     }
     const say = (what: string) => void out.push(`${name}: ${what}.`);
-    for (const role of was.who) if (!is.who.includes(role) && !is.who.includes("*")) say(`${role === ADMINISTRATOR ? "the administrator" : `"${role}"`} may no longer call it`);
+    for (const role of was.who) {
+      if (is.who.includes(role) || is.who.includes("*")) continue;
+      // The administrator is always a member: a method opened to members is still theirs.
+      if (role === ADMINISTRATOR && is.who.includes("member")) continue;
+      say(`${role === ADMINISTRATOR ? "the administrator" : `"${role}"`} may no longer call it`);
+    }
     if (was.tool !== undefined && is.tool !== undefined && was.tool !== is.tool) say(`its tool was "${was.tool}" and is now "${is.tool}"`);
     misfits(was.input, is.input, "input", "").forEach(say);
     if (was.output !== undefined) {

@@ -60,6 +60,8 @@ test("a method that went away, closed to a role, or with another tool name break
   expect(kept.methods["album.create"]!.who).toEqual(["administrator"]);
   expect(kept.methods["admin.change"]!.who).toEqual(["administrator"]);
   expect(breaks(kept, apiOf(app({ "album.create": create({ who: ["agent"] }) })))).toEqual(["album.create: the administrator may no longer call it."]);
+  // Opened to members, it is still the administrator's, who is one of them.
+  expect(breaks(kept, apiOf(app({ "album.create": create({ who: ["member"] }) })))).toEqual([]);
   expect(against({ "album.create": create({ tool: "make_album" }) })).toEqual(['album.create: its tool was "album_create" and is now "make_album".']);
 });
 
