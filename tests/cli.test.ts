@@ -155,12 +155,15 @@ test("MCP over stdio: a line in, a line out, and nothing for a notification or a
   expect(written[3].error.code).toBe(-32601);
 });
 
-/** `albums mcp` run as a program and asked over stdio to make one album: how it ended, its answer and what it said. */
-async function mcpStdio(title: string, variable?: string): Promise<{ exit: number; answer: any; said: string }> {
+/**
+ * `albums mcp` run as a program and asked over stdio to make one album, with `inVariable` as the token in its
+ * variable when given: how it ended, its answer and what it said.
+ */
+async function mcpStdio(title: string, inVariable?: string): Promise<{ exit: number; answer: any; said: string }> {
   const { ALBUMS_MCP_TOKEN: _, ...env } = process.env;
   const child = Bun.spawn([process.execPath, resolve(import.meta.dir, "fixtures", "mcp-stdio.ts"), home, String(app.port)], {
     stdin: "pipe", stdout: "pipe", stderr: "pipe",
-    env: variable === undefined ? env : { ...env, ALBUMS_MCP_TOKEN: variable },
+    env: inVariable === undefined ? env : { ...env, ALBUMS_MCP_TOKEN: inVariable },
   });
   child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "album_create", arguments: { title } } })}\n`);
   child.stdin.end();
