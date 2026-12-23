@@ -10,7 +10,7 @@ import { noOnePage, type SignIn } from "./signin.ts";
 import { RpcError } from "./errors.ts";
 import type { Log } from "./log.ts";
 import { reply as mcpReply, type Server as McpServer, toolsOf } from "./mcp.ts";
-import { ADMINISTRATOR, type Caller } from "./methods.ts";
+import { type Caller, isRole } from "./methods.ts";
 import type { Page } from "./page.ts";
 import { type RouteSocketData, routeSocket, type SocketHandlers } from "./sockets.ts";
 
@@ -330,7 +330,7 @@ export function pageRoute(
     if (person === null) return null;
     // Whatever `identify` answers, a person is never the owner or an agent: those hold a token. Nor is
     // "administrator" a role: the core says who administers the app.
-    if (person.role === "owner" || person.role === "agent" || person.role === "*" || person.role === ADMINISTRATOR) return null;
+    if (!isRole(person.role)) return null;
     return { kind: "person", person };
   };
 

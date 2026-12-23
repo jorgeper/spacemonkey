@@ -31,6 +31,9 @@ export type Caller = { kind: "owner" } | { kind: "agent"; name: string } | { kin
  */
 export const ADMINISTRATOR = "administrator";
 
+/** Whether a word can be a person's role: not one of those `who` keeps for callers the core itself makes out. */
+export const isRole = (word: string): boolean => !["owner", "agent", "*", ADMINISTRATOR].includes(word);
+
 /** The word a method's `who` is checked against: "owner", "agent", or the person's own role. */
 export const roleOf = (caller: Caller): string => (caller.kind === "person" ? caller.person.role : caller.kind);
 
@@ -126,7 +129,7 @@ export function mayCall(caller: Caller, who: readonly string[] | undefined, admi
   if (who === undefined) return false;
   if (who.includes("*") || (who.includes(ADMINISTRATOR) && administers?.(caller) === true)) return true;
   const role = roleOf(caller);
-  return role !== ADMINISTRATOR && who.includes(role);
+  return (caller.kind !== "person" || isRole(role)) && who.includes(role);
 }
 
 /** The methods agents may call: the ones offered as MCP tools. */
