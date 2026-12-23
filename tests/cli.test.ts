@@ -5,9 +5,9 @@ import { parseArgs, run } from "../src/cli.ts";
 import { call } from "../src/client.ts";
 import { ownerToken, setEnv } from "../src/home.ts";
 import { serveStdio, toolsOf } from "../src/mcp.ts";
-import { inputSchema } from "../src/methods.ts";
+import { inputSchema, method } from "../src/methods.ts";
 import { type Running, start } from "../src/serve.ts";
-import { describe } from "../src/core.ts";
+import { type AppDef, type Core, describe } from "../src/core.ts";
 import { albums, albumsHome, tmpEmptyDir } from "./helpers.ts";
 import { Readable } from "node:stream";
 import { z } from "zod";
@@ -68,6 +68,19 @@ test("status says the core's address, in words and as JSON", async () => {
   expect(await cli("status", "--json")).toBe(0);
   expect(JSON.parse(out.pop()!)).toMatchObject({ name: "albums", core: address });
   expect(app.core.coreAddress).toBe(address);
+});
+
+test("an app's own status says the core's address from the core `started` handed it", async () => {
+  await app.stop();
+  let kept: Core | undefined;
+  const def: AppDef = {
+    ...albums,
+    started: (core) => void (kept = core),
+    methods: { ...albums.methods, status: method({ about: "Where the albums are.", who: ["agent"], run: () => ({ core: kept!.coreAddress }) }) },
+  };
+  app = await start(def, home);
+  expect(await run(def, ["status", "--json"], io, { home, port: app.port })).toBe(0);
+  expect(JSON.parse(out.pop()!)).toEqual({ core: `http://127.0.0.1:${app.port}` });
 });
 
 test("a refusal from the core is its sentence on stderr and exit 1; a wrong command exits 2", async () => {

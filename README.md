@@ -107,7 +107,7 @@ That is the whole program. What it is depends on how it is run:
 | `photos setup`, `help`, `version` | The kit's own. |
 
 Every app also has `me` (which tells the administrator where Administration is, in `administration`), `status` (which says the core's address on this computer, in `core`: where a program that holds a token sends its calls), and `token create`, `token list` and `token revoke`. An app's own
-`status` takes the place of the kit's (the core's address is `core.coreAddress` there), and its `commands` (one word or a few, like `album delete`) come
+`status` takes the place of the kit's (to say the core's address too, it keeps the core `started` is handed, and gives its `coreAddress`), and its `commands` (one word or a few, like `album delete`) come
 before its methods and before the kit's own commands, `serve` and `help` included. What the command line prints is made
 inert first: a stored name cannot move the cursor or clear the screen.
 

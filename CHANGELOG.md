@@ -5,7 +5,7 @@
 ### Added
 
 - `photos mcp` reads its access token from the `.env` in the app's home (`PHOTOS_MCP_TOKEN=…` in `~/.photos/.env`) when the variable of that name is not set, so an agent's own configuration need not hold a token. The variable still comes first. With a token in neither place, it says both.
-- `photos status` says the core's address on this computer as well (`Core: http://127.0.0.1:4900`, and `core` with `--json`), so a README or a program can name a command for where to send, in place of a line in `config.toml`. An app with a `status` of its own has it in `core.coreAddress`.
+- `photos status` says the core's address on this computer as well (`Core: http://127.0.0.1:4900`, and `core` with `--json`), so a README or a program can name a command for where to send, in place of a line in `config.toml`. An app with a `status` of its own has it in `coreAddress`, on the core its `started` is handed.
 - `install --plan` says which id the person who installs the app would have and whether it is written already (`installer: { id, written }`), and which home it would install into and whether that is the usual one (`home`, `usualHome`).
 - On macOS an app can start when you sign in: `startup on` and `off`, and by default on the first install. Built, and not yet tried on a Mac.
 
