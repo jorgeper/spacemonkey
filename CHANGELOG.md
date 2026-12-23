@@ -11,11 +11,6 @@
 - A method can be kept to the app's administrator: `who: ["administrator"]`. The owner and the administrator may call it and no other member may, the kit checks it with the rest of `who`, and `api.json` and Administration's Interfaces show it. Before, a setting's method had to be open to every member and check for the administrator itself. An app with such a method changes its `who` and drops the check (a change `checkApi` reports as a break, which it is for the other members).
 - On macOS an app can start when you sign in: `startup on` and `off`, and by default on the first install. Built, and not yet tried on a Mac.
 
-### Breaking
-
-- `"administrator"` in a method's `who` now means the app's administrator, and is no longer a role of an app's own. An app whose `identify` gives someone the role `"administrator"` gives them another word; a person with that role is no longer signed in.
-- `admin.inspect` and `admin.change` say `"administrator"` in `who`, where they said `"member"` and refused everyone else anyway. Nobody loses anything, but the `checkApi` test of an app says `"member" may no longer call it` for both: run the tests once with `SPACEMONKEY_API=break` to take the new `api.json`.
-
 ### Fixed
 
 - `install --plan` no longer says `startup: true` where the app cannot start at sign-in, such as in a home that is not the usual one. `whyNoStartup` says why.
@@ -26,6 +21,11 @@
 - In Settings, About, a long build name wraps beside "Build". Before, it was drawn over the label and cut at the row's edge.
 - On macOS, installing an app that was linked with `bun link` no longer writes its command into the app's own code, and no `.cmd` file is left beside the command.
 - On macOS, `network tailscale` no longer asks Tailscale for something only Windows has, which made it fail at the sign-in. Where only the Tailscale app is installed, it says to `brew install tailscale`.
+
+### Breaking
+
+- `"administrator"` in a method's `who` now means the app's administrator, and is no longer a role of an app's own. An app whose `identify` gives someone the role `"administrator"` gives them another word; a person with that role is no longer signed in.
+- `admin.inspect` and `admin.change` say `"administrator"` in `who`, where they said `"member"` and refused everyone else anyway. Nobody loses anything, but the `checkApi` test of an app says `"member" may no longer call it` for both: run the tests once with `SPACEMONKEY_API=break` to take the new `api.json`.
 
 ## 0.14.1 - 2026-12-22
 
