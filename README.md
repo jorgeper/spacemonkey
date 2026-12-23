@@ -106,8 +106,8 @@ That is the whole program. What it is depends on how it is run:
 | `photos mcp` | An MCP server over stdio, with one tool for each method agents may call. |
 | `photos setup`, `help`, `version` | The kit's own. |
 
-Every app also has `me` (which tells the administrator where Administration is, in `administration`), `status`, and `token create`, `token list` and `token revoke`. An app's own
-`status` takes the place of the kit's, and its `commands` (one word or a few, like `album delete`) come
+Every app also has `me` (which tells the administrator where Administration is, in `administration`), `status` (which says the core's address on this computer, in `core`: where a program that holds a token sends its calls), and `token create`, `token list` and `token revoke`. An app's own
+`status` takes the place of the kit's (the core's address is `core.coreAddress` there), and its `commands` (one word or a few, like `album delete`) come
 before its methods and before the kit's own commands, `serve` and `help` included. What the command line prints is made
 inert first: a stored name cannot move the cursor or clear the screen.
 
@@ -333,7 +333,7 @@ computer.
   its definition, and never reads the kit's sections of `config.toml`. It answers for the definition it is
   given: an app that asks before its definition is built gives the same `name`, `port`, `pagePort`, `env`,
   `identify` and `permissions.admin` that definition will have. In a running core they are `core.address` and
-  `core.administrator`, and an app's `resources` and `facts` are handed both. In a home whose `config.toml`
+  `core.administrator` (and `core.coreAddress` is the core's own address, on this computer), and an app's `resources` and `facts` are handed both. In a home whose `config.toml`
   cannot be read it gives no address and no administrator (both null), and never refuses.
 - **`about`**, a method anyone let in may call: the app's version, the Space Monkey and Tofu versions, and
   the build it runs. The build is what installing wrote in `build.json` beside the code: a release, `main` at

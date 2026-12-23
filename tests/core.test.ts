@@ -76,7 +76,9 @@ test("an agent never listens, and a listener that throws is dropped while the ot
 test("every app has me, status and tokens; a token is an agent, held to what agents may call", async () => {
   expect(await core.call(ada, "me", {})).toEqual({ kind: "person", id: "ada@example.net", role: "member", name: "Ada" });
   expect(await core.call(OWNER, "me", {})).toEqual({ kind: "owner" });
-  expect(await core.call(AGENT, "status", {})).toMatchObject({ name: "albums", version: "1.2.3" });
+  // This core has no port (the app's is 0, any free one, and nothing listens), so there is no address to say.
+  expect(await core.call(AGENT, "status", {})).toMatchObject({ name: "albums", version: "1.2.3", core: null });
+  expect(core.coreAddress).toBeNull();
   await expect(core.call(ada, "status", {})).rejects.toMatchObject({ code: "forbidden" });
   await expect(core.call(AGENT, "token.create", { name: "more" })).rejects.toMatchObject({ code: "forbidden" });
   const { token } = (await core.call(OWNER, "token.create", { name: "helper" })) as { token: string };
@@ -84,6 +86,19 @@ test("every app has me, status and tokens; a token is an agent, held to what age
   expect(core.agentFor("sm_nothing")).toBeNull();
   await core.call(OWNER, "token.revoke", { name: "helper" });
   expect(core.agentFor(token)).toBeNull();
+});
+
+test("the core's address is its port on this computer: the one it is told, else config.toml's", () => {
+  const told = new Core(albums, tmpHome("[core]\nport = 4100\n"), undefined, undefined, null, 4900);
+  const read = new Core(albums, tmpHome("[core]\nport = 4100\n"));
+  const none = new Core(albums, tmpHome("[core]\nport = 4100\n"), undefined, undefined, null, null);
+  try {
+    expect(told.coreAddress).toBe("http://127.0.0.1:4900");
+    expect(read.coreAddress).toBe("http://127.0.0.1:4100");
+    expect(none.coreAddress).toBeNull();
+  } finally {
+    for (const c of [told, read, none]) c.stop();
+  }
 });
 
 test("a method is given the app's own part of config.toml", () => {

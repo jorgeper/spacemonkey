@@ -183,10 +183,10 @@ function builtins(core: Core, tokens: Tokens): Table {
       show: (r) => [`${r.name} ${r.version ?? ""}`.trim(), `Space Monkey ${r.kit}`, ...(r.look === null ? [] : [`Tofu ${r.look}`]), buildWords(r.build)].join("\n"),
     }),
     status: method({
-      about: "Whether the core is running, its version and since when.",
+      about: "Whether the core is running, its version, since when, and the core's address on this computer.",
       who: ["agent"],
-      run: () => ({ name: core.def.name, version: core.def.version ?? null, started: core.started }),
-      show: (r) => `${r.name}${r.version === null ? "" : ` ${r.version}`} is running, since ${new Date(r.started).toISOString()}.`,
+      run: () => ({ name: core.def.name, version: core.def.version ?? null, started: core.started, core: core.coreAddress }),
+      show: (r) => `${r.name}${r.version === null ? "" : ` ${r.version}`} is running, since ${new Date(r.started).toISOString()}.${r.core === null ? "" : `\nCore: ${r.core}`}`,
     }),
     "token.create": method({
       about: "Make an access token for an agent. It is shown once.",
@@ -224,6 +224,18 @@ export class Core {
   readonly network: Network;
   /** The page's address as people open it (see `installation`), or null when there is none to give out. */
   readonly address: string | null;
+  /**
+   * The core's own address, on this computer only (`http://127.0.0.1:<the core's port>`): where a program
+   * that holds a token sends its calls. Null when the core has no port: one opened without listening.
+   */
+  get coreAddress(): string | null {
+    return this.corePort ? `http://127.0.0.1:${this.corePort}` : null;
+  }
+  private corePort: number | null;
+  /** Said by whoever listens for the core, once it does: the port taken, when any free one was asked for. */
+  listensOn(port: number): void {
+    this.corePort = port;
+  }
   /** The administrator's login, or "" when there is none yet. */
   readonly administrator: string;
   /** The person who installed the app: their one id, and the names that mean them. */
@@ -253,6 +265,8 @@ export class Core {
     private readonly clock: Clock = realClock,
     /** The page's port, when whoever builds the core knows it better than config.toml does; null for none. */
     page?: number | null,
+    /** The core's port, in the same way. */
+    port?: number | null,
   ) {
     checkDef(def);
     this.hub = new Hub(def.personOf);
@@ -264,6 +278,7 @@ export class Core {
     const here = installationFrom(def, this.config, page);
     this.network = here.network;
     this.address = here.address;
+    this.corePort = port === undefined ? here.ports.core : port;
     this.installer = installerOf(this.config);
     const admin = (this.administrator = here.administrator ?? "");
     if (def.permissions && !admin) throw Error("Configure a trusted administrator");

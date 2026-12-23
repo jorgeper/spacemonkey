@@ -53,7 +53,7 @@ is changed in the kit, released, and the app's pin is moved.
 | The person who installed it | one id on every network setting (`installation().installer`, `core.installer`), whichever way they sign in | none: it files what is theirs under the id it is given, and never renames rows when `network` is switched |
 | Versions and the build | the `about` method, shown in Settings and in Administration | the version, in `package.json` alone |
 | Settings | `settings()` from `spacemonkey/settings` | its own pages, in `groups` |
-| Ports | given from the name when the app is made, moved at install when taken | none: no port written anywhere else |
+| Ports | given from the name when the app is made, moved at install when taken. `<app> status` says the core's address, for a README or a program that must name it | none: no port written anywhere else |
 
 The app's home is `~/.<app>`: the installed code (`app`), the copy before (`app.previous`), `state`,
 `config.toml`, `.env`, `backups`, `logs`. The folder the code is worked on in is never what runs.

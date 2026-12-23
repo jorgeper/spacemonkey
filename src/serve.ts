@@ -71,7 +71,7 @@ export type Opened = {
  */
 export async function open(def: AppDef, home: string, opts: { as?: string; clock?: Clock; log?: Log } = {}): Promise<Opened> {
   // Nothing listens, so on this computer alone the app has no address; a name on a network is still its address.
-  const core = new Core(def, home, opts.log, opts.clock, null);
+  const core = new Core(def, home, opts.log, opts.clock, null, null);
   let ended: void | Ended;
   try {
     ended = await def.started?.(core, () => {});
@@ -140,11 +140,13 @@ export async function start(
     // Ports given here win over the environment and config.toml: a test asks for 0, any free one.
     const found = ports(def.name, config, { port: def.port, pagePort: def.pagePort, env: def.env });
     const want = { core: opts.port ?? found.core, page: opts.pagePort ?? (opts.port === 0 ? 0 : found.page) };
-    // The core is told the page's port from the start, so its address is the same whenever it is read.
-    core = new Core(def, home, log, opts.clock, want.page);
+    // The core is told both ports from the start, so its addresses are the same whenever they are read.
+    core = new Core(def, home, log, opts.clock, want.page, want.core);
     ended = await def.started?.(core, opts.say ?? (() => {}));
     const coreFront = listenOn(want.core, (port) => serveCore(core!, token, port, log));
     fronts.push(coreFront);
+    // Asked for any free port, the core's is known only now.
+    core.listensOn(coreFront.port);
     // Every app has a page port: its own page, or at least Administration.
     const page = def.web === undefined ? { get: () => null } : await buildPage(def.web);
     const who = people(core, home, want.page, opts.as);

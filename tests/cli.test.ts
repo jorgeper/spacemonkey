@@ -61,6 +61,15 @@ test("every method is a command, run by the core that is running", async () => {
   expect(out.pop()).toStartWith("albums 1.2.3 is running");
 });
 
+test("status says the core's address, in words and as JSON", async () => {
+  const address = `http://127.0.0.1:${app.port}`;
+  expect(await cli("status")).toBe(0);
+  expect(out.pop()!.split("\n")[1]).toBe(`Core: ${address}`);
+  expect(await cli("status", "--json")).toBe(0);
+  expect(JSON.parse(out.pop()!)).toMatchObject({ name: "albums", core: address });
+  expect(app.core.coreAddress).toBe(address);
+});
+
 test("a refusal from the core is its sentence on stderr and exit 1; a wrong command exits 2", async () => {
   await cli("album", "create", "Trips");
   expect(await cli("album", "create", "Trips")).toBe(1);
