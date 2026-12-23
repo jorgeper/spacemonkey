@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { call, events, mcpMessage, mcpToken, mcpTokenName, type Target, where } from "./client.ts";
+import { call, events, mcpMessage, mcpToken, type Target, where } from "./client.ts";
 import { type AppDef, checkDef, describe } from "./core.ts";
 import { CliError, usageError } from "./errors.ts";
 import { browserCommands } from "./browser-sessions.ts";
@@ -287,11 +287,7 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
       return await runServe(def, home, io, { as, sys: system ?? realSys(home, def.name) });
     }
     if (first === "mcp") {
-      const token = mcpToken(home, def.name);
-      if (token === null) {
-        throw new CliError(`Give the access token in ${mcpTokenName(def.name)}: in the environment, or in ${paths(home, def.name).env}. Make one with \`${def.name} token create <name>\`.`, "token");
-      }
-      const at = { ...target, home, token };
+      const at = { ...target, home, token: mcpToken(home, def.name) };
       where(def, at);
       const tools = toolsOf(table);
       const write = (message: object) => process.stdout.write(`${JSON.stringify(message)}\n`);

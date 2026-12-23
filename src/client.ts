@@ -1,5 +1,5 @@
 import { CliError } from "./errors.ts";
-import { envName, homeDir, ownerToken, ports, readEnv, requireConfig } from "./home.ts";
+import { envName, homeDir, ownerToken, paths, ports, readEnv, requireConfig } from "./home.ts";
 
 /** How long one call waits for the core's answer. */
 const CALL_TIMEOUT_MS = 60_000;
@@ -144,15 +144,14 @@ export function events(app: App, target: Target = {}): Promise<WebSocket> {
   return socket(`ws://127.0.0.1:${port}/events`, token, async () => new CliError(`${app.name} is not running. Start it with \`${app.name} serve\`.`, "not_running"));
 }
 
-/** The name of the variable `<name> mcp` reads its access token from. */
-export const mcpTokenName = (name: string): string => `${envName(name)}_MCP_TOKEN`;
-
 /**
- * The access token `<name> mcp` calls the core with: the variable when it is set, else the same name in the
- * `.env` in the app's home, so that an agent's own configuration need not hold a token. Null when neither
- * has one.
+ * The access token `<name> mcp` calls the core with: the variable `<NAME>_MCP_TOKEN` when it is set, else the
+ * same name in the `.env` in the app's home, so that an agent's own configuration need not hold a token. With
+ * one in neither place it refuses, naming both.
  */
-export function mcpToken(home: string, name: string): string | null {
-  const variable = mcpTokenName(name);
-  return process.env[variable] || readEnv(home)[variable] || null;
+export function mcpToken(home: string, name: string): string {
+  const variable = `${envName(name)}_MCP_TOKEN`;
+  const token = process.env[variable] || readEnv(home)[variable];
+  if (!token) throw new CliError(`Give the access token in ${variable}: in the environment, or in ${paths(home, name).env}. Make one with \`${name} token create <name>\`.`, "token");
+  return token;
 }
