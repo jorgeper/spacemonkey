@@ -120,7 +120,7 @@ const OWN: [string, string][] = [
   ["startup", "Whether it starts when you sign in to this computer; `startup on` and `startup off` change it."],
   ["network", "How the page is reached: `network local`, `network tailscale` or `network dev-tunnel` sets it up; alone, it says how it is. `network tailscale --from <folder>` goes on as a device the app already has, kept in that folder."],
   ["serve", "Run the core here, until stopped. `--as <login>` takes every visitor of the page to be that person, to try it on one computer."],
-  ["mcp", "Serve the tools as an MCP server over stdio, for an agent. Its access token is in the variable it names, or under that name in the `.env` in the app's folder."],
+  ["mcp", "Serve the tools as an MCP server over stdio, for an agent. Its access token is in the variable it names, or under that name in the `.env` in the app's home."],
   ["help", "This list, or `help <command>` for one command. `--json` after any command prints its result as JSON."],
   ["version", "The version."],
 ];
