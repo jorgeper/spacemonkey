@@ -231,7 +231,6 @@ export class Core {
   get coreAddress(): string | null {
     return this.corePort ? `http://127.0.0.1:${this.corePort}` : null;
   }
-  private corePort: number | null;
   /** Said by whoever listens for the core, once it does: the port taken, when any free one was asked for. */
   listensOn(port: number): void {
     this.corePort = port;
@@ -256,6 +255,8 @@ export class Core {
   private readonly hub: Hub;
   private readonly tokens: Tokens;
   private readonly held = new Set<() => void>();
+  /** The port `coreAddress` is made of; null for none. */
+  private corePort: number | null;
   private stopped = false;
 
   constructor(
