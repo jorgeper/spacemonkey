@@ -505,6 +505,24 @@ test("the person who installed the app is one person, however they come in", asy
   expect(installation({ name: "notes", port: 4900, identify: () => null, permissions: { admin: "root" } }, own).administrator).toBe("root");
 });
 
+/** What a command says, line by line, on either output. */
+function heard() {
+  const said: string[] = [];
+  return { said, io: { out: (s: string) => void said.push(s), err: (s: string) => void said.push(s) } };
+}
+
+// A computer that cannot be asked for anything but what it is: a command that was not refused fails here,
+// and makes no device, fetches no release and starts nothing on the computer the tests run on.
+const nowhere = new Proxy({ platform: "linux" } as Sys, {
+  get: (known, key) => {
+    if (key in known) return known[key as keyof Sys];
+    throw new Error(`the system was asked for ${String(key)}`);
+  },
+});
+
+/** The way out of a home whose settings cannot be used: what still runs there. */
+const NEED_NO_SETTING = [["help"], ["version"], ["setup"], ["startup"], ["_facts"], ["stop"]];
+
 test("nothing is done in a home whose config.toml cannot be read, and what is wrong in the file is said", async () => {
   // A line that is not TOML, in a home on ports of its own: read as empty, it would be the app's usual ports.
   const broken = '[core]\nport = 4990\n\n[network\nmode = "tailscale"\n';
@@ -518,16 +536,7 @@ test("nothing is done in a home whose config.toml cannot be read, and what is wr
     methods: { "note.list": method({ about: "The notes.", run: () => [] }) },
     commands: { tidy: { about: "Tidy the home.", run: () => ran.push("tidy") } },
   };
-  const said: string[] = [];
-  const io = { out: (s: string) => void said.push(s), err: (s: string) => void said.push(s) };
-  // A computer that cannot be asked for anything but what it is: a command that was not refused fails here,
-  // and makes no device, fetches no release and starts nothing on the computer the tests run on.
-  const nowhere = new Proxy({ platform: "linux" } as Sys, {
-    get: (known, key) => {
-      if (key in known) return known[key as keyof Sys];
-      throw new Error(`the system was asked for ${String(key)}`);
-    },
-  });
+  const { said, io } = heard();
   const cli = (...args: string[]) => run(notes, args, io, { home }, nowhere);
   const refused = async (...args: string[]) => {
     said.length = 0;
@@ -571,7 +580,7 @@ test("nothing is done in a home whose config.toml cannot be read, and what is wr
   expect(existsSync(join(home, "tailnet"))).toBe(false);
 
   // What needs no setting still runs: the way out is not closed too.
-  for (const args of [["help"], ["version"], ["setup"], ["startup"], ["_facts"], ["stop"]]) expect(await cli(...args)).toBe(0);
+  for (const args of NEED_NO_SETTING) expect(await cli(...args)).toBe(0);
   expect(said.at(-1)).toBe("notes is not running.");
 
   // Something in the file's place that cannot be opened is no more an empty file than one that is not TOML.
@@ -614,14 +623,7 @@ test("an app's own section that is wrong is refused as a file that cannot be rea
     configProblem: (config) => (Array.isArray((config.notes as { folders?: unknown } | undefined)?.folders ?? []) ? null : "`[notes] folders`\n  takes a list"),
   };
   const refusal = `${file} is wrong, so nothing was done (\`[notes] folders\` takes a list). Put the file right, then run this again.`;
-  const said: string[] = [];
-  const io = { out: (s: string) => void said.push(s), err: (s: string) => void said.push(s) };
-  const nowhere = new Proxy({ platform: "linux" } as Sys, {
-    get: (known, key) => {
-      if (key in known) return known[key as keyof Sys];
-      throw new Error(`the system was asked for ${String(key)}`);
-    },
-  });
+  const { said, io } = heard();
   const cli = (...args: string[]) => run(notes, args, io, { home }, nowhere);
 
   for (const args of [["serve"], ["note", "list"], ["about"], ["mcp"], ["web", "link"], ["tidy"], ["install"], ["install", "--plan"], ["rollback"], ["start"], ["restart"], ["network", "local"]]) {
@@ -640,7 +642,7 @@ test("an app's own section that is wrong is refused as a file that cannot be rea
   expect(readFileSync(file, "utf8")).toBe(broken);
 
   // The way out stays open, and the kit's own sections are still read.
-  for (const args of [["help"], ["version"], ["setup"], ["startup"], ["_facts"], ["stop"]]) expect(await cli(...args)).toBe(0);
+  for (const args of NEED_NO_SETTING) expect(await cli(...args)).toBe(0);
   expect(installation(notes, home).address).toBe("http://127.0.0.1:4991");
 
   // A file that cannot be read is said to be that, and the app is not asked about it.
