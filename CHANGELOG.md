@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.15.0 - 2026-12-23
+
 ### Added
 
 - An app gives its name as people read it once, as `title` in its definition (`title: "Photo Box"`). The sign-in page, Settings, Administration, the page that approves a connected app and what the commands say then use it, where they said the command's name in small letters; `about` and `status` answer it as `title`. Commands, folders and the device on the tailnet keep `name`, and an app with no `title` is called by it as before. `settings()` no longer needs `name`. `spacemonkey check` says when an app has no `title` (`title`), so an app that passed before may have that finding now.
