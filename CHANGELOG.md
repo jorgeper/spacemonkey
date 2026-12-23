@@ -5,6 +5,7 @@
 ### Fixed
 
 - A required field that is a yes or no can be typed as the word `true` or `false`, as `help` shows it: `photos schedule set true` for `photos schedule set <paused>`. Before, only `--paused` and `--no-paused` worked. Any other word is refused with a sentence that says what it takes.
+- In Settings, About, a long build name wraps beside "Build". Before, it was drawn over the label and cut at the row's edge.
 
 ## 0.14.1 - 2026-12-22
 

@@ -52,10 +52,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = "
   return node;
 }
 
-/** A row that says one thing: its name, and its value at the end. */
+/**
+ * A row that says one thing: its name, and its value at the end. A long value, such as a worktree's build,
+ * wraps beside the name: Tofu's row keeps a value on one line and lets the name give way to it.
+ */
 function valueRow(name: string, value: string): HTMLElement {
   const row = el("div", "t-row");
-  row.append(el("span", "t-row-main", name), el("span", "t-row-value", value));
+  const label = el("span", "t-row-main", name);
+  const said = el("span", "t-row-value", value);
+  Object.assign(label.style, { flex: "1 1 auto", minWidth: "min-content" });
+  Object.assign(said.style, { minWidth: "0", whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "right" });
+  row.append(label, said);
   return row;
 }
 
