@@ -37,7 +37,7 @@ the agent starts it, or written under that name in `~/.__name__/.env`.
 ## Where things are kept
 
 Everything is in `~/.__name__`: the installed code (`app`), the data (`state`), settings (`config.toml`), the
-owner's token (`.env`), backups and logs.
+owner's token and an agent's token kept there for `__name__ mcp` (`.env`), backups and logs.
 
 ## Work on it
 
