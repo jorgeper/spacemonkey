@@ -512,8 +512,9 @@ export async function install(def: AppDef, home: string, args: readonly string[]
     if (backup) {
       const copy = saveData(home, def.name, store, "before-install");
       saved = copy;
-      const why = database === "changes" ? "The data's tables change with this build: the" : database === "unknown" ? "This build may change the data's tables: the" : "The";
-      io.out(`${why} data as it is now is saved in ${copy}.`);
+      if (database === "changes") io.out(`The data's tables change with this build: the data as it is now is saved in ${copy}.`);
+      else if (database === "unknown") io.out(`This build may change the data's tables: the data as it is now is saved in ${copy}.`);
+      else io.out(`The data as it is now is saved in ${copy}.`);
       // A build that was started may have changed the tables: the data goes back from the copy, which is
       // kept. One that never was leaves the data as the copy has it, and the copy is not left lying.
       done.did("the data as it was", () => (begun ? putBackWhole(home, def.name, sys, copy, store) : rmSync(copy, { recursive: true, force: true })));
