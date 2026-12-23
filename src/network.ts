@@ -4,7 +4,7 @@
 // and goes on from there when it is run again. The core and the page still listen on this computer alone.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { holder, startApp, stopApp } from "./background.ts";
+import { holder, renewStartup, startApp, stopApp } from "./background.ts";
 import { CliError, usageError } from "./errors.ts";
 import type { AppDef } from "./core.ts";
 import { adminLogin, ensureInstaller, type Network, network, paths, ports, requireConfig, setConfig } from "./home.ts";
@@ -421,6 +421,11 @@ async function restart(def: AppDef, home: string, io: Io, sys: Sys): Promise<boo
   if (!existsSync(paths(home, def.name).app)) {
     io.out(`${def.name} is not installed here yet: the setting is kept for when it is.`);
     return false;
+  }
+  try {
+    renewStartup(def, home, sys);
+  } catch (e) {
+    io.out(`What starts ${def.name} when you sign in could not be written again, so it may not be reachable after that: ${e instanceof Error ? e.message : String(e)}. Run \`${def.name} startup on\`.`);
   }
   await stopApp(def, home, sys);
   await startApp(def, home, sys);

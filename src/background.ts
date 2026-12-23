@@ -243,6 +243,14 @@ export function startupState(def: AppDef, home: string, sys: Sys): boolean {
   return powershell(sys, `$t = Get-ScheduledTask -TaskPath ${ps(TASK_PATH)} -TaskName ${ps(def.name)} -ErrorAction SilentlyContinue; if ($t) { 'on' }`) === "on";
 }
 
+/**
+ * Writes what starts the app at sign-in again where it keeps a PATH, which is on macOS: a program its network
+ * needs may have been installed since, in a folder that was not on it then. Nothing where it does not start so.
+ */
+export function renewStartup(def: AppDef, home: string, sys: Sys): void {
+  if (sys.platform === "darwin" && startupState(def, home, sys)) setStartup(def, home, sys, true);
+}
+
 /** Makes the app start when the person signs in, or no longer. The running app is left as it is. */
 export function setStartup(def: AppDef, home: string, sys: Sys, on: boolean): void {
   // Off is already so wherever it cannot be on.

@@ -94,9 +94,9 @@ test("on macOS the file that starts an app at sign-in runs the installed copy, o
   expect(plist).not.toContain("KeepAlive");
 });
 
-test("on macOS starting at sign-in is a file, written and taken away with the running app left as it is", () => {
+test("on macOS starting at sign-in is a file, written and taken away with the running app left as it is", async () => {
   const user = tmpEmptyDir();
-  const kept = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  const kept = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH: process.env.PATH };
   Object.assign(process.env, { HOME: user, USERPROFILE: user });
   try {
     const home = join(user, ".crates");
@@ -121,12 +121,23 @@ test("on macOS starting at sign-in is a file, written and taken away with the ru
     setStartup(app, home, sys, true);
     expect(startupState(app, home, sys)).toBe(true);
     expect(readFileSync(file, "utf8")).toContain(`<key>PATH</key><string>${dirname(sys.bun)}${delimiter}`.replaceAll("&", "&amp;"));
+    // Setting the network writes it again with the PATH as it is now, where a tool installed since is found.
+    // This home has no code to start, which is where the command then stops.
+    const tools = tmpEmptyDir();
+    process.env.PATH = `${tools}${delimiter}${kept.PATH}`;
+    const io = { out: () => {}, err: () => {} };
+    expect(readFileSync(file, "utf8")).not.toContain(tools);
+    expect(await run(app, ["network", "local"], io, { home }, sys)).toBe(1);
+    expect(readFileSync(file, "utf8")).toContain(tools);
     // Turned off outside the app, in either way macOS says it. Another app's line is not this one's.
     for (const [line, on] of [['"spacemonkey.crates" => disabled', false], ['"spacemonkey.crates" => true', false], ['"spacemonkey.crates" => enabled', true], ['"spacemonkey.crates-two" => disabled', true]] as const) {
       disabled = `\t${line}\n`;
       expect(startupState(app, home, sys)).toBe(on);
     }
     setStartup(app, home, sys, false);
+    expect(existsSync(file)).toBe(false);
+    // Off, it is not turned on by that.
+    expect(await run(app, ["network", "local"], io, { home }, sys)).toBe(1);
     expect(existsSync(file)).toBe(false);
     expect(startupState(app, home, sys)).toBe(false);
     // Nothing is loaded or unloaded: either would start or end the app now.
