@@ -20,9 +20,13 @@ const asFlag = (key: string) => `--${key.replace(/_/g, "-").replace(/[A-Z]/g, (c
 
 type Schema = ReturnType<typeof inputSchema>;
 
-/** One value typed on the command line as what the field takes: a number for a number, else the text. */
+/** One value typed on the command line as what the field takes: a number for a number, true or false for a yes or no, else the text. */
 function valueFor(key: string, prop: Record<string, unknown>, text: string): unknown {
   const type = prop.type === "array" ? (prop.items as { type?: unknown } | undefined)?.type : prop.type;
+  if (type === "boolean") {
+    if (text !== "true" && text !== "false") throw usageError(`<${key}> is true or false.`);
+    return text === "true";
+  }
   if (type !== "number" && type !== "integer") return text;
   const n = Number(text);
   if (text.trim() === "" || !Number.isFinite(n)) throw usageError(`${asFlag(key)} takes a number.`);
@@ -31,7 +35,8 @@ function valueFor(key: string, prop: Record<string, unknown>, text: string): unk
 
 /**
  * A command's arguments as the method's input. Each field is a flag (`--title Trips`, `--title=Trips`); a
- * field that is true or false takes no value (`--all`, `--no-all`); a list is its flag given more than once.
+ * field that is true or false takes no value (`--all`, `--no-all`), and as a word is `true` or `false`; a list
+ * is its flag given more than once.
  * Words without a flag fill the required fields in the order the method declares them, a list that is the last
  * of them taking every word left. `--params` gives the whole input at once, as a JSON object. After `--`
  * every word is a word, dashes and all. What a value must be is checked by the core, not here. A text field

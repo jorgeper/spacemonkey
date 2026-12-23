@@ -9,6 +9,7 @@ import { type Running, start } from "../src/serve.ts";
 import { describe } from "../src/core.ts";
 import { albums, albumsHome, tmpEmptyDir } from "./helpers.ts";
 import { Readable } from "node:stream";
+import { z } from "zod";
 
 const create = inputSchema(albums.methods["album.create"]!);
 
@@ -18,6 +19,15 @@ test("words fill the required fields, and each field is a flag", () => {
   expect(parseArgs(create, ["--year=2026", "Trips", "--shared"])).toEqual({ title: "Trips", year: 2026, shared: true });
   expect(parseArgs(create, ["Trips", "--no-shared", "--tags", "sea", "--tags", "sun"])).toEqual({ title: "Trips", shared: false, tags: ["sea", "sun"] });
   expect(parseArgs(create, ["--params", '{"title":"Trips","year":1}'])).toEqual({ title: "Trips", year: 1 });
+});
+
+test("a required yes or no is the word true or false, or its flag", () => {
+  const set = inputSchema({ about: "Pause or go on.", input: z.object({ paused: z.boolean(), note: z.string() }), run: () => null });
+  expect(parseArgs(set, ["true", "true"])).toEqual({ paused: true, note: "true" });
+  expect(parseArgs(set, ["false", "Away"])).toEqual({ paused: false, note: "Away" });
+  expect(parseArgs(set, ["--no-paused", "Away"])).toEqual({ paused: false, note: "Away" });
+  expect(parseArgs(set, ["Away", "--paused"])).toEqual({ paused: true, note: "Away" });
+  expect(() => parseArgs(set, ["maybe", "Away"])).toThrow(expect.objectContaining({ exit: 2, message: "<paused> is true or false." }));
 });
 
 test("a command used wrongly says how, and exits 2", () => {

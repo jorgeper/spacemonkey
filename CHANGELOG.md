@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- A required field that is a yes or no can be typed as the word `true` or `false`, as `help` shows it: `photos schedule set true` for `photos schedule set <paused>`. Before, only `--paused` and `--no-paused` worked. Any other word is refused with a sentence that says what it takes.
+
 ## 0.14.1 - 2026-12-22
 
 ### Fixed
