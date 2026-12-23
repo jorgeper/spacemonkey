@@ -78,7 +78,8 @@ for (const resourcePath of ["/mcp","/rpc"] as const) test(resourcePath+" consent
     list:{...notes.methods.list!,remote:true,ui:{resourceUri:"ui://notes/list",html:()=>"<p>Books</p>"}},
     move:{...notes.methods.move!,ui:{resourceUri:"ui://notes/move",html:()=>"<p>Move</p>"}},
   };
-  const app=await open({...notes,methods,permissions:{...notes.permissions!,origin,resourcePath,person:(_,id)=>({id,role:"member"})}},home);
+  // A person is one only where the app is: nobody signs in to a connected app unless `person` is handed the address.
+  const app=await open({...notes,methods,permissions:{...notes.permissions!,origin,resourcePath,person:(_,id,at)=>at.address===origin?{id,role:"member"}:null}},home);
   try {
     const admin:Caller={kind:"person",person:{id:"root",role:"member"}};
     const change=(data:object)=>app.core.callNow(admin,"admin.change",{request:JSON.stringify(data)});
