@@ -147,9 +147,11 @@ function powershell(sys: Sys, script: string): string {
   return r.stdout.trim();
 }
 
-function startupHere(def: AppDef, home: string, sys: Sys): void {
-  if (sys.platform !== "win32") throw new CliError("Starting at sign-in is built for Windows only, for now.", "unsupported");
-  if (!isDefaultHome(home, def.name)) throw new CliError(`Only the ${def.name} in its usual folder starts at sign-in, not one in ${home}.`, "unsupported");
+/** Why the app in this home cannot start at sign-in, in a sentence; null when it can. */
+export function noStartup(def: AppDef, home: string, sys: Sys): string | null {
+  if (sys.platform !== "win32") return "Starting at sign-in is built for Windows only, for now.";
+  if (!isDefaultHome(home, def.name)) return `Only the ${def.name} in its usual folder starts at sign-in, not one in ${home}.`;
+  return null;
 }
 
 /**
@@ -170,7 +172,7 @@ export function taskScript(def: AppDef, home: string, sys: Sys): string {
 
 /** Whether the app starts when the person signs in. */
 export function startupState(def: AppDef, home: string, sys: Sys): boolean {
-  if (sys.platform !== "win32" || !isDefaultHome(home, def.name)) return false;
+  if (noStartup(def, home, sys) !== null) return false;
   return powershell(sys, `$t = Get-ScheduledTask -TaskPath ${ps(TASK_PATH)} -TaskName ${ps(def.name)} -ErrorAction SilentlyContinue; if ($t) { 'on' }`) === "on";
 }
 
@@ -178,7 +180,8 @@ export function startupState(def: AppDef, home: string, sys: Sys): boolean {
 export function setStartup(def: AppDef, home: string, sys: Sys, on: boolean): void {
   // Off is already so wherever it cannot be on.
   if (!on && !startupState(def, home, sys)) return;
-  startupHere(def, home, sys);
+  const why = noStartup(def, home, sys);
+  if (why !== null) throw new CliError(why, "unsupported");
   if (on) {
     if (!existsSync(paths(home, def.name).app)) throw notInstalled(def.name);
     powershell(sys, taskScript(def, home, sys));

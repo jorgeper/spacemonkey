@@ -235,6 +235,10 @@ photos rollback                    # back to the build before, and to the data s
 photos rollback --keep-data        # back to the build before, with the data as it is now
 ```
 
+- `--plan` also names the home it would install into (`home`, and `usualHome`: whether that is `~/.photos`), says
+  why the app cannot start at sign-in there when it cannot (`noStartup`), and gives the id the person who
+  installs it has to the app (`installer`). That id is never changed once written: when `written` is false, this
+  install writes it, so look at it first when the data already has rows filed under another name.
 - The copy before is kept (`app.previous`), and `rollback` changes the two over: run again, it goes forward.
 - `install` and `rollback` move those folders, and the data's (`state`) when saved data is put back. Windows
   does not let go of a folder someone stands in, so typed in one of them there, both say to run the command

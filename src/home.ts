@@ -269,6 +269,10 @@ export function installerOf(config: Record<string, unknown>): Installer {
   return { id, names: [...new Set([id, ...names])].filter((n) => n !== "") };
 }
 
+/** Whether config.toml says who the installer is already: the id there is never written a second time. */
+export const installerWritten = (config: Record<string, unknown>): boolean =>
+  typeof config.installer === "object" && config.installer !== null && lower((config.installer as Record<string, unknown>).id) !== "";
+
 /** `login` as the app knows that person: the installer's id for any of the installer's names, else as it is. */
 export const asInstaller = (who: Installer, login: string): string => (who.names.includes(login.trim().toLowerCase()) ? who.id : login);
 
@@ -282,7 +286,7 @@ export function ensureInstaller(home: string, also = ""): Installer {
   const who = installerOf(config);
   const said = typeof config.installer === "object" && config.installer !== null ? (config.installer as Record<string, unknown>) : {};
   const names = [...new Set([...who.names, also.trim().toLowerCase()])].filter((n) => n !== "");
-  if (lower(said.id) === "") setConfig(home, "installer", "id", who.id);
+  if (!installerWritten(config)) setConfig(home, "installer", "id", who.id);
   if (!Array.isArray(said.names) || names.length !== who.names.length) setConfig(home, "installer", "names", names);
   return { id: who.id, names };
 }

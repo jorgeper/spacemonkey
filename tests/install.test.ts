@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { holder, stopApp, taskScript } from "../src/background.ts";
 import { run } from "../src/cli.ts";
 import type { AppDef } from "../src/core.ts";
-import { loadConfig, paths, setConfig } from "../src/home.ts";
+import { installer, loadConfig, paths, setConfig } from "../src/home.ts";
 import { commandBefore, readInstalled } from "../src/install.ts";
 import { method } from "../src/methods.ts";
 import { portFor, scaffold } from "../src/new.ts";
@@ -139,7 +139,10 @@ test(
     // What it would do is said without doing any of it.
     expect(await cli(repo, "install", "--plan")).toBe(0);
     expect(JSON.parse(said.at(-1)!)).toMatchObject({ build: { kind: "main", commit: first }, first: true, installed: null, database: "same", backup: false });
-    expect(JSON.parse(said.at(-1)!)).toMatchObject({ startup: true, ports: { core: port, page: port + 1 } });
+    expect(JSON.parse(said.at(-1)!)).toMatchObject({ home, usualHome: false, installer: { id: installer(), written: false }, ports: { core: port, page: port + 1 } });
+    // Only the app in its usual folder starts at sign-in: here the plan says it will not, and why, even when asked.
+    expect(await run(def(repo), ["install", "--plan", "--startup"], io, { home }, { ...sys, platform: "win32" })).toBe(0);
+    expect(JSON.parse(said.at(-1)!)).toMatchObject({ startup: false, noStartup: `Only the crates in its usual folder starts at sign-in, not one in ${home}.` });
     expect(existsSync(home)).toBe(false);
 
     // From the main checkout it is `main` that is installed: as committed, not as the folder happens to be.
@@ -159,7 +162,7 @@ test(
     git(repo, "worktree", "add", "-q", "-b", "work/7-weights", tree, "main");
     write(tree, port, 2);
     expect(await cli(tree, "install", "--plan")).toBe(0);
-    expect(JSON.parse(said.at(-1)!)).toMatchObject({ build: { kind: "worktree", name: "7-weights", dirty: true }, installed: { kind: "main" }, first: false, running: true, database: "changes", backup: true });
+    expect(JSON.parse(said.at(-1)!)).toMatchObject({ build: { kind: "worktree", name: "7-weights", dirty: true }, installed: { kind: "main" }, first: false, running: true, database: "changes", backup: true, installer: { id: installer(), written: true } });
     expect(await cli(tree, "install")).toBe(0);
     expect(said.join("\n")).toContain("the data as it is now is saved in");
     const now = readInstalled(home, "crates")!;
@@ -356,6 +359,10 @@ test(
     const p = paths(home, "crates");
 
     try {
+      // The administrator's login, when there is one, is the id that would be written.
+      setConfig(home, "admin", "login", "Ada@example.net");
+      expect(await plan()).toMatchObject({ installer: { id: "ada@example.net", written: false } });
+
       // With no data there is nothing to save, asked for or not.
       expect(await plan("--backup")).toMatchObject({ database: "same", backup: false });
 
