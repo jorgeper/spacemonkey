@@ -88,8 +88,8 @@ app's, but that the tests may be in `test`.
 - It is built from Tofu's parts: read Tofu's skill before building or restyling a view. No colour, size or
   font is written out in the app: each is a `--t-…` token.
 - How wide a small thing is, or may grow, is a token too: `--t-short-w`, `--t-label-w`, `--t-note-w` or
-  `--t-cell-w`, the nearest by what the thing is, as Tofu's skill says. A size that no token is near is a token
-  Tofu lacks: do as for a missing part (below).
+  `--t-cell-w`, the nearest by what the thing is, as Tofu's skill says. A width that no token is near is a
+  token Tofu lacks: do as for a missing part (below).
 - `spacemonkey check` does not look for a colour, a size or a font written out. Whoever writes or reviews the
   change does.
 - The bar is `<tofu-shell>` with the app's name and its icon (`logo="/icon.svg"`). Its last action is the
