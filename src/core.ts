@@ -101,6 +101,7 @@ export type AppDef = {
    * wrong the kit refuses as it does for a file it cannot read: only `help`, `version`, `setup`, `stop` and
    * `startup` run, and every other command names the file, says this and changes nothing. Those few still
    * need the definition, so an app that reads its section to build it takes a wrong one for an empty one there.
+   * It answers and does not throw: what it throws is a fault in the app, and is shown as one, with its trace.
    */
   configProblem?: (config: Record<string, unknown>) => string | null;
   /** The most a request to the app's own routes may carry, in bytes. Left out, 64 MB. A call is 1 MB at most. */
