@@ -152,5 +152,7 @@ export const mcpTokenName = (name: string): string => `${envName(name)}_MCP_TOKE
  * `.env` in the app's home, so that an agent's own configuration need not hold a token. Null when neither
  * has one.
  */
-export const mcpToken = (home: string, name: string): string | null =>
-  process.env[mcpTokenName(name)] || readEnv(home)[mcpTokenName(name)] || null;
+export function mcpToken(home: string, name: string): string | null {
+  const variable = mcpTokenName(name);
+  return process.env[variable] || readEnv(home)[variable] || null;
+}
