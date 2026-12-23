@@ -7,7 +7,7 @@ import { z } from "zod";
 import { buildWords, KIT_VERSION, lookVersion, readBuild } from "../src/build.ts";
 import { run } from "../src/cli.ts";
 import { call, events } from "../src/client.ts";
-import { type AppDef, checkDef, Core } from "../src/core.ts";
+import { type AppDef, checkDef, Core, describe } from "../src/core.ts";
 import { adminLogin, asInstaller, ensureInstaller, ensureToken, installation, installer, installerOf, loadConfig, network, paths, setConfig } from "../src/home.ts";
 import { type Caller, method } from "../src/methods.ts";
 import { open, start } from "../src/serve.ts";
@@ -695,6 +695,12 @@ test("an app is called by its title where people read it, and by its name where 
   // With no title, the name is all there is to call it.
   await cli(notes(), "stop");
   expect(said.pop()).toBe("notes is not running.");
+});
+
+test("what a core with an older kit says of itself, with no title, is shown by its name", () => {
+  const table = describe(notes());
+  expect(table.status!.show!({ name: "notes", version: "2.1.0", started: 0, core: null }, {})).toStartWith("notes 2.1.0 is running");
+  expect(table.about!.show!({ name: "notes", version: "2.1.0", kit: "0.14.1", look: null, build: { kind: "source" } }, {})).toStartWith("notes 2.1.0\n");
 });
 
 test("a title is one line of text", () => {

@@ -187,13 +187,14 @@ function builtins(core: Core, tokens: Tokens): Table {
       about: "The app's version, the versions of what it is built on, and the build it runs.",
       who: ["*"],
       run: () => core.about(),
-      show: (r) => [`${r.title} ${r.version ?? ""}`.trim(), `Space Monkey ${r.kit}`, ...(r.look === null ? [] : [`Tofu ${r.look}`]), buildWords(r.build)].join("\n"),
+      // A core that runs an older kit answers with no title.
+      show: (r) => [`${titleOf(r)} ${r.version ?? ""}`.trim(), `Space Monkey ${r.kit}`, ...(r.look === null ? [] : [`Tofu ${r.look}`]), buildWords(r.build)].join("\n"),
     }),
     status: method({
       about: "Whether the core is running, its version, since when, and the core's address on this computer.",
       who: ["agent"],
       run: () => ({ name: core.def.name, title: titleOf(core.def), version: core.def.version ?? null, started: core.started, core: core.coreAddress }),
-      show: (r) => `${r.title}${r.version === null ? "" : ` ${r.version}`} is running, since ${new Date(r.started).toISOString()}.${r.core === null ? "" : `\nCore: ${r.core}`}`,
+      show: (r) => `${titleOf(r)}${r.version === null ? "" : ` ${r.version}`} is running, since ${new Date(r.started).toISOString()}.${r.core === null ? "" : `\nCore: ${r.core}`}`,
     }),
     "token.create": method({
       about: "Make an access token for an agent. It is shown once.",
