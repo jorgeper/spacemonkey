@@ -243,9 +243,12 @@ photos rollback --keep-data        # back to the build before, with the data as 
   and what is said is how things then stand: a copy that could not be put back is named, and an app that did
   not start again is not said to be running.
 - A build that does not start is taken out again, and what ran before runs again.
-- When the new build changes the store's tables, the data is saved in `backups` first, and `rollback` puts it
-  back (what was written since is kept beside it). `--no-backup` skips it, `--backup` asks for it, and
-  `--remember` with either settles it for this app (`[install] backup` in config.toml).
+- When the new build changes the store's tables, the app's or the kit's own, the data is saved in `backups`
+  first, and `rollback` puts it back (what was written since is kept beside it). `--no-backup` skips it, and
+  `--remember` with `--backup` or `--no-backup` settles it for this app's later changes to the tables
+  (`[install] backup` in config.toml).
+- `--backup` saves the data whatever the tables do. The kit sees only the store: use it when a build changes
+  what the app keeps in other files in `state`.
 - The first install gives the app its command, and makes it start when you sign in to the computer
   (`--no-startup` leaves that out; `photos startup on` and `off` change it later). On Windows that is a task
   in Task Scheduler, under `Space Monkey`, that runs the app with no window.
@@ -486,7 +489,7 @@ JSON still works in hosts without views. Errors and tools without `ui` keep thei
 | `~/.photos/.env` | The owner's token. |
 | `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode`, `host` and `tunnel`, `[admin] login`, `[installer] id` and `names`, and `[install] backup` are the kit's, and the kit writes them; other sections are the app's, given to each method as `ctx.config`. When the file cannot be read, only the commands that need no setting run in that home: see below. |
 | `~/.photos/state/photos.db` | The store. |
-| `~/.photos/backups` | The data as it was before an install that changed its tables. |
+| `~/.photos/backups` | The data as it was before an install that changed its tables, or that was asked to save it (`--backup`). |
 | `~/.photos/tailnet` | The app's own Tailscale device, when it is on a tailnet. |
 | `~/.photos/logs/core.log` | One JSON line per event; anything that looks like a secret is left out. |
 | `~/.photos/logs/serve.log` | What the app in the background says, and the programs beside it. |

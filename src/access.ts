@@ -4,6 +4,7 @@ import type { Core } from "./core.ts";
 import { actor, engine } from "./cedar.ts";
 import { inputSchema, outputSchema, toolName, type Caller, type Method, type Person } from "./methods.ts";
 import { RpcError } from "./errors.ts";
+import { openStore, tablesIn } from "./store.ts";
 
 export type Action = { id: string; label: string; resource: string };
 export type Resource = { type: string; id: string; label: string; localOnly?: boolean; members?: string[] };
@@ -70,6 +71,29 @@ export function validateBindings(actions:Action[], table:Core["table"]) {
 /** Where an app with permissions is and who administers it, as its permissions have them once the kit has filled what was left out. */
 export type At = { address: string | null; administrator: string };
 
+/** Makes the tables permissions are kept in, in a store that does not have them. */
+function permissionTables(db: Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sm_credentials(hash TEXT PRIMARY KEY, kind TEXT, expires INTEGER, grant_id TEXT, payload TEXT);
+    CREATE TABLE IF NOT EXISTS sm_roles(name TEXT PRIMARY KEY, actions TEXT NOT NULL, version INTEGER NOT NULL, builtin INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS sm_assign(subject TEXT, role TEXT, resource TEXT, PRIMARY KEY(subject, role, resource));
+    CREATE TABLE IF NOT EXISTS sm_clients(id TEXT PRIMARY KEY, redirect TEXT UNIQUE, limits TEXT);
+    CREATE TABLE IF NOT EXISTS sm_grants(id TEXT PRIMARY KEY, client TEXT, subject TEXT, issuer TEXT, audience TEXT, limits TEXT, used INTEGER, revoked INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS sm_audit(time INTEGER, actor TEXT, app TEXT, operation TEXT, target TEXT, reason TEXT);
+  `);
+}
+
+/** The kit's own tables, by name: what a core adds to a store that lacks them, before anything the app itself changes. */
+export function kitTables(): string[] {
+  const db = openStore(":memory:");
+  try {
+    permissionTables(db);
+    return tablesIn(db);
+  } finally {
+    db.close();
+  }
+}
+
 export class Access {
   readonly db:Database;
   private decide;
@@ -88,14 +112,7 @@ export class Access {
           local.protocol !== "http:" || local.origin !== spec.origin || proxy.protocol !== "https:" ||
           proxy.origin !== spec.rpcProxyOrigin || !core.def.gate) throw Error("Invalid RPC proxy configuration");
     }
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS sm_credentials(hash TEXT PRIMARY KEY, kind TEXT, expires INTEGER, grant_id TEXT, payload TEXT);
-      CREATE TABLE IF NOT EXISTS sm_roles(name TEXT PRIMARY KEY, actions TEXT NOT NULL, version INTEGER NOT NULL, builtin INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS sm_assign(subject TEXT, role TEXT, resource TEXT, PRIMARY KEY(subject, role, resource));
-      CREATE TABLE IF NOT EXISTS sm_clients(id TEXT PRIMARY KEY, redirect TEXT UNIQUE, limits TEXT);
-      CREATE TABLE IF NOT EXISTS sm_grants(id TEXT PRIMARY KEY, client TEXT, subject TEXT, issuer TEXT, audience TEXT, limits TEXT, used INTEGER, revoked INTEGER DEFAULT 0);
-      CREATE TABLE IF NOT EXISTS sm_audit(time INTEGER, actor TEXT, app TEXT, operation TEXT, target TEXT, reason TEXT);
-    `);
+    permissionTables(this.db);
     for (const [name,actions] of Object.entries(spec.roles??{})) {
       if (!actions.every(id=>spec.actions.some(a=>a.id===id))) throw Error("Unknown role action");
       this.db.run("INSERT OR IGNORE INTO sm_roles VALUES (?,?,1,1)",[name,JSON.stringify(actions)]);

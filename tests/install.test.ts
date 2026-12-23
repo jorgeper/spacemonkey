@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -108,16 +109,18 @@ await app({ name: "crates", version: "1.0.0", port: ${port}, migrations, ${extra
 let stopLast: (() => Promise<unknown>) | undefined;
 afterAll(async () => void (await stopLast?.()));
 
+/** Two free ports next to each other, as an app has: the first of them. */
+function twoPorts(): number {
+  for (let p = 21000 + Math.floor(Math.random() * 20000) * 2; ; p += 2) {
+    const sys = realSys(tmpEmptyDir(), "crates");
+    if (sys.portFree(p) && sys.portFree(p + 1)) return p;
+  }
+}
+
 test(
   "install copies the code, starts it, keeps the copy before and goes back to it, data and all",
   async () => {
-    // Two free ports next to each other, as an app has.
-    const port = (() => {
-      for (let p = 21000 + Math.floor(Math.random() * 20000) * 2; ; p += 2) {
-        const sys = realSys(tmpEmptyDir(), "crates");
-        if (sys.portFree(p) && sys.portFree(p + 1)) return p;
-      }
-    })();
+    const port = twoPorts();
     const repo = join(tmpEmptyDir(), "crates");
     write(repo, port, 1);
     git(repo, "init", "-q", "-b", "main");
@@ -328,6 +331,66 @@ test(
     await cli(tree, "crate", "count", "--json");
     expect(said.at(-1)).toBe(count);
     expect(await cli(tree, "stop")).toBe(0);
+  },
+  180_000,
+);
+
+test(
+  "the data is saved when only the kit's tables are added, and whenever it is asked for",
+  async () => {
+    const port = twoPorts();
+    const repo = join(tmpEmptyDir(), "crates");
+    write(repo, port, 1);
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "first");
+    const home = tmpHome();
+    const said: string[] = [];
+    const io = { out: (s: string) => void said.push(s), err: (s: string) => void said.push(s) };
+    const def: AppDef = { name: "crates", version: "1.0.0", port, root: repo, methods: {} };
+    const cli = (...args: string[]) => run(def, args, io, { home }, realSys(home, "crates"));
+    const plan = async (...args: string[]) => {
+      expect(await cli("install", "--plan", ...args)).toBe(0);
+      return JSON.parse(said.at(-1)!);
+    };
+    const p = paths(home, "crates");
+
+    try {
+      // With no data there is nothing to save, asked for or not.
+      expect(await plan("--backup")).toMatchObject({ database: "same", backup: false });
+
+      // A store from an older kit: the app's changes have all been run, and the kit's later tables are not there.
+      mkdirSync(join(home, "state"), { recursive: true });
+      const old = new Database(p.db, { create: true });
+      old.run("CREATE TABLE crate (id INTEGER PRIMARY KEY, label TEXT NOT NULL) STRICT");
+      old.run("CREATE TABLE spacemonkey_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT");
+      old.run("INSERT INTO spacemonkey_meta VALUES ('migrations', '1')");
+      old.close();
+      expect(await plan()).toMatchObject({ database: "changes", backup: true });
+      expect(await plan("--no-backup")).toMatchObject({ database: "changes", backup: false });
+      expect(await cli("install")).toBe(0);
+      const saved = new Database(join(readInstalled(home, "crates")!.backup!, "state", "crates.db"), { readonly: true });
+      expect(saved.query("SELECT name FROM sqlite_master WHERE name LIKE 'sm_%'").all()).toEqual([]);
+      saved.close();
+
+      // The same code again changes no table: nothing is saved, unless it is asked for. Then all of the
+      // state folder is, a second store of the app's own with it, and going back puts it back.
+      const second = join(home, "state", "second.store");
+      writeFileSync(second, "before");
+      expect(await plan()).toMatchObject({ database: "same", backup: false });
+      expect(await plan("--backup")).toMatchObject({ database: "same", backup: true });
+      // What was settled for the app is about builds that change the tables.
+      setConfig(home, "install", "backup", true);
+      expect(await plan()).toMatchObject({ database: "same", backup: false, backupRemembered: true });
+      expect(await cli("install", "--backup")).toBe(0);
+      expect(said.join("\n")).toContain("\nThe data as it is now is saved in");
+      expect(readFileSync(join(readInstalled(home, "crates")!.backup!, "state", "second.store"), "utf8")).toBe("before");
+      writeFileSync(second, "after");
+      expect(await cli("rollback")).toBe(0);
+      expect(readFileSync(second, "utf8")).toBe("before");
+    } finally {
+      await cli("stop");
+    }
   },
   180_000,
 );

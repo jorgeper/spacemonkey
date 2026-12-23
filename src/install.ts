@@ -2,16 +2,18 @@
 // worked on in, the local `main`, or a release fetched from where the code is published. The copy before it is
 // kept, so one command goes back. The folder the code is worked on in is never what runs.
 import { Database } from "bun:sqlite";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { networkCommand } from "./network.ts";
 import { BUN_FLAGS, entryOf, holder, setStartup, startApp, startupState, stopApp } from "./background.ts";
 import { appRoot, type Build, BUILD_FILE, buildWords, readBuild } from "./build.ts";
+import { kitTables } from "./access.ts";
 import { CliError, usageError } from "./errors.ts";
 import type { AppDef } from "./core.ts";
 import { ensureHome, ensureInstaller, ensureToken, network, paths, ports, requireConfig, setConfig } from "./home.ts";
 import type { Io } from "./serve.ts";
+import { tablesIn } from "./store.ts";
 import { complaint, samePath, type Sys, withoutLogin, within } from "./system.ts";
 
 /** What installing last did in a home, kept in `install.json` there. */
@@ -36,8 +38,8 @@ export function readInstalled(home: string, name: string): Installed | null {
   }
 }
 
-/** What the new code says about itself, asked of it before it is installed. */
-type Facts = { migrations: number; store: string | null };
+/** What the new code says about itself, asked of it before it is installed. `tables` are its kit's own, null from a kit that could not say them yet. */
+type Facts = { migrations: number; tables: string[] | null; store: string | null };
 
 /** What an install would do, worked out before anything is changed. */
 type Plan = {
@@ -47,7 +49,7 @@ type Plan = {
   /** Nothing is installed here yet. */
   first: boolean;
   running: boolean;
-  /** Whether the new code would change the data's tables: `older` is code that the data is too new for. */
+  /** Whether the new code would change the data's tables, the app's or the kit's own: `older` is code that the data is too new for. */
   database: "same" | "changes" | "older" | "unknown";
   /** Whether the data is saved first. */
   backup: boolean;
@@ -265,32 +267,56 @@ function dependencies(sys: Sys, dir: string): void {
 function factsOf(def: AppDef, home: string, sys: Sys, dir: string): Facts | null {
   const r = sys.run([sys.bun, ...BUN_FLAGS, join(dir, entryOf(dir, def.name)), "_facts"], { cwd: dir, timeout: 60_000 });
   try {
-    const said = JSON.parse(r.stdout) as { migrations?: unknown; store?: unknown };
+    const said = JSON.parse(r.stdout) as { migrations?: unknown; tables?: unknown; store?: unknown };
     if (r.code !== 0 || typeof said.migrations !== "number") return null;
-    return { migrations: said.migrations, store: typeof said.store === "string" ? said.store : null };
+    return { migrations: said.migrations, tables: Array.isArray(said.tables) ? said.tables.map(String) : null, store: typeof said.store === "string" ? said.store : null };
   } catch {
     return null;
   }
 }
 
-/** How many changes to its tables the data has had; null when there is no data yet. */
-function applied(file: string): number | null {
+/** What the data's store holds: how many of the app's changes to its tables it has had, and the tables there are. */
+type Held = { migrations: number; tables: string[] };
+
+/** The same, read from the store; null when there is no data yet. One that cannot be read is taken to hold nothing. */
+function heldIn(file: string): Held | null {
   if (!existsSync(file)) return null;
   try {
     const db = new Database(file, { readonly: true });
     try {
-      return Number(db.query<{ value: string }, []>("SELECT value FROM spacemonkey_meta WHERE key = 'migrations'").get()?.value ?? 0);
+      const tables = tablesIn(db);
+      // A store from before the app used the kit has had none of its changes run.
+      const row = tables.includes("spacemonkey_meta") ? db.query<{ value: string }, []>("SELECT value FROM spacemonkey_meta WHERE key = 'migrations'").get() : null;
+      return { migrations: Number(row?.value ?? 0), tables };
     } finally {
       db.close();
     }
   } catch {
-    return 0;
+    return { migrations: 0, tables: [] };
   }
+}
+
+/** What code that says `facts` of itself would do to the tables of a store that holds `had`. */
+function changeOf(facts: Facts | null, had: Held | null): Plan["database"] {
+  if (had === null) return "same";
+  if (facts === null) return "unknown";
+  if (facts.migrations !== had.migrations) return facts.migrations < had.migrations ? "older" : "changes";
+  // The kit adds its own tables to a store that lacks them, whatever the app's changes are.
+  const lacks = (tables: string[]) => tables.some((t) => !had.tables.includes(t));
+  if (facts.tables !== null) return lacks(facts.tables) ? "changes" : "same";
+  // Code on a kit that cannot say its tables: with all of this kit's there already, it has none to add.
+  return lacks(kitTables()) ? "unknown" : "same";
 }
 
 const stamp = () => new Date().toISOString().replace(/\.\d+Z$/, "Z").replaceAll(":", "-");
 /** What is in the state folder only while the app runs, or only for one moment: never saved, never put back. */
 const PASSING = new Set(["core.lock", "core.stop", "link"]);
+
+/** Whether there is any data to save. */
+function hasData(home: string, store: string | null): boolean {
+  const state = join(home, "state");
+  return (store !== null && existsSync(store)) || (existsSync(state) && readdirSync(state).some((name) => !PASSING.has(name)));
+}
 
 /** Saves the data (the state folder, and the store when it is kept elsewhere) in a new folder in `backups`. */
 function saveData(home: string, name: string, store: string | null, label: string): string {
@@ -431,10 +457,13 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   }
 
   const store = facts?.store ?? def.store ?? null;
-  const had = applied(store ?? p.db);
-  const database: Plan["database"] = had === null ? "same" : facts === null ? "unknown" : facts.migrations === had ? "same" : facts.migrations < had ? "older" : "changes";
+  const had = heldIn(store ?? p.db);
+  const database = changeOf(facts, had);
   const remembered = (requireConfig(home).install as { backup?: unknown } | undefined)?.backup;
-  const backup = (database === "changes" || database === "unknown") && (asked.backup ?? (typeof remembered === "boolean" ? remembered : true));
+  const mayChange = database === "changes" || database === "unknown";
+  // Asked for, the data is saved whatever the tables do: an app may keep more than the store, which only it
+  // knows the changes of. What was settled for the app is about a build that changes the tables.
+  const backup = database !== "older" && hasData(home, store) && (asked.backup ?? (mayChange && (typeof remembered === "boolean" ? remembered : true)));
   const configured = ports(def.name, requireConfig(home), def);
 
   if (asked.plan) {
@@ -448,7 +477,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   }
   if (database === "older") {
     rmSync(p.next, { recursive: true, force: true });
-    throw new CliError(`${buildWords(build)} is older than the data here: the data has had ${had} changes to its tables and this code knows ${facts!.migrations}. \`${def.name} rollback\` goes back to the build before, with the data as it was then.`, "install");
+    throw new CliError(`${buildWords(build)} is older than the data here: the data has had ${had!.migrations} changes to its tables and this code knows ${facts!.migrations}. \`${def.name} rollback\` goes back to the build before, with the data as it was then.`, "install");
   }
   if (asked.remember && asked.backup !== null) setConfig(home, "install", "backup", asked.backup);
 
@@ -469,7 +498,8 @@ export async function install(def: AppDef, home: string, args: readonly string[]
     if (backup) {
       const copy = saveData(home, def.name, store, "before-install");
       saved = copy;
-      io.out(`The data's tables change with this build: the data as it is now is saved in ${copy}.`);
+      const why = database === "changes" ? "The data's tables change with this build: the" : database === "unknown" ? "This build may change the data's tables: the" : "The";
+      io.out(`${why} data as it is now is saved in ${copy}.`);
       // A build that was started may have changed the tables: the data goes back from the copy, which is
       // kept. One that never was leaves the data as the copy has it, and the copy is not left lying.
       done.did("the data as it was", () => (begun ? putBackWhole(home, def.name, sys, copy, store) : rmSync(copy, { recursive: true, force: true })));
@@ -551,8 +581,8 @@ export async function rollback(def: AppDef, home: string, args: readonly string[
   const knows = factsOf(def, home, sys, p.previous);
   // The store is where the build that runs keeps it, as installing wrote down; the build gone back to may say otherwise.
   const store = before?.store ?? def.store ?? null;
-  const had = applied(store ?? p.db);
-  if (restore === null && knows !== null && had !== null && knows.migrations < had) {
+  const database = changeOf(knows, heldIn(store ?? p.db));
+  if (restore === null && database === "older") {
     throw new CliError(`${buildWords(to)} cannot read the data as it is now (its tables were changed since), and no copy of the data from before was kept${before?.backup != null && args.includes("--keep-data") ? ": leave out --keep-data to go back to the copy saved at the install" : ""}.`, "rollback");
   }
   const running = await stopApp(def, home, sys);
@@ -563,7 +593,7 @@ export async function rollback(def: AppDef, home: string, args: readonly string[
   let begun = false;
   try {
     // Going forward again to a build that changes the tables: the data is saved first, as an install does.
-    if (restore === null && knows !== null && had !== null && knows.migrations > had) {
+    if (restore === null && database === "changes") {
       const copy = saveData(home, def.name, store, "before-install");
       saved = copy;
       io.out(`The data's tables change with ${buildWords(to)}: the data as it is now is saved in ${copy}.`);

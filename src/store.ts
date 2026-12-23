@@ -2,6 +2,9 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
+/** The names of the tables in a store. */
+export const tablesIn = (db: Database): string[] => db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((t) => t.name);
+
 /** One change to the store's tables: SQL, or a function given the store, for what SQL alone cannot say. */
 export type Migration = string | ((db: Database) => void);
 

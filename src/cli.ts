@@ -9,6 +9,7 @@ import { inert, safeJson } from "./inert.ts";
 import { serveStdio, toolsOf } from "./mcp.ts";
 import { inputSchema, type Method, type Table } from "./methods.ts";
 import { type Io, runServe } from "./serve.ts";
+import { kitTables } from "./access.ts";
 import { setStartup, startApp, startupState, stopApp } from "./background.ts";
 import { buildWords } from "./build.ts";
 import { install, rollback } from "./install.ts";
@@ -256,7 +257,7 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
     }
     if (first === "_facts") {
       // What installing asks of code it is about to install, before any of it runs.
-      io.out(JSON.stringify({ name: def.name, version: def.version ?? null, migrations: def.migrations?.length ?? 0, store: def.store ?? null }));
+      io.out(JSON.stringify({ name: def.name, version: def.version ?? null, migrations: def.migrations?.length ?? 0, tables: kitTables(), store: def.store ?? null }));
       return 0;
     }
     if (first === "install" || first === "rollback" || first === "start" || first === "stop" || first === "restart" || first === "startup" || first === "network") {
