@@ -135,8 +135,8 @@ export function stopAsked(home: string, name: string): boolean {
   }
 }
 
-/** A text in single quotes for PowerShell. */
-const ps = (s: string) => `'${s.replaceAll("'", "''")}'`;
+/** A text in single quotes for PowerShell, which takes the curly ones for a quote as well: each is doubled. */
+export const ps = (s: string) => `'${s.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
 
 /** The folder in Task Scheduler every app's task is in, and the task's name there: the app's. */
 const TASK_PATH = "\\Space Monkey\\";

@@ -4,7 +4,7 @@ import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync,
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { holder, launchAgentPlist, setStartup, startupState, stopApp, taskScript } from "../src/background.ts";
+import { holder, ps, launchAgentPlist, setStartup, startupState, stopApp, taskScript } from "../src/background.ts";
 import { run } from "../src/cli.ts";
 import type { AppDef } from "../src/core.ts";
 import { installer, loadConfig, paths, setConfig } from "../src/home.ts";
@@ -576,4 +576,11 @@ test("install says when another command of the same name is found first", () => 
   } finally {
     process.env.PATH = path;
   }
+});
+
+test("a text is one PowerShell string, whichever quotes are in it", () => {
+  expect(ps("Starts Notes when you sign in.")).toBe("'Starts Notes when you sign in.'");
+  expect(ps("Ada's")).toBe("'Ada''s'");
+  // PowerShell ends a string at a curly quote as it does at a straight one.
+  for (const quote of ["\u2018", "\u2019", "\u201a", "\u201b"]) expect(ps(`Ada${quote}s`)).toBe(`'Ada${quote}${quote}s'`);
 });
