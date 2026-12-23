@@ -80,7 +80,8 @@ Windows now, macOS later. Nothing for Linux goes in an app.
 
 The names `src/main.ts`, `src/app.ts` and `src/methods.ts`, and `app.ts` and `app.css` in `src/web`, are a new
 app's. An app that already has the same things under other names keeps them, and `spacemonkey check` says
-nothing of it: its program is the one `package.json` names in `bin`. The other names in the table are every app's.
+nothing of it: its program is the one `package.json` names in `bin`. The other names in the table are every
+app's, but that the tests may be in `test`.
 
 ## The page
 
@@ -153,8 +154,8 @@ that only links to the PNG shows nothing.
 - Nothing secret is committed, said in an answer or an error, or logged. Secrets are in `~/.<app>/.env` or
   the keychain, and the code reads them from there. A `.env` beside the code, or in the folder a command is
   typed in, is not read by the installed app.
-- Trying a change is installing the worktree (`bun src/main.ts install` in it); `<app> install main` puts
-  `main` back.
+- Trying a change is installing the worktree (`bun src/main.ts install` in it, or the program `package.json`
+  names in `bin`); `<app> install main` puts `main` back.
 - Installing and releasing are two things, each done when asked. A release is a tag, `vX.Y.Z`, with the
   changelog's section as its notes; nothing is built.
 - To take a newer kit: move both pins, read the kit's changelog between the two versions (its `### Breaking`
