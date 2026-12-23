@@ -493,6 +493,8 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   }
   if (asked.remember && asked.backup !== null) setConfig(home, "install", "backup", asked.backup);
 
+  if (asked.backup === true && !backup) io.out("There is no data here yet, so none is saved.");
+
   if (running) {
     io.out(`Stopping ${def.name}…`);
     await stopApp(def, home, sys);

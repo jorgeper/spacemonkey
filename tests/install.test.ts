@@ -153,7 +153,8 @@ test(
 
     // From the main checkout it is `main` that is installed: as committed, not as the folder happens to be.
     writeFileSync(join(repo, "notes.txt"), "not committed");
-    expect(await cli(repo, "install")).toBe(0);
+    expect(await cli(repo, "install", "--backup")).toBe(0);
+    expect(said).toContain("There is no data here yet, so none is saved.");
     expect(existsSync(join(home, "app", "notes.txt"))).toBe(false);
     expect(JSON.parse(readFileSync(join(home, "app", "build.json"), "utf8"))).toMatchObject({ kind: "main", commit: first });
     expect(loadConfig(home).values).toMatchObject({ core: { port }, page: { port: port + 1 } });
