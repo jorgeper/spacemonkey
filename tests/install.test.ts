@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { holder, stopApp, taskScript } from "../src/background.ts";
@@ -144,6 +145,11 @@ test(
     expect(await run(def(repo), ["install", "--plan", "--startup"], io, { home }, { ...sys, platform: "win32" })).toBe(0);
     expect(JSON.parse(said.at(-1)!)).toMatchObject({ startup: false, whyNoStartup: `Only the crates in its usual folder starts at sign-in, not one in ${home}.` });
     expect(existsSync(home)).toBe(false);
+    // In the usual home of an app nobody has, it would. A plan makes nothing there.
+    const usual = join(homedir(), ".crates-nobody-has");
+    expect(await run({ ...def(repo), name: "crates-nobody-has" }, ["install", "--plan"], io, { home: usual }, { ...sys, platform: "win32" })).toBe(0);
+    expect(JSON.parse(said.at(-1)!)).toMatchObject({ home: usual, usualHome: true, first: true, startup: true, whyNoStartup: null });
+    expect(existsSync(usual)).toBe(false);
 
     // From the main checkout it is `main` that is installed: as committed, not as the folder happens to be.
     writeFileSync(join(repo, "notes.txt"), "not committed");
