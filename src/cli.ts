@@ -36,8 +36,8 @@ function valueFor(key: string, prop: Record<string, unknown>, text: string): unk
 
 /**
  * A command's arguments as the method's input. Each field is a flag (`--title Trips`, `--title=Trips`); a
- * field that is true or false takes no value (`--all`, `--no-all`), and as a word is `true` or `false`; a list
- * is its flag given more than once.
+ * field that is true or false takes no value (`--all`, `--no-all`), and as a word or after `=` is `true` or
+ * `false`; a list is its flag given more than once.
  * Words without a flag fill the required fields in the order the method declares them, a list that is the last
  * of them taking every word left. `--params` gives the whole input at once, as a JSON object. After `--`
  * every word is a word, dashes and all. What a value must be is checked by the core, not here. A text field
@@ -85,7 +85,7 @@ export function parseArgs(schema: Schema, args: readonly string[]): Record<strin
     const key = keys.find((k) => flagKey(k) === flagKey(flag));
     if (key === undefined) throw usageError(`There is no --${flag} here.`);
     const prop = props[key]!;
-    if (prop.type === "boolean") out[key] = eq === -1 ? true : arg.slice(eq + 1) !== "false";
+    if (prop.type === "boolean") out[key] = eq === -1 ? true : valueFor(key, prop, arg.slice(eq + 1));
     else if (prop.type === "array") out[key] = [...((out[key] as unknown[] | undefined) ?? []), valueFor(key, prop, next())];
     else out[key] = valueFor(key, prop, next());
   }

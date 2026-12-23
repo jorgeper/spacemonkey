@@ -16,6 +16,7 @@
 - `install --backup` saves the data whatever the store's tables do. Before, it saved nothing unless they changed, so an app that keeps files of its own in `state` could not ask for a copy. With no data there yet, it says that none is saved.
 - An install that only adds the kit's own tables to the store counts as a change to it: the plan says `database: "changes"`, and the data is saved first. Before, a store made by an older kit got new tables with nothing saved.
 - A required field that is a yes or no can be typed as the word `true` or `false`, as `help` shows it: `photos schedule set true` for `photos schedule set <paused>`. Before, only `--paused` and `--no-paused` worked. Any other word is refused with a sentence that says what it takes.
+- A yes-or-no flag typed with a value takes only `true` or `false`: `photos schedule set --paused=no` is refused with a sentence that says what it takes. Before, any word but `false` was taken as yes, so `--paused=no` and a mistyped `--paused=flase` turned it on with no message.
 - In Settings, About, a long build name wraps beside "Build". Before, it was drawn over the label and cut at the row's edge.
 - On macOS, installing an app that was linked with `bun link` no longer writes its command into the app's own code, and no `.cmd` file is left beside the command.
 - On macOS, `network tailscale` no longer asks Tailscale for something only Windows has, which made it fail at the sign-in. Where only the Tailscale app is installed, it says to `brew install tailscale`.

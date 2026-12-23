@@ -31,6 +31,17 @@ test("a required yes or no is the word true or false, or its flag", () => {
   expect(() => parseArgs(set, ["maybe", "Away"])).toThrow(expect.objectContaining({ exit: 2, message: "<paused> is true or false." }));
 });
 
+test("a yes or no flag given a value takes true or false, and refuses any other word", () => {
+  const set = inputSchema({ about: "Pause or go on.", input: z.object({ paused: z.boolean(), note: z.string() }), run: () => null });
+  expect(parseArgs(set, ["Away", "--paused=true"])).toEqual({ paused: true, note: "Away" });
+  expect(parseArgs(set, ["Away", "--paused=false"])).toEqual({ paused: false, note: "Away" });
+  for (const word of ["no", "False", "flase", "yes", "0", ""]) {
+    expect(() => parseArgs(set, ["Away", `--paused=${word}`])).toThrow(expect.objectContaining({ exit: 2, message: "<paused> is true or false." }));
+  }
+  // Without `=`, the flag takes no value: the next word is still a word.
+  expect(parseArgs(set, ["--paused", "no"])).toEqual({ paused: true, note: "no" });
+});
+
 test("a command used wrongly says how, and exits 2", () => {
   for (const args of [["Trips", "More"], ["--nothing", "x"], ["Trips", "--year", "soon"], ["Trips", "--year"], ["--params", "[]"]]) {
     expect(() => parseArgs(create, args)).toThrow(expect.objectContaining({ exit: 2 }));
