@@ -80,7 +80,7 @@ export type Method<S extends z.ZodObject = z.ZodObject, O extends z.ZodType = z.
   /** One sentence saying what it does: the command's help and the tool's description. */
   about: string;
   /**
-   * The roles that may call it besides the owner, who may call everything: "agent", an app's own roles,
+   * Who may call it besides the owner, who may call everything: "agent", an app's own roles,
    * "administrator" for the person who administers the installation, or "*" for anyone the fronts let in.
    * Left out, only the owner may.
    */

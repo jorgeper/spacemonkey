@@ -7,7 +7,7 @@ type Schema = Record<string, unknown>;
 /** What a caller can count on from one method. */
 export type ApiMethod = {
   about: string;
-  /** The roles that may call it besides the owner, in order; "administrator" is the person who administers the app. */
+  /** Who may call it besides the owner, in order: roles, "agent", and "administrator" for the person who administers the app. */
   who: string[];
   /** Its name as an MCP tool, when agents may call it. */
   tool?: string;
