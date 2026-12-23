@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { holder, ps, launchAgentPlist, setStartup, startupState, stopApp, taskScript } from "../src/background.ts";
 import { run } from "../src/cli.ts";
 import type { AppDef } from "../src/core.ts";
-import { installer, loadConfig, paths, setConfig } from "../src/home.ts";
+import { installer, loadConfig, paths, setConfig, setOwnConfig } from "../src/home.ts";
 import { commandBefore, readInstalled, writeCommand } from "../src/install.ts";
 import { method } from "../src/methods.ts";
 import { portFor, scaffold } from "../src/new.ts";
@@ -27,6 +27,57 @@ test("a setting is written in config.toml without touching the lines around it",
   const broken = tmpHome("[page\nport = 1\n");
   expect(() => setConfig(broken, "page", "port", 2)).toThrow("by hand");
   expect(readFileSync(join(broken, "config.toml"), "utf8")).toBe("[page\nport = 1\n");
+});
+
+test("an app writes its own section of config.toml, and no other", () => {
+  const toml = (home: string) => readFileSync(join(home, "config.toml"), "utf8");
+  const photos = { name: "photos" };
+  const home = tmpHome('# mine\n[page]\nport = 4801\n\n[photos] # where\nfolders = [\n  "one", # the first\n  "two",\n]\nold = true\n\n[photos.sync]\nevery = 5\n');
+  setOwnConfig(photos, home, { folders: ["three"], depth: 3, old: null, gone: null });
+  expect(toml(home)).toBe('# mine\n[page]\nport = 4801\n\n[photos] # where\nfolders = ["three"]\ndepth = 3\n\n[photos.sync]\nevery = 5\n');
+
+  // In a home with no file yet; taking out what is not there makes none.
+  const fresh = tmpHome();
+  setOwnConfig(photos, fresh, { folders: null });
+  expect(existsSync(join(fresh, "config.toml"))).toBe(false);
+  setOwnConfig(photos, fresh, { title: 'Ada\'s "best"\n[network]', shared: false });
+  expect(loadConfig(fresh).values).toEqual({ photos: { title: 'Ada\'s "best"\n[network]', shared: false } });
+
+  // The kit's sections are not to be had by an app's name or by a setting's.
+  const before = toml(home);
+  for (const name of ["core", "page", "network", "admin", "installer", "install"]) expect(() => setOwnConfig({ name }, home, { port: 1 })).toThrow("the kit's own section");
+  expect(() => setOwnConfig({ name: "photos]\n[network" }, home, { mode: "local" })).toThrow("not an app's name");
+  expect(() => setOwnConfig(photos, home, { 'x = 1\n[network]\nmode': "local" })).toThrow("must be named with");
+  expect(toml(home)).toBe(before);
+});
+
+test("an app's own section is left as it was when it cannot be written, or would be wrong", () => {
+  const toml = (home: string) => readFileSync(join(home, "config.toml"), "utf8");
+  const photos = {
+    name: "photos",
+    // Two settings that need each other.
+    configProblem: (config: Record<string, unknown>) => {
+      const { from, to } = (config.photos ?? {}) as { from?: unknown; to?: unknown };
+      return (from === undefined) === (to === undefined) ? null : "`from` and `to`\n  go together";
+    },
+  };
+  const home = tmpHome("[photos]\ndepth = 1\n");
+  expect(() => setOwnConfig(photos, home, { from: 1 })).toThrow(`\`[photos]\` in ${join(home, "config.toml")} was not changed: \`from\` and \`to\` go together`);
+  expect(toml(home)).toBe("[photos]\ndepth = 1\n");
+  setOwnConfig(photos, home, { from: 1, to: 2 });
+  expect(loadConfig(home).values).toEqual({ photos: { depth: 1, from: 1, to: 2 } });
+
+  // A file that cannot be read, and ones a line cannot be put in: the section written inline, and a text
+  // that only looks like the section.
+  for (const [text, why] of [
+    ["[photos\n", "cannot be read"],
+    ["photos = { depth = 1 }\n", "by hand"],
+    ['[page]\nnote = """\n[photos]\n"""\n', "by hand"],
+  ] as const) {
+    const odd = tmpHome(text);
+    expect(() => setOwnConfig(photos, odd, { depth: 2 })).toThrow(why);
+    expect(toml(odd)).toBe(text);
+  }
 });
 
 test("a folder is told from what is inside it, by whatever link, and from what only starts with its name", () => {

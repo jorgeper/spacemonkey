@@ -543,6 +543,27 @@ list of commands and prints no refusal. One that needs its section while it buil
 wrong one for an empty one there, so that `help` and `stop` still have a definition to run on.
 `installation()` answers as usual, since the kit's own sections can be read.
 
+An app writes its own section, the one under its name, with `setOwnConfig`, in a method, a test or a script:
+
+```ts
+import { loadConfig, method, setOwnConfig } from "spacemonkey";
+
+"folders.set": method({
+  about: "Say where photos are kept.",
+  who: ["administrator"],
+  changes: true,
+  params: z.object({ folders: z.array(z.string()) }),
+  run: ({ home }, { folders }) => setOwnConfig({ name: "photos", configProblem }, home, { folders }),
+}),
+```
+
+Several settings given together are written together or not at all, `null` takes one out, and every other line
+stays as the person wrote it. A setting is a text, a number, a yes or no, or a list of texts. It refuses, and
+changes nothing, when the file cannot be read or when `configProblem` would call the outcome wrong. In a
+method that is a fault nobody is told the words of, so the method checks what it is given first. The kit's own
+sections cannot be written with it, and a secret goes in `.env`, with `setEnv`. `ctx.config` is the file as it
+was when the core started: a method that must see what was written since reads `loadConfig(home).values.photos`.
+
 An app with a store from before it used the kit says where it is in `store`, and makes its first migration
 one that can meet the tables already there. `env` names the port variables when the app has its own.
 

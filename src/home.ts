@@ -153,6 +153,9 @@ function parsed(home: string): { values: Record<string, unknown>; wrong: string 
   }
 }
 
+/** What an app says is wrong, as one line, however its own words are laid out. */
+const oneLine = (problem: string): string => problem.trim().replace(/\s+/g, " ");
+
 /**
  * `config.toml` of a home, for doing something there: what the file says, or a refusal that names the file
  * and what is wrong in it. A file that cannot be read is never taken for an empty one: the ports, the network
@@ -167,44 +170,115 @@ export function requireConfig(home: string, app: Pick<AppDef, "configProblem"> =
     new CliError(`${join(home, "config.toml")} ${state}, so nothing was done (${why}). Put the file right, then run this again.`, "config");
   if (wrong !== null) throw refusal("cannot be read", wrong);
   const problem = app.configProblem?.(values) ?? null;
-  // The refusal is one line, however the app's own words are laid out.
-  if (problem !== null) throw refusal("is wrong", problem.trim().replace(/\s+/g, " "));
+  if (problem !== null) throw refusal("is wrong", oneLine(problem));
   return values;
 }
 
-const tomlValue = (v: string | number | boolean | readonly string[]): string => (Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(", ")}]` : JSON.stringify(v));
+/** The sections of config.toml that are the kit's: it writes them, and an app neither reads nor writes them. */
+const KIT_SECTIONS = ["core", "page", "network", "admin", "installer", "install"] as const;
+type KitSection = (typeof KIT_SECTIONS)[number];
 
-/**
- * Writes one setting in config.toml (`[section] key = value`), leaving every other line as the person wrote
- * it; `null` takes the setting out. The file is written only when what would be written can be read back.
- */
-export function setConfig(home: string, section: string, key: string, value: string | number | boolean | readonly string[] | null): void {
-  const file = join(home, "config.toml");
-  const before = existsSync(file) ? readFileSync(file, "utf8") : "";
+/** What a setting in config.toml can be set to; `null` takes it out. */
+type Setting = string | number | boolean | readonly string[] | null;
+
+const tomlValue = (v: Exclude<Setting, null>): string => (Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(", ")}]` : JSON.stringify(v));
+
+/** How many lines the setting that begins at `at` takes: a list or a text may go on over several. */
+function linesOf(lines: readonly string[], at: number): number {
+  for (let n = 1; at + n <= lines.length; n++) {
+    try {
+      Bun.TOML.parse(lines.slice(at, at + n).join("\n"));
+      return n;
+    } catch {
+      // Not the whole of it yet.
+    }
+  }
+  return 1;
+}
+
+/** `before`, the text of a config.toml, with one setting written in it and every other line as it was. */
+function withSetting(before: string, section: string, key: string, value: Setting): string {
   const lines = before.split(/\r?\n/);
-  const header = lines.findIndex((l) => new RegExp(`^\\s*\\[${section}\\]\\s*(#.*)?$`).test(l));
+  const header = lines.findIndex((l) => new RegExp(`^\\s*\\[\\s*${section}\\s*\\]\\s*(#.*)?$`).test(l));
   const entry = value === null ? null : `${key} = ${tomlValue(value)}`;
   if (header === -1) {
-    if (entry === null) return;
+    if (entry === null) return before;
     while (lines.length > 0 && lines.at(-1)!.trim() === "") lines.pop();
     lines.push(...(lines.length > 0 ? [""] : []), `[${section}]`, entry);
   } else {
     let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
     if (end === -1) end = lines.length;
     const at = lines.findIndex((l, i) => i > header && i < end && new RegExp(`^\\s*${key}\\s*=`).test(l));
-    if (at !== -1) lines.splice(at, 1, ...(entry === null ? [] : [entry]));
+    if (at !== -1) lines.splice(at, linesOf(lines, at), ...(entry === null ? [] : [entry]));
     else if (entry !== null) {
       let last = end;
       while (last > header + 1 && lines[last - 1]!.trim() === "") last--;
       lines.splice(last, 0, entry);
     }
   }
-  const text = lines.join("\n").replace(/\n*$/, "\n");
+  return lines.join("\n").replace(/\n*$/, "\n");
+}
+
+/** The text of a home's config.toml; empty when there is none. */
+function configText(home: string): string {
+  const file = join(home, "config.toml");
+  return existsSync(file) ? readFileSync(file, "utf8") : "";
+}
+
+/**
+ * Writes one of the kit's settings in config.toml (`[section] key = value`), leaving every other line as the
+ * person wrote it; `null` takes the setting out. The file is written only when what would be written can be
+ * read back. An app is not given this: it writes its own section, with `setOwnConfig`.
+ */
+export function setConfig(home: string, section: KitSection, key: string, value: Setting): void {
+  const file = join(home, "config.toml");
+  const before = configText(home);
+  const text = withSetting(before, section, key, value);
   try {
     Bun.TOML.parse(text);
   } catch {
     throw new Error(`config.toml could not be changed: check ${file} by hand first.`);
   }
+  if (text !== before) writeFileSync(file, text, { mode: 0o600 });
+}
+
+/**
+ * Writes settings in the app's own section of config.toml, the one under its name (`[photos] key = value`),
+ * leaving every other line as the person wrote it; `null` takes a setting out. All of them are written, or
+ * none: it refuses in a home whose file cannot be read, when the app would call the outcome wrong
+ * (`configProblem`), and when the file is laid out so that they cannot be put in. A secret goes in `.env`,
+ * with `setEnv`.
+ *
+ * A running core goes on with the file as it was when it started (`ctx.config`, `core.config`); what is
+ * written here is read at once with `loadConfig`.
+ */
+export function setOwnConfig(app: Pick<AppDef, "name" | "configProblem">, home: string, settings: Record<string, Setting>): void {
+  const section = app.name;
+  if (!/^[a-z][a-z0-9-]*$/.test(section)) throw new Error(`"${section}" is not an app's name.`);
+  if ((KIT_SECTIONS as readonly string[]).includes(section)) throw new Error(`\`[${section}]\` in config.toml is the kit's own section.`);
+  for (const key of Object.keys(settings)) {
+    if (!/^[A-Za-z0-9_-]+$/.test(key)) throw new Error(`The setting "${key}" must be named with letters, digits, _ and -.`);
+  }
+  const file = join(home, "config.toml");
+  const refusal = (why: string) => new CliError(`\`[${section}]\` in ${file} was not changed: ${why}`, "config");
+  const values = requireConfig(home);
+  const before = configText(home);
+  const text = Object.entries(settings).reduce((t, [key, value]) => withSetting(t, section, key, value), before);
+
+  // What would be written must say what was asked, and the same as before everywhere else.
+  const own = { ...(values[section] as Record<string, unknown> | undefined), ...settings };
+  for (const [key, value] of Object.entries(own)) if (value === null) delete own[key];
+  let after: Record<string, unknown> | null = null;
+  try {
+    after = Bun.TOML.parse(text) as Record<string, unknown>;
+  } catch {
+    // Said below.
+  }
+  if (after === null || !Bun.deepEquals({ ...after, [section]: after[section] ?? {} }, { ...values, [section]: own })) {
+    throw refusal("the setting cannot be put in the file as it is laid out. Change it there by hand.");
+  }
+  const problem = app.configProblem?.(after) ?? null;
+  if (problem !== null) throw refusal(oneLine(problem));
   if (text !== before) writeFileSync(file, text, { mode: 0o600 });
 }
 

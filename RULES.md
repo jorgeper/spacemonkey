@@ -119,7 +119,9 @@ Settings are one place, opened from the bar: `(await settings({ groups })).open(
   row a name, a few words, and a switch, a value or a chevron (Tofu's `settingsGroup()` and `pageRow()`).
 - A setting that is the person's own (how a list is sorted) is kept in the browser. One that is the app's
   (where it keeps files) is a method the owner or the administrator may call (`who: ["administrator"]`),
-  and is kept in the store or in the app's own section of `config.toml`.
+  and is kept in the store or in the app's own section of `config.toml`, the one under its name.
+- The app writes that section with `setOwnConfig()` from `spacemonkey`, never as TOML of its own, and never
+  writes the kit's sections. A setting that is no secret is not kept in `.env`.
 - What is wrong in the app's own section of `config.toml` is said in `configProblem`, and the kit refuses:
   the app never prints that refusal itself, and keeps no list of the commands that still run.
 - No theme choice, version, sign-out or link to Administration anywhere else in the app.
