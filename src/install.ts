@@ -6,7 +6,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { networkCommand } from "./network.ts";
-import { BUN_FLAGS, entryOf, holder, noStartup, setStartup, startApp, startupState, stopApp } from "./background.ts";
+import { BUN_FLAGS, entryOf, holder, whyNoStartup, setStartup, startApp, startupState, stopApp } from "./background.ts";
 import { appRoot, type Build, BUILD_FILE, buildWords, readBuild } from "./build.ts";
 import { kitTables } from "./access.ts";
 import { CliError, usageError } from "./errors.ts";
@@ -61,7 +61,7 @@ type Plan = {
   /** Whether it would start when the person signs in, once installed. */
   startup: boolean;
   /** Why it cannot start then in this home, whatever is asked; null when it can. */
-  noStartup: string | null;
+  whyNoStartup: string | null;
   /** The id the person who installs it has to the app, and whether config.toml says it already or this install would write it. */
   installer: { id: string; written: boolean };
   ports: { core: number; page: number };
@@ -477,12 +477,12 @@ export async function install(def: AppDef, home: string, args: readonly string[]
     rmSync(dirname(staged), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     // The ports it would run on: a running app holds its own, so only one that is stopped can be asked about.
     const free = running ? configured : freePorts(def, home, sys);
-    const cannot = noStartup(def, home, sys);
-    const startup = cannot === null && (asked.startup ?? (first ? true : startupState(def, home, sys)));
+    const why = whyNoStartup(def, home, sys);
+    const startup = why === null && (asked.startup ?? (first ? true : startupState(def, home, sys)));
     const config = requireConfig(home);
     const plan: Plan = {
       home: resolve(home), usualHome: isDefaultHome(home, def.name), build, installed: first ? null : (before?.build ?? readBuild(p.app)), first, running, database, backup, backupRemembered: typeof remembered === "boolean",
-      startup, noStartup: cannot, installer: { id: installerOf(config).id, written: installerWritten(config) }, ports: { core: free.core, page: free.page },
+      startup, whyNoStartup: why, installer: { id: installerOf(config).id, written: installerWritten(config) }, ports: { core: free.core, page: free.page },
     };
     io.out(JSON.stringify(plan, null, 2));
     return 0;

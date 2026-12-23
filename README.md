@@ -236,7 +236,7 @@ photos rollback --keep-data        # back to the build before, with the data as 
 ```
 
 - `--plan` also names the home it would install into (`home`, and `usualHome`: whether that is `~/.photos`), says
-  why the app cannot start at sign-in there when it cannot (`noStartup`), and gives the id the person who
+  why the app cannot start at sign-in there when it cannot (`whyNoStartup`), and gives the id the person who
   installs it has to the app (`installer`). That id is never changed once written: when `written` is false, this
   install writes it, so look at it first when the data already has rows filed under another name.
 - The copy before is kept (`app.previous`), and `rollback` changes the two over: run again, it goes forward.

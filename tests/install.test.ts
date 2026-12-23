@@ -142,7 +142,7 @@ test(
     expect(JSON.parse(said.at(-1)!)).toMatchObject({ home, usualHome: false, installer: { id: installer(), written: false }, ports: { core: port, page: port + 1 } });
     // Only the app in its usual folder starts at sign-in: here the plan says it will not, and why, even when asked.
     expect(await run(def(repo), ["install", "--plan", "--startup"], io, { home }, { ...sys, platform: "win32" })).toBe(0);
-    expect(JSON.parse(said.at(-1)!)).toMatchObject({ startup: false, noStartup: `Only the crates in its usual folder starts at sign-in, not one in ${home}.` });
+    expect(JSON.parse(said.at(-1)!)).toMatchObject({ startup: false, whyNoStartup: `Only the crates in its usual folder starts at sign-in, not one in ${home}.` });
     expect(existsSync(home)).toBe(false);
 
     // From the main checkout it is `main` that is installed: as committed, not as the folder happens to be.
