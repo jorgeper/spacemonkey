@@ -85,7 +85,7 @@ export function parseArgs(schema: Schema, args: readonly string[]): Record<strin
     const key = keys.find((k) => flagKey(k) === flagKey(flag));
     if (key === undefined) throw usageError(`There is no --${flag} here.`);
     const prop = props[key]!;
-    if (prop.type === "boolean") out[key] = eq === -1 ? true : valueFor(key, prop, arg.slice(eq + 1));
+    if (prop.type === "boolean") out[key] = eq === -1 ? true : valueFor(key, prop, next());
     else if (prop.type === "array") out[key] = [...((out[key] as unknown[] | undefined) ?? []), valueFor(key, prop, next())];
     else out[key] = valueFor(key, prop, next());
   }
