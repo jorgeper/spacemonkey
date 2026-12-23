@@ -45,7 +45,7 @@ is changed in the kit, released, and the app's pin is moved.
 | | It is | The app's part |
 |---|---|---|
 | Installing | `<app> install` from a worktree, `main` or a release; `rollback`; `start`, `stop`, `restart` | none: no install, set-up, trial, update or deploy script, no launcher in `bin`, and no command of its own under one of these names, or `setup`, `startup`, `network` or `serve` |
-| Start at sign-in | `<app> startup on` and `off` | none: no scheduled task of its own, and nothing put in the Startup folder |
+| Start at sign-in | `<app> startup on` and `off` | none: no scheduled task of its own, and nothing put in the Startup folder or, on macOS, in `LaunchAgents` |
 | The network | `<app> network local`, `tailscale` or `dev-tunnel` | none: no Tailscale or tunnel set-up of its own. An app that had one goes on as that device with `network tailscale --from <folder>` |
 | Sign-in | Tailscale's word on a tailnet, else a one-time link (`<app> web link`) and a browser session. Someone not signed in is shown how at any page, and the app's `routes` are not asked about them | none: no `identify`, unless the app sits behind a sign-in proxy of its own. An address anyone may ask for is named in `anyone` |
 | Administration | `/admin`, for whoever installed the app | `permissions`, only when it has roles, people or connected apps; its `admin`, `origin` and `provider` are left out, unless the app signs people in itself |
