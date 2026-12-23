@@ -507,7 +507,7 @@ JSON still works in hosts without views. Errors and tools without `ui` keep thei
 | `~/.photos/app.previous` | The copy before it, for `rollback`. |
 | `~/.photos/install.json` | What installing last did: the build, the one before, where the code comes from. |
 | `~/.photos/.env` | The owner's token. Also the token `photos mcp` calls with (`PHOTOS_MCP_TOKEN`), when it is kept here and not in the environment. |
-| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode`, `host` and `tunnel`, `[admin] login`, `[installer] id` and `names`, and `[install] backup` are the kit's, and the kit writes them; other sections are the app's, given to each method as `ctx.config`. When the file cannot be read, only the commands that need no setting run in that home: see below. |
+| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode`, `host` and `tunnel`, `[admin] login`, `[installer] id` and `names`, and `[install] backup` are the kit's, and the kit writes them; other sections are the app's, given to each method as `ctx.config`. When the file cannot be read, or the app says its own section is wrong, only the commands that need no setting run in that home: see below. |
 | `~/.photos/state/photos.db` | The store. |
 | `~/.photos/backups` | The data as it was before an install that changed its tables, or that was asked to save it (`--backup`). |
 | `~/.photos/tailnet` | The app's own Tailscale device, when it is on a tailnet. |
