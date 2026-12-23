@@ -9,7 +9,7 @@ export { CliError, RpcError, usageError } from "./errors.ts";
 export { ensureHome, ensureToken, homeDir, type Installation, installation, type Installer, loadConfig, type Network, paths, readEnv, setEnv } from "./home.ts";
 export { headerWords, type IdentityOptions, proxyIdentity, tailscaleIdentity } from "./identity.ts";
 export { jsonLogger, type Log } from "./log.ts";
-export { type Caller, type Ctx, type Match, type Method, method, type Person, roleOf, type Table, type To } from "./methods.ts";
+export { ADMINISTRATOR, type Caller, type Ctx, type Match, type Method, method, type Person, roleOf, type Table, type To } from "./methods.ts";
 export { type Opened, open, type Running, start } from "./serve.ts";
 export { type Socket, type SocketHandlers } from "./sockets.ts";
 export { type Migration, openStore } from "./store.ts";

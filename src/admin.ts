@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type Access, type Resource, deny } from "./access.ts";
 import { actor } from "./cedar.ts";
-import { type Caller, method, type Table } from "./methods.ts";
+import { ADMINISTRATOR, type Caller, method, type Table } from "./methods.ts";
 import { RpcError } from "./errors.ts";
 import { buildWords } from "./build.ts";
 
@@ -136,8 +136,8 @@ function apply(a:Access,c:Caller,input:string) {
 
 export function administration():Table {
   return {
-    "admin.inspect":method({about:"Review permissions and interfaces.",who:["administrator"],run:({caller,access})=>inspect(access!,caller)}),
-    "admin.change":method({about:"Apply an administration request as JSON.",who:["administrator"],changes:true,
+    "admin.inspect":method({about:"Review permissions and interfaces.",who:[ADMINISTRATOR],run:({caller,access})=>inspect(access!,caller)}),
+    "admin.change":method({about:"Apply an administration request as JSON.",who:[ADMINISTRATOR],changes:true,
       input:z.object({request:z.string().max(16000)}),
       run:({caller,access,db},{request})=>db.transaction(()=>apply(access!,caller,request))()})
   };
