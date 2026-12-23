@@ -386,13 +386,14 @@ function freePorts(def: AppDef, home: string, sys: Sys): { core: number; page: n
 }
 
 /** The app's command, on the PATH: for cmd and PowerShell, and for a Unix shell (Git Bash runs no `.cmd` by its bare name). */
-function writeCommand(def: AppDef, home: string, sys: Sys): string | null {
+export function writeCommand(def: AppDef, home: string, sys: Sys): string | null {
   if (sys.binDir === null) return null;
   const app = paths(home, def.name).app;
   const entry = join(app, entryOf(app, def.name));
   // What `bun link` leaves for the same name would be found first, and runs the folder the code is worked on in.
-  for (const end of [".exe", ".bunx"]) rmSync(join(sys.binDir, def.name + end), { force: true });
-  writeFileSync(join(sys.binDir, `${def.name}.cmd`), `@echo off\r\n"${sys.bun}" ${BUN_FLAGS.join(" ")} "${entry}" %*\r\n`);
+  // On macOS it is a link to that folder's own file: it is taken away first, or the command would be written into the app's code.
+  for (const end of ["", ".exe", ".bunx"]) rmSync(join(sys.binDir, def.name + end), { force: true });
+  if (sys.platform === "win32") writeFileSync(join(sys.binDir, `${def.name}.cmd`), `@echo off\r\n"${sys.bun}" ${BUN_FLAGS.join(" ")} "${entry}" %*\r\n`);
   writeFileSync(join(sys.binDir, def.name), `#!/bin/sh\nexec "${sys.bun.replaceAll("\\", "/")}" ${BUN_FLAGS.join(" ")} "${entry.replaceAll("\\", "/")}" "$@"\n`, { mode: 0o755 });
   return join(sys.binDir, def.name);
 }
@@ -564,7 +565,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
       io.out(`It does not start when you sign in: ${e instanceof Error ? e.message : String(e)}`);
     }
   } else if (startupState(def, home, sys)) {
-    // The task is written again as this kit writes it: one from an earlier install may start the app another way.
+    // What starts it is written again as this kit writes it: one from an earlier install may start the app another way.
     setStartup(def, home, sys, true);
   }
   // The tailnet or the tunnel still points at the port the page had: it is pointed at the new one.

@@ -1,14 +1,14 @@
 import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { holder, stopApp, taskScript } from "../src/background.ts";
+import { agentPlist, holder, setStartup, startupState, stopApp, taskScript } from "../src/background.ts";
 import { run } from "../src/cli.ts";
 import type { AppDef } from "../src/core.ts";
 import { installer, loadConfig, paths, setConfig } from "../src/home.ts";
-import { commandBefore, readInstalled } from "../src/install.ts";
+import { commandBefore, readInstalled, writeCommand } from "../src/install.ts";
 import { method } from "../src/methods.ts";
 import { portFor, scaffold } from "../src/new.ts";
 import { complaint, realSys, samePath, type Sys, within, withoutLogin } from "../src/system.ts";
@@ -78,6 +78,75 @@ test("the task that starts an app at sign-in runs the installed copy, with no wi
   expect(script).toContain(`--headless "C:\\Tools\\bun.exe" --no-env-file "C:\\Users\\ada\\.crates\\app\\src\\main.ts" serve`);
   expect(script).toContain("-TaskPath '\\Space Monkey\\' -TaskName 'crates'");
   expect(script).toContain("-AtLogOn");
+});
+
+test("on macOS the file that starts an app at sign-in runs the installed copy, once", () => {
+  const sys = { ...realSys(tmpEmptyDir(), "crates"), platform: "darwin", bun: "/opt/homebrew/bin/bun" };
+  const home = join(tmpEmptyDir(), "a & b");
+  const plist = agentPlist({ name: "crates", port: 4800, methods: {} }, home, sys, "/opt/homebrew/bin:/usr/bin");
+  const app = join(home, "app").replace("&", "&amp;");
+  const argv = [...plist.split("<array>")[1]!.split("</array>")[0]!.matchAll(/<string>(.*)<\/string>/g)].map((m) => m[1]);
+  expect(argv).toEqual(["/opt/homebrew/bin/bun", "--no-env-file", join(app, "src", "main.ts"), "serve"]);
+  expect(plist).toContain("<key>Label</key><string>spacemonkey.crates</string>");
+  expect(plist).toContain("<key>PATH</key><string>/opt/homebrew/bin:/usr/bin</string>");
+  expect(plist).toContain("<key>RunAtLoad</key><true/>");
+  // It would come back after `stop`.
+  expect(plist).not.toContain("KeepAlive");
+});
+
+test("on macOS starting at sign-in is a file, written and taken away with the running app left as it is", () => {
+  const user = tmpEmptyDir();
+  const kept = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  Object.assign(process.env, { HOME: user, USERPROFILE: user });
+  try {
+    const home = join(user, ".crates");
+    const app: AppDef = { name: "crates", port: 4800, methods: {} };
+    const file = join(user, "Library", "LaunchAgents", "spacemonkey.crates.plist");
+    const ran: string[] = [];
+    let disabled = "";
+    const sys: Sys = {
+      ...realSys(home, "crates"),
+      platform: "darwin",
+      run: (argv) => {
+        ran.push(argv[1]!);
+        return { code: 0, stdout: argv[1] === "print-disabled" ? `disabled services = {\n${disabled}}\n` : "", stderr: "" };
+      },
+    };
+    expect(startupState(app, home, sys)).toBe(false);
+    expect(() => setStartup(app, home, sys, true)).toThrow("not installed");
+    mkdirSync(join(home, "app"), { recursive: true });
+    setStartup(app, home, sys, true);
+    expect(startupState(app, home, sys)).toBe(true);
+    expect(readFileSync(file, "utf8")).toContain(`<key>PATH</key><string>${dirname(sys.bun)}${delimiter}`.replaceAll("&", "&amp;"));
+    // Turned off outside the app, in either way macOS says it. Another app's line is not this one's.
+    for (const [line, on] of [['"spacemonkey.crates" => disabled', false], ['"spacemonkey.crates" => true', false], ['"spacemonkey.crates" => enabled', true], ['"spacemonkey.crates-two" => disabled', true]] as const) {
+      disabled = `\t${line}\n`;
+      expect(startupState(app, home, sys)).toBe(on);
+    }
+    setStartup(app, home, sys, false);
+    expect(existsSync(file)).toBe(false);
+    expect(startupState(app, home, sys)).toBe(false);
+    // Nothing is loaded or unloaded: either would start or end the app now.
+    expect(new Set(ran)).toEqual(new Set(["enable", "print-disabled"]));
+    expect(() => setStartup(app, home, { ...sys, platform: "linux" }, true)).toThrow("Windows and macOS only");
+  } finally {
+    for (const [key, value] of Object.entries(kept)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("the app's command takes the place of what `bun link` left, and is never written into the app's code", () => {
+  const [bin, source] = [tmpEmptyDir(), join(tmpEmptyDir(), "main.ts")];
+  writeFileSync(source, "// the app\n");
+  // A second name for the same file, which any account may make: written to, it changes the file as a link does.
+  linkSync(source, join(bin, "crates"));
+  const sys: Sys = { ...realSys(tmpEmptyDir(), "crates"), platform: "darwin", binDir: bin };
+  writeCommand({ name: "crates", port: 4800, methods: {} }, tmpEmptyDir(), sys);
+  expect(readFileSync(source, "utf8")).toBe("// the app\n");
+  expect(readFileSync(join(bin, "crates"), "utf8")).toStartWith("#!/bin/sh\nexec ");
+  expect(readdirSync(bin)).toEqual(["crates"]);
 });
 
 // ---- A real install: a small app in a Git repository, installed into a home of its own and run from there ----

@@ -6,6 +6,7 @@
 
 - `photos mcp` reads its access token from the `.env` in the app's home (`PHOTOS_MCP_TOKEN=…` in `~/.photos/.env`) when the variable of that name is not set, so an agent's own configuration need not hold a token. The variable still comes first. With a token in neither place, it says both.
 - `install --plan` says which id the person who installs the app would have and whether it is written already (`installer: { id, written }`), and which home it would install into and whether that is the usual one (`home`, `usualHome`).
+- On macOS an app can start when you sign in: `startup on` and `off`, and by default on the first install. Built, and not yet tried on a Mac.
 
 ### Fixed
 
@@ -14,6 +15,8 @@
 - An install that only adds the kit's own tables to the store counts as a change to it: the plan says `database: "changes"`, and the data is saved first. Before, a store made by an older kit got new tables with nothing saved.
 - A required field that is a yes or no can be typed as the word `true` or `false`, as `help` shows it: `photos schedule set true` for `photos schedule set <paused>`. Before, only `--paused` and `--no-paused` worked. Any other word is refused with a sentence that says what it takes.
 - In Settings, About, a long build name wraps beside "Build". Before, it was drawn over the label and cut at the row's edge.
+- On macOS, installing an app that was linked with `bun link` no longer writes its command into the app's own code, and no `.cmd` file is left beside the command.
+- On macOS, `network tailscale` no longer asks Tailscale for something only Windows has, which made it fail at the sign-in. Where only the Tailscale app is installed, it says to `brew install tailscale`.
 
 ## 0.14.1 - 2026-12-22
 

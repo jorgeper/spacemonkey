@@ -1,8 +1,9 @@
 // An installed app in the background: started and stopped from its command line, and started when the person
 // signs in to the computer. What runs is always the installed copy (`app` in the app's home), never the folder
 // the code is worked on in.
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, win32 } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, dirname, join, win32 } from "node:path";
 import type { Build } from "./build.ts";
 import { call } from "./client.ts";
 import type { AppDef } from "./core.ts";
@@ -149,7 +150,7 @@ function powershell(sys: Sys, script: string): string {
 
 /** Why the app in this home cannot start at sign-in, in a sentence; null when it can. */
 export function whyNoStartup(def: AppDef, home: string, sys: Sys): string | null {
-  if (sys.platform !== "win32") return "Starting at sign-in is built for Windows only, for now.";
+  if (sys.platform !== "win32" && sys.platform !== "darwin") return "Starting at sign-in is built for Windows and macOS only.";
   if (!isDefaultHome(home, def.name)) return `Only the ${def.name} in its usual folder starts at sign-in, not one in ${home}.`;
   return null;
 }
@@ -170,9 +171,74 @@ export function taskScript(def: AppDef, home: string, sys: Sys): string {
   ].join("; ");
 }
 
+/** The name macOS knows an app's start at sign-in by. */
+const agentLabel = (name: string) => `spacemonkey.${name}`;
+
+/** The file that makes macOS start the app: every one in this folder is read when the person signs in. */
+const agentFile = (name: string) => join(homedir(), "Library", "LaunchAgents", `${agentLabel(name)}.plist`);
+
+const xml = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+/**
+ * What that file says: when the person signs in, run the installed app's `serve`, once. It is not started
+ * again when it ends, so `stop` stops it. macOS gives such a program a PATH with the system's own folders
+ * only: it is given `path`, where Tailscale and the Dev Tunnel tool are found too.
+ */
+export function agentPlist(def: AppDef, home: string, sys: Sys, path: string): string {
+  const p = paths(home, def.name);
+  const text = (s: string) => `<string>${xml(s)}</string>`;
+  const argv = [sys.bun, ...BUN_FLAGS, join(p.app, entryOf(p.app, def.name)), "serve"];
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>${text(agentLabel(def.name))}
+  <key>ProgramArguments</key>
+  <array>
+${argv.map((a) => `    ${text(a)}`).join("\n")}
+  </array>
+  <key>WorkingDirectory</key>${text(p.app)}
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key>${text(path)}</dict>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key>${text(p.out)}
+  <key>StandardErrorPath</key>${text(p.out)}
+</dict>
+</plist>
+`;
+}
+
+/** Runs macOS's `launchctl` on the signed-in person's own programs. */
+const launchctl = (sys: Sys, verb: string, about = "") => sys.run(["/bin/launchctl", verb, `gui/${process.getuid?.() ?? 0}${about}`], { timeout: 10_000 });
+
+/** Whether the file is there and macOS was not told to pass it over (`launchctl disable`). */
+function agentState(name: string, sys: Sys): boolean {
+  if (!existsSync(agentFile(name))) return false;
+  // One to a line: `"spacemonkey.photos" => disabled`, or `=> true` on an older macOS.
+  const off = launchctl(sys, "print-disabled").stdout.split("\n");
+  return !off.some((line) => line.includes(`"${agentLabel(name)}"`) && /=>\s*(disabled|true)\b/.test(line));
+}
+
+/**
+ * Writes the file, or takes it away. It is not loaded now: that would start the app at once, and unloading
+ * it would end the app when it was started that way. Either is what the next sign-in finds.
+ */
+function setAgent(def: AppDef, home: string, sys: Sys, on: boolean): void {
+  const file = agentFile(def.name);
+  if (!on) return rmSync(file, { force: true });
+  mkdirSync(dirname(file), { recursive: true });
+  // The folder its output goes to: macOS makes the file and not the folder.
+  mkdirSync(dirname(paths(home, def.name).out), { recursive: true });
+  const path = [dirname(sys.bun), ...(process.env.PATH ?? "").split(delimiter), "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+  writeFileSync(file, agentPlist(def, home, sys, [...new Set(path.filter((dir) => dir !== ""))].join(delimiter)), { mode: 0o644 });
+  const enabled = launchctl(sys, "enable", `/${agentLabel(def.name)}`);
+  if (enabled.code !== 0) throw new CliError(complaint(enabled) || `launchctl ended with ${enabled.code}`, "task");
+}
+
 /** Whether the app starts when the person signs in. */
 export function startupState(def: AppDef, home: string, sys: Sys): boolean {
   if (whyNoStartup(def, home, sys) !== null) return false;
+  if (sys.platform === "darwin") return agentState(def.name, sys);
   return powershell(sys, `$t = Get-ScheduledTask -TaskPath ${ps(TASK_PATH)} -TaskName ${ps(def.name)} -ErrorAction SilentlyContinue; if ($t) { 'on' }`) === "on";
 }
 
@@ -182,8 +248,9 @@ export function setStartup(def: AppDef, home: string, sys: Sys, on: boolean): vo
   if (!on && !startupState(def, home, sys)) return;
   const why = whyNoStartup(def, home, sys);
   if (why !== null) throw new CliError(why, "unsupported");
+  if (on && !existsSync(paths(home, def.name).app)) throw notInstalled(def.name);
+  if (sys.platform === "darwin") return setAgent(def, home, sys, on);
   if (on) {
-    if (!existsSync(paths(home, def.name).app)) throw notInstalled(def.name);
     powershell(sys, taskScript(def, home, sys));
   } else {
     powershell(sys, `Unregister-ScheduledTask -TaskPath ${ps(TASK_PATH)} -TaskName ${ps(def.name)} -Confirm:$false`);

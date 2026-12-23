@@ -256,7 +256,8 @@ photos rollback --keep-data        # back to the build before, with the data as 
   `rollback --keep-data` leaves it as it is now.
 - The first install gives the app its command, and makes it start when you sign in to the computer
   (`--no-startup` leaves that out; `photos startup on` and `off` change it later). On Windows that is a task
-  in Task Scheduler, under `Space Monkey`, that runs the app with no window.
+  in Task Scheduler, under `Space Monkey`, that runs the app with no window. On macOS it is a
+  file in `~/Library/LaunchAgents`, `spacemonkey.photos.plist`, read at the next sign-in.
 - An app's ports come from its name when it is made. When another program has them on a computer, installing
   moves the app to the next free pair and writes them in config.toml.
 - `photos start`, `stop` and `restart` are the installed app in the background; what it says goes to
@@ -519,8 +520,9 @@ In an app's tests, `open(def, home)` is the app with no ports: `core.call(...)` 
 
 ## Not built yet
 
-- Installing, the network and starting at sign-in are built and tried on Windows only. There is no start
-  at sign-in anywhere else yet.
+- Installing, the network and starting at sign-in are tried on Windows only. They are built for macOS too,
+  and have not been run on a Mac yet. There, `network tailscale` needs `brew install tailscale`: the
+  Tailscale app does not have the program an app's own device runs on.
 - `network dev-tunnel` follows the Dev Tunnel tool's own help, and has not been run against a real tunnel
   yet: it ends by asking the page through the tunnel, and says so when that does not answer.
 - The page's fonts are written into its stylesheet, which makes a tofu page's sheet about 500 KB.

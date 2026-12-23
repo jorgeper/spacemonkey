@@ -33,7 +33,11 @@ type Node = { daemon: string; client: string; state: string; socket: string };
 /** The app's own node: Tailscale's programs, where the node keeps what it is, and where it is talked to. */
 function nodeOf(def: AppDef, home: string, sys: Sys): Node {
   const [daemon, client] = [sys.which("tailscaled"), sys.which("tailscale")];
-  if (daemon === null || client === null) throw new CliError("Tailscale is not installed on this computer. Install it from https://tailscale.com/download and run this again.", "tailscale");
+  if (daemon === null || client === null) {
+    // The Tailscale app for the Mac has no `tailscaled` to run a second node with: Homebrew's Tailscale does.
+    const how = sys.platform === "darwin" ? "Tailscale's command line programs are not installed on this computer (the Tailscale app does not have them all). Install them with `brew install tailscale`" : "Tailscale is not installed on this computer. Install it from https://tailscale.com/download";
+    throw new CliError(`${how} and run this again.`, "tailscale");
+  }
   const state = join(home, "tailnet");
   return { daemon, client, state, socket: sys.platform === "win32" ? `\\\\.\\pipe\\spacemonkey-${def.name}` : join(state, "tailscaled.sock") };
 }
@@ -238,9 +242,10 @@ async function tailscale(def: AppDef, home: string, io: Io, sys: Sys, from: stri
       }
       // `up` waits for the sign-in; it is left to do so, and what it is waiting for is read from the node.
       // What it says is kept in a file of its own, to be said here when it ends without an address.
+      // Only Windows has `--unattended`, and Tailscale refuses it anywhere else.
       const said = join(dirname(paths(home, def.name).out), "tailnet-up.log");
       rmSync(said, { force: true });
-      sys.spawnDetached([node.client, `--socket=${node.socket}`, "up", ...asName, "--unattended=true", "--accept-dns=false", "--accept-routes=false", "--timeout=15m"], node.state, said);
+      sys.spawnDetached([node.client, `--socket=${node.socket}`, "up", ...asName, ...(sys.platform === "win32" ? ["--unattended=true"] : []), "--accept-dns=false", "--accept-routes=false", "--timeout=15m"], node.state, said);
       status = await askUntil(sys, node, status, 60, (s) => Boolean(s.AuthURL) || s.BackendState === "Running");
       try {
         told = readFileSync(said, "utf8").trim().replace(/\s+/g, " ").slice(0, 300);

@@ -97,6 +97,21 @@ test("tailscale stops at the sign-in only the person can do, and goes on when ru
   expect(lines.at(-1)).toContain("Tailscale is not installed");
 });
 
+test("on macOS tailscale is asked for nothing only Windows has, and the programs a node needs are named", async () => {
+  const { lines, io } = said();
+  let asked = 0;
+  const status = (argv: string[]) => (argv.includes("status") ? { code: 1, stdout: asked++ === 0 ? "" : JSON.stringify({ BackendState: "NeedsLogin", ...(asked > 3 && { AuthURL: "https://login.tailscale.com/a/1234" }) }) } : undefined);
+  const mac = fakeSys(status, undefined, { platform: "darwin" });
+  expect(await run(notes, ["network", "tailscale"], io, { home: tmpHome() }, mac.sys)).toBe(WAITING);
+  expect(mac.started).toEqual([expect.stringMatching(/^tailscaled --tun=userspace-networking .*tailscaled\.sock$/), expect.stringContaining(" up --hostname=notes --accept-dns=false")]);
+  expect(mac.started.join()).not.toMatch(/unattended|windows-mode/);
+
+  // The Tailscale app has the one program and not the other.
+  const app = fakeSys(() => undefined, ["tailscale"], { platform: "darwin" });
+  expect(await run(notes, ["network", "tailscale"], io, { home: tmpHome() }, app.sys)).toBe(1);
+  expect(lines.at(-1)).toContain("brew install tailscale");
+});
+
 test("dev-tunnel stops at the sign-in, then makes a tunnel of the app's own and points it at the page", async () => {
   const home = tmpHome();
   const { lines, io } = said();
