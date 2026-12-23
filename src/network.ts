@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { holder, startApp, stopApp } from "./background.ts";
 import { CliError, usageError } from "./client.ts";
 import type { AppDef } from "./core.ts";
-import { adminLogin, ensureInstaller, loadConfig, network, paths, ports, setConfig } from "./home.ts";
+import { adminLogin, ensureInstaller, network, paths, ports, readConfig, setConfig } from "./home.ts";
 import type { Io } from "./serve.ts";
 import { complaint, samePath, type Sys } from "./system.ts";
 
@@ -260,7 +260,7 @@ async function tailscale(def: AppDef, home: string, io: Io, sys: Sys, from: stri
   }
   const host = (status.Self?.DNSName ?? "").replace(/\.$/, "").toLowerCase();
   if (host === "") throw new CliError(`${def.name}'s node is signed in but has no name on the tailnet: turn on MagicDNS for the tailnet, and run this again.`, "tailscale");
-  const page = ports(def.name, loadConfig(home).values, def).page;
+  const page = ports(def.name, readConfig(home), def).page;
   const target = `http://127.0.0.1:${page}`;
   const serving = askNode(sys, node, ["serve", "status", "--json"]);
   if (!serving.stdout.includes(`"${target}"`) || !serving.stdout.includes(`"${host}:443"`)) {
@@ -280,7 +280,7 @@ async function tailscale(def: AppDef, home: string, io: Io, sys: Sys, from: stri
   setConfig(home, "network", "mode", "tailscale");
   setConfig(home, "network", "host", host);
   // Whoever installs the app is its administrator: on a tailnet, by the login Tailscale gives for them.
-  const admin = adminLogin(loadConfig(home).values);
+  const admin = adminLogin(readConfig(home));
   if (admin === null && login !== "") setConfig(home, "admin", "login", login);
   const called = label(host);
   if (called !== def.name) io.out(signedInBefore ? `This device keeps the name it has on the tailnet: ${called}.` : `The name ${def.name} was taken on the tailnet: this device is ${called}.`);
@@ -306,7 +306,7 @@ type Tunnel = { tool: string; id: string | null };
 function tunnelOf(def: AppDef, home: string, sys: Sys): Tunnel {
   const tool = sys.which("devtunnel");
   if (tool === null) throw new CliError(`The Dev Tunnel tool is not installed on this computer. Install it (${sys.platform === "win32" ? "`winget install Microsoft.devtunnel`" : "`brew install --cask devtunnel`"}) and run this again.`, "dev-tunnel");
-  const said = (loadConfig(home).values.network as { tunnel?: unknown } | undefined)?.tunnel;
+  const said = (readConfig(home).network as { tunnel?: unknown } | undefined)?.tunnel;
   return { tool, id: typeof said === "string" && /^[a-z0-9-]+(\.[a-z0-9]+)?$/.test(said) ? said : null };
 }
 
@@ -323,7 +323,7 @@ async function devTunnel(def: AppDef, home: string, io: Io, sys: Sys): Promise<v
   if (who.code !== 0 || /not logged in/i.test(who.stdout + who.stderr)) {
     throw new Waiting(`Sign in to Dev Tunnels: run \`devtunnel user login\` (a browser opens; \`-d\` gives a code to type in instead), then run \`${def.name} network dev-tunnel\` again.`);
   }
-  const page = ports(def.name, loadConfig(home).values, def).page;
+  const page = ports(def.name, readConfig(home), def).page;
   let id = tunnel.id;
   let shown = id === null ? null : dt(["show", id, "--json"]);
   if (shown === null || shown.code !== 0) {
@@ -391,7 +391,7 @@ function endHelper(sys: Sys, home: string, helper: Helper): void {
  * `serve` does when it starts. What is returned stops them. A problem is said and the core runs without.
  */
 export async function beside(def: AppDef, home: string, sys: Sys, say: (line: string) => void): Promise<() => void> {
-  const mode = network(loadConfig(home).values).mode;
+  const mode = network(readConfig(home)).mode;
   try {
     if (mode === "tailscale") {
       const node = nodeOf(def, home, sys);
@@ -423,7 +423,7 @@ async function restart(def: AppDef, home: string, io: Io, sys: Sys): Promise<boo
 }
 
 function current(def: AppDef, home: string, sys: Sys): string {
-  const config = loadConfig(home).values;
+  const config = readConfig(home);
   const net = network(config);
   // Whether it runs is said when it can be told; how the page is reached is said either way.
   let running: boolean | null = null;
@@ -445,6 +445,8 @@ export async function networkCommand(def: AppDef, home: string, args: readonly s
   if ((more.length > 0 && from === null) || (mode !== undefined && mode !== "local" && mode !== "tailscale" && mode !== "dev-tunnel")) {
     throw usageError(`Use it as: ${def.name} network [local | tailscale [--from <folder>] | dev-tunnel]`);
   }
+  // Before a device or a tunnel is made, or the app restarted.
+  readConfig(home);
   if (mode === undefined) {
     io.out(current(def, home, sys));
     return 0;
@@ -453,7 +455,7 @@ export async function networkCommand(def: AppDef, home: string, args: readonly s
   if (mode === "tailscale") await tailscale(def, home, io, sys, from);
   else if (mode === "dev-tunnel") await devTunnel(def, home, io, sys);
   else {
-    const before = network(loadConfig(home).values);
+    const before = network(readConfig(home));
     setConfig(home, "network", "mode", "local");
     setConfig(home, "network", "host", null);
     await restart(def, home, io, sys);
@@ -461,7 +463,7 @@ export async function networkCommand(def: AppDef, home: string, args: readonly s
     endHelper(sys, home, "tailnet");
     endHelper(sys, home, "tunnel");
     io.out(current(def, home, sys));
-    const tunnel = (loadConfig(home).values.network as { tunnel?: unknown } | undefined)?.tunnel;
+    const tunnel = (readConfig(home).network as { tunnel?: unknown } | undefined)?.tunnel;
     // The device's own name, when the app was on the tailnet just now: it need not be the app's.
     const device = before.mode === "tailscale" && before.host !== null ? `the device "${label(before.host)}"` : "it";
     if (existsSync(join(home, "tailnet"))) io.out(`Its device on the tailnet is kept, for going back to: remove ${device} in Tailscale's admin console when it is not wanted.`);

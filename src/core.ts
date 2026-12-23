@@ -6,7 +6,7 @@ import { type Clock, realClock } from "./clock.ts";
 import { RpcError } from "./errors.ts";
 import { Hub } from "./hub.ts";
 import { appRoot, buildWords, KIT_VERSION, lookVersion, readBuild } from "./build.ts";
-import { type Installer, installationFrom, installerOf, loadConfig, type Network, paths } from "./home.ts";
+import { type Installer, installationFrom, installerOf, type Network, paths, readConfig } from "./home.ts";
 import type { Target } from "./client.ts";
 import type { Log } from "./log.ts";
 import { type Caller, checked, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
@@ -256,7 +256,7 @@ export class Core {
   ) {
     checkDef(def);
     this.hub = new Hub(def.personOf);
-    this.config = loadConfig(home).values;
+    this.config = readConfig(home);
     this.db = openStore(def.store ?? paths(home, def.name).db, def.migrations);
     this.tokens = new Tokens(this.db, clock);
     this.table = { ...builtins(this, this.tokens), ...administration(), ...def.methods };

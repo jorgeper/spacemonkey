@@ -1,22 +1,7 @@
-import { envName, homeDir, loadConfig, ownerToken, ports } from "./home.ts";
+import { CliError } from "./errors.ts";
+import { envName, homeDir, ownerToken, ports, readConfig } from "./home.ts";
 
-/**
- * An error the command line prints as one sentence on stderr before exiting with `exit` (1; 2 for a command
- * used wrongly). `code` is the core's error code when the core refused the call, else the command line's own.
- */
-export class CliError extends Error {
-  constructor(
-    message: string,
-    public code = "cli",
-    public exit = 1,
-  ) {
-    super(message);
-    this.name = "CliError";
-  }
-}
-
-/** A command used wrongly: exit 2. */
-export const usageError = (message: string) => new CliError(message, "usage", 2);
+export { CliError, usageError } from "./errors.ts";
 
 /** How long one call waits for the core's answer. */
 const CALL_TIMEOUT_MS = 60_000;
@@ -36,7 +21,7 @@ export function where(app: App, target: Target = {}): { port: number; token: str
   const home = target.home ?? homeDir(app.name);
   const token = target.token ?? ownerToken(home, app.name);
   if (!token) throw new CliError(`${app.name} is not set up here. Run \`${app.name} setup\`.`, "not_set_up");
-  return { port: target.port ?? ports(app.name, loadConfig(home).values, app).core, token };
+  return { port: target.port ?? ports(app.name, readConfig(home), app).core, token };
 }
 
 async function postCore(app: App, path: "/rpc" | "/mcp", body: string, target: Target): Promise<unknown> {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- An app is no longer started on a `config.toml` that cannot be read. Before, it started with every setting at its default, on the app's usual ports and under the wrong administrator. Now `serve`, `start`, `restart`, `install`, `rollback`, `network`, the sign-in commands and every command that asks the core refuse, name the file and say what is wrong in it; `stop`, `setup`, `help` and `version` still run. `installation()` refuses the same way, so an app need not check the file itself.
+
 ## 0.14.0 - 2026-12-22
 
 ### Added

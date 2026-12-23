@@ -7,7 +7,7 @@ import { type AppDef, Core, type Ended, type Identify } from "./core.ts";
 import { tailscaleIdentity } from "./identity.ts";
 import { linkSignIn, type SignIn } from "./signin.ts";
 import { type Front, pageRoute, serveCore, servePage, withHeaders } from "./fronts.ts";
-import { asInstaller, ensureInstaller, loadConfig, origins, ownerToken, paths, ports } from "./home.ts";
+import { asInstaller, ensureInstaller, origins, ownerToken, paths, ports, readConfig } from "./home.ts";
 import { acquireLock, CORE_LOCK, LockHeldError, releaseLock } from "./lock.ts";
 import { jsonLogger, type Log } from "./log.ts";
 import { buildPage } from "./page.ts";
@@ -94,8 +94,8 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
 
 /**
  * Starts an app in `home`: takes the home's lock, opens the store, builds the page and listens on both
- * ports. Throws a plain `Error` whose message is one sentence when it cannot: the home is not set up,
- * another core holds the lock, a port is taken. `as` is passed to the page port (see `servePage`).
+ * ports. Throws a plain `Error` whose message is one sentence when it cannot: the home is not set up, its
+ * `config.toml` cannot be read, another core holds the lock, a port is taken. `as` is passed to the page port (see `servePage`).
  */
 export async function start(
   def: AppDef,
@@ -105,6 +105,8 @@ export async function start(
   const p = paths(home, def.name);
   const token = ownerToken(home, def.name);
   if (token === null || !existsSync(p.home)) throw new Error(`${def.name} is not set up here. Run \`${def.name} setup\`.`);
+  // Settings that cannot be read are not taken for none: refused before the home's lock is taken.
+  readConfig(home);
   try {
     acquireLock(p.lock, { check: CORE_LOCK });
   } catch (e) {
@@ -135,7 +137,7 @@ export async function start(
       log("the installer could not be written to config.toml", { error: e });
     }
     // Ports given here win over the environment and config.toml: a test asks for 0, any free one.
-    const found = ports(def.name, loadConfig(home).values, { port: def.port, pagePort: def.pagePort, env: def.env });
+    const found = ports(def.name, readConfig(home), { port: def.port, pagePort: def.pagePort, env: def.env });
     const want = { core: opts.port ?? found.core, page: opts.pagePort ?? (opts.port === 0 ? 0 : found.page) };
     // The core is told the page's port from the start, so its address is the same whenever it is read.
     core = new Core(def, home, log, opts.clock, want.page);
@@ -167,13 +169,11 @@ function listenOn(port: number, listen: (port: number) => Front): Front {
 }
 
 /**
- * `<name> serve`: starts the app, says each problem in one line on `err`, prints both addresses and waits for
+ * `<name> serve`: starts the app, prints both addresses and waits for
  * SIGINT, SIGTERM or `signal`; then stops, waits for the app to close what it holds, and returns 0. Returns 1
  * when it cannot start: one sentence, no trace.
  */
 export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: string; signal?: AbortSignal; sys?: Sys } = {}): Promise<number> {
-  const problem = loadConfig(home).problem;
-  if (problem !== null) io.err(problem);
   let running: Running;
   try {
     running = await start(def, home, { as: opts.as, say: io.out });

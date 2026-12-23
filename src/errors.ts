@@ -11,3 +11,21 @@ export class RpcError extends Error {
     this.name = "RpcError";
   }
 }
+
+/**
+ * An error the command line prints as one sentence on stderr before exiting with `exit` (1; 2 for a command
+ * used wrongly). `code` is the core's error code when the core refused the call, else the command line's own.
+ */
+export class CliError extends Error {
+  constructor(
+    message: string,
+    public code = "cli",
+    public exit = 1,
+  ) {
+    super(message);
+    this.name = "CliError";
+  }
+}
+
+/** A command used wrongly: exit 2. */
+export const usageError = (message: string) => new CliError(message, "usage", 2);

@@ -163,6 +163,24 @@ test(
     expect(await cli(repo, "about")).toBe(1);
     expect(await cli(repo, "start")).toBe(0);
     expect(said.at(-1)).toBe(`crates is running: main at ${first.slice(0, 7)}.`);
+
+    // With a config.toml that cannot be read, a restart is refused before the app is stopped, and nothing is
+    // asked of it. It can still be stopped, and is then not started until the file is put right.
+    const settings = readFileSync(paths(home, "crates").config, "utf8");
+    writeFileSync(paths(home, "crates").config, `${settings}[page\n`);
+    const core = holder(home, "crates");
+    expect(await cli(repo, "restart")).toBe(1);
+    expect(said.at(-1)).toContain("cannot be read, so nothing was done");
+    expect(holder(home, "crates")).toBe(core);
+    expect(await cli(repo, "crate", "count")).toBe(1);
+    expect(said.at(-1)).toContain("cannot be read, so nothing was done");
+    expect(await cli(repo, "stop")).toBe(0);
+    expect(said.at(-1)).toBe("crates is stopped.");
+    expect(await cli(repo, "start")).toBe(1);
+    expect(said.at(-1)).toContain("cannot be read, so nothing was done");
+    expect(holder(home, "crates")).toBeNull();
+    writeFileSync(paths(home, "crates").config, settings);
+    expect(await cli(repo, "start")).toBe(0);
     expect(await cli(repo, "stop")).toBe(0);
 
     // Where nothing ran before, a build that cannot start leaves nothing a later install could go back to.

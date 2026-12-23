@@ -6,7 +6,7 @@ import { join, win32 } from "node:path";
 import type { Build } from "./build.ts";
 import { call, CliError } from "./client.ts";
 import type { AppDef } from "./core.ts";
-import { envName, paths } from "./home.ts";
+import { envName, paths, readConfig } from "./home.ts";
 import { CORE_LOCK, lockHolder } from "./lock.ts";
 import { complaint, isDefaultHome, type Sys } from "./system.ts";
 
@@ -74,6 +74,8 @@ export async function startApp(def: AppDef, home: string, sys: Sys): Promise<Abo
   const p = paths(home, def.name);
   const entry = join(p.app, entryOf(p.app, def.name));
   if (!existsSync(entry)) throw notInstalled(def.name);
+  // Refused here, with the reason, and not by a core that ends as it starts.
+  readConfig(home);
   const running = holder(home, def.name);
   if (running !== null) return await call<About>(def, "about", {}, { home });
   rmSync(p.stop, { force: true });

@@ -1,13 +1,13 @@
 // What every app has without asking: its versions and build, Administration, and a way to sign in on the
 // network it is set up for.
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { buildWords, KIT_VERSION, lookVersion, readBuild } from "../src/build.ts";
 import { run } from "../src/cli.ts";
 import { type AppDef, Core } from "../src/core.ts";
-import { adminLogin, asInstaller, ensureInstaller, ensureToken, installation, installer, installerOf, loadConfig, network, setConfig } from "../src/home.ts";
+import { adminLogin, asInstaller, ensureInstaller, ensureToken, installation, installer, installerOf, loadConfig, network, paths, setConfig } from "../src/home.ts";
 import { type Caller, method } from "../src/methods.ts";
 import { open, start } from "../src/serve.ts";
 import { makeLink } from "../src/signin.ts";
@@ -498,4 +498,55 @@ test("the person who installed the app is one person, however they come in", asy
   // An app that says who is looking itself has its own names: the installer's are not read into them.
   const own = tmpHome(`[installer]\nid = "${me}"\nnames = ["${me}", "root"]\n`);
   expect(installation({ name: "notes", port: 4900, identify: () => null, permissions: { admin: "root" } }, own).administrator).toBe("root");
+});
+
+test("nothing is done in a home whose config.toml cannot be read, and what is wrong in the file is said", async () => {
+  // A line that is not TOML, in a home on ports of its own: read as empty, it would be the app's usual ports.
+  const broken = '[core]\nport = 4990\n\n[network\nmode = "tailscale"\n';
+  const home = tmpHome(broken);
+  ensureToken(home, "notes");
+  const file = join(home, "config.toml");
+  const notes: AppDef = { name: "notes", port: 4900, methods: { "note.list": method({ about: "The notes.", run: () => [] }) } };
+  const said: string[] = [];
+  const io = { out: (s: string) => void said.push(s), err: (s: string) => void said.push(s) };
+  const refused = async (...args: string[]) => {
+    said.length = 0;
+    expect(await run(notes, args, io, { home })).toBe(1);
+    expect(said).toEqual([expect.stringContaining(`${file} cannot be read, so nothing was done (`)]);
+    expect(said[0]).toContain("Expected ']'");
+  };
+
+  // The app is told no more than the kit knows: an app that kept going on what a file it could not read said is another app's bug.
+  expect(loadConfig(home)).toEqual({ values: {}, problem: expect.stringContaining("config.toml could not be read: ") });
+  expect(() => installation(notes, home)).toThrow("cannot be read, so nothing was done");
+  expect(() => ensureInstaller(home)).toThrow("cannot be read");
+
+  // No core is started, with a port or without one, and the home's lock is not taken.
+  await refused("serve");
+  await expect(start(notes, home, { port: 0 })).rejects.toThrow("cannot be read");
+  await expect(open(notes, home)).rejects.toThrow("cannot be read");
+  expect(existsSync(paths(home, "notes").lock)).toBe(false);
+  expect(existsSync(paths(home, "notes").db)).toBe(false);
+
+  // No core is asked anything: whatever answers on the app's usual ports is another installation.
+  await refused("note", "list");
+  await refused("about");
+  await refused("web", "link");
+  await refused("web", "sessions");
+
+  // Nothing is installed, gone back to, started, restarted or put on a network.
+  mkdirSync(join(home, "app", "src"), { recursive: true });
+  writeFileSync(join(home, "app", "src", "main.ts"), "");
+  mkdirSync(join(home, "app.previous"));
+  for (const args of [["install"], ["install", "--plan"], ["install", "release"], ["rollback"], ["start"], ["restart"], ["network"], ["network", "local"], ["network", "tailscale"]]) await refused(...args);
+  expect(readFileSync(file, "utf8")).toBe(broken);
+  expect(existsSync(join(home, "tailnet"))).toBe(false);
+
+  // What needs no settings still runs: the way out is not closed too.
+  for (const args of [["help"], ["version"], ["setup"], ["stop"], ["_facts"]]) expect(await run(notes, args, io, { home })).toBe(0);
+  expect(said.at(-2)).toBe("notes is not running.");
+
+  // Put right, the home is the one it says it is.
+  writeFileSync(file, '[core]\nport = 4990\n');
+  expect(installation(notes, home).ports).toEqual({ core: 4990, page: 4991 });
 });

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import type { AppDef } from "./core.ts";
+import { CliError } from "./errors.ts";
 
 /** An app's name as the start of its environment variables: `photo-box` is `PHOTO_BOX`. */
 export const envName = (name: string): string => name.toUpperCase().replaceAll("-", "_");
@@ -119,21 +120,41 @@ export function ensureToken(home: string, name: string): string {
 }
 
 export type Config = {
-  /** The whole file as written; an app reads its own sections from it. */
+  /** The whole file as written; an app reads its own sections from it. Empty when it could not be read. */
   values: Record<string, unknown>;
-  /** Why the file could not be read, when it could not: the defaults are used. */
+  /** Why the file could not be read, when it could not. The kit then does nothing in that home. */
   problem: string | null;
 };
 
-/** `config.toml` of a home: `{}` when there is none. */
+/**
+ * `config.toml` of a home: `{}` when there is none. A file that cannot be read gives no values and a
+ * `problem`, for an app that wants to say so in its own words; nothing is ever done on the empty values.
+ */
 export function loadConfig(home: string): Config {
+  const { values, wrong } = parsed(home);
+  return { values, problem: wrong === null ? null : `config.toml could not be read: ${wrong}` };
+}
+
+/** What the file says, or what is wrong in it, in the words of whatever could not read it. */
+function parsed(home: string): { values: Record<string, unknown>; wrong: string | null } {
   const file = join(home, "config.toml");
-  if (!existsSync(file)) return { values: {}, problem: null };
+  if (!existsSync(file)) return { values: {}, wrong: null };
   try {
-    return { values: Bun.TOML.parse(readFileSync(file, "utf8")) as Record<string, unknown>, problem: null };
+    return { values: Bun.TOML.parse(readFileSync(file, "utf8")) as Record<string, unknown>, wrong: null };
   } catch (e) {
-    return { values: {}, problem: `config.toml could not be read: ${e instanceof Error ? e.message : String(e)}` };
+    return { values: {}, wrong: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/**
+ * `config.toml` of a home, for doing something there: what the file says, or a refusal that names the file
+ * and what is wrong in it. A file that cannot be read is never taken for an empty one: the ports, the network
+ * and the person who installed the app would all be guessed, and the guess is another installation's.
+ */
+export function readConfig(home: string): Record<string, unknown> {
+  const { values, wrong } = parsed(home);
+  if (wrong === null) return values;
+  throw new CliError(`${join(home, "config.toml")} cannot be read, so nothing was done (${wrong}). Put the file right, then run this again.`, "config");
 }
 
 const tomlValue = (v: string | number | boolean | readonly string[]): string => (Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(", ")}]` : JSON.stringify(v));
@@ -254,7 +275,7 @@ export const asInstaller = (who: Installer, login: string): string => (who.names
  * `also` is one more name that means the installer, learnt just now.
  */
 export function ensureInstaller(home: string, also = ""): Installer {
-  const config = loadConfig(home).values;
+  const config = readConfig(home);
   const who = installerOf(config);
   const said = typeof config.installer === "object" && config.installer !== null ? (config.installer as Record<string, unknown>) : {};
   const names = [...new Set([...who.names, also.trim().toLowerCase()])].filter((n) => n !== "");
@@ -319,7 +340,8 @@ export function installationFrom(def: Installed, config: Record<string, unknown>
  * wherever it needs its own address or its administrator, in a command or while it builds its definition,
  * and never reads the kit's sections of `config.toml` itself. It answers for the definition it is given: one
  * that leaves out `pagePort`, `env`, `identify` or `permissions.admin` is answered as an app without them.
+ * In a home whose `config.toml` cannot be read there is no answer: it refuses, as every command of the kit does.
  */
 export function installation(def: Installed, home: string = homeDir(def.name)): Installation {
-  return installationFrom(def, loadConfig(home).values);
+  return installationFrom(def, readConfig(home));
 }

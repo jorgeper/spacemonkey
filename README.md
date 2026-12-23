@@ -477,7 +477,7 @@ JSON still works in hosts without views. Errors and tools without `ui` keep thei
 | `~/.photos/app.previous` | The copy before it, for `rollback`. |
 | `~/.photos/install.json` | What installing last did: the build, the one before, where the code comes from. |
 | `~/.photos/.env` | The owner's token. |
-| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode`, `host` and `tunnel`, `[admin] login`, `[installer] id` and `names`, and `[install] backup` are the kit's, and the kit writes them; other sections are the app's, given to each method as `ctx.config`. |
+| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode`, `host` and `tunnel`, `[admin] login`, `[installer] id` and `names`, and `[install] backup` are the kit's, and the kit writes them; other sections are the app's, given to each method as `ctx.config`. When the file cannot be read, nothing is done in that home until it is put right: see below. |
 | `~/.photos/state/photos.db` | The store. |
 | `~/.photos/backups` | The data as it was before an install that changed its tables. |
 | `~/.photos/tailnet` | The app's own Tailscale device, when it is on a tailnet. |
@@ -485,6 +485,13 @@ JSON still works in hosts without views. Errors and tools without `ui` keep thei
 | `~/.photos/logs/serve.log` | What the app in the background says, and the programs beside it. |
 
 `PHOTOS_HOME`, `PHOTOS_PORT` and `PHOTOS_PAGE_PORT` override the folder and the ports.
+
+A `config.toml` that cannot be read is never taken for an empty one: the ports, the network and the person
+who installed the app would all be guessed. `serve`, `start`, `restart`, `install`, `rollback`, `network`,
+the sign-in commands and every command that asks the core then refuse, naming the file and what is wrong in
+it, and `installation()` refuses the same way. `stop`, `setup`, `help` and `version` still run. An app
+reading its own section with `loadConfig` gets no values and a `problem`; it need not check, since the kit
+has refused before the app's `started` is run.
 
 An app with a store from before it used the kit says where it is in `store`, and makes its first migration
 one that can meet the tables already there. `env` names the port variables when the app has its own.

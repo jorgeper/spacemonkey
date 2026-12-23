@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { call, CliError, events, mcpMessage, mcpTokenName, type Target, usageError, where } from "./client.ts";
 import { type AppDef, checkDef, describe } from "./core.ts";
 import { browserCommands } from "./browser-sessions.ts";
-import { ensureHome, ensureToken, homeDir, loadConfig, network, paths, ports } from "./home.ts";
+import { ensureHome, ensureToken, homeDir, loadConfig, network, paths, ports, readConfig } from "./home.ts";
 import { makeLink } from "./signin.ts";
 import { inert, safeJson } from "./inert.ts";
 import { serveStdio, toolsOf } from "./mcp.ts";
@@ -157,11 +157,20 @@ type Commands = NonNullable<AppDef["commands"]>;
 /**
  * The commands of the kit's own sign-in, for an app that leaves `identify` to it: a link that signs a browser
  * in, the browsers signed in, and signing one out. On a tailnet Tailscale says who is looking, and there is
- * only the sentence that says so.
+ * only the sentence that says so. In a home whose `config.toml` cannot be read each of them refuses, and the
+ * commands that need no settings (`help`, `version`, `setup`, `stop`) are not kept from running by that.
  */
 function signInCommands(def: AppDef, home: string): Commands {
   if (def.identify !== undefined) return {};
-  const config = loadConfig(home).values;
+  const read = loadConfig(home);
+  if (read.problem === null) return signInWith(def, home, read.values);
+  return Object.fromEntries(Object.entries(signInWith(def, home, {})).map(([name, c]) => [name, { ...c, run: () => {
+    readConfig(home);
+    return 1;
+  } }]));
+}
+
+function signInWith(def: AppDef, home: string, config: Record<string, unknown>): Commands {
   const net = network(config);
   const page = ports(def.name, config, def).page;
   if (net.mode === "tailscale") {
@@ -252,6 +261,8 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
         return 0;
       }
       if (rest.length > 0) throw usageError(`Use it as: ${def.name} ${first}`);
+      // A restart that could not start again leaves the app as it is. Stopping needs no settings.
+      if (first === "restart") readConfig(home);
       const stopped = first === "start" ? false : await stopApp(def, home, sys);
       if (first === "stop") {
         io.out(stopped ? `${def.name} is stopped.` : `${def.name} is not running.`);
