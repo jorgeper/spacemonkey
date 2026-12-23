@@ -245,7 +245,7 @@ test(
     expect(said.at(-1)).toContain(`main at ${first.slice(0, 7)}`);
     await cli(repo, "crate", "add");
     // The running core is found by its lock, and shown to be a core by when it started and what it runs.
-    expect(holder(home, "crates")).toBe(Number(readFileSync(paths(home, "crates").lock, "utf8").split("\n")[0]));
+    expect(holder(home, { name: "crates" })).toBe(Number(readFileSync(paths(home, "crates").lock, "utf8").split("\n")[0]));
 
     // A worktree is installed as its files are, changes not committed and all; a change to the tables saves the data first.
     const tree = join(repo, "..", "7-weights");
@@ -301,7 +301,7 @@ test(
 
     // Typed in a folder the command moves, on a system that does not let go of a folder someone stands in,
     // nothing is begun: the app would be stopped for nothing. The core that runs is not touched.
-    const untouched = holder(home, "crates");
+    const untouched = holder(home, { name: "crates" });
     const standing = (folder: string): Sys => ({ ...sys, platform: "win32", cwd: () => folder });
     for (const folder of [p.app, join(p.app, "src"), p.previous, p.next, join(home, "state")]) {
       expect(await run(def(repo), ["rollback"], io, { home }, standing(folder))).toBe(1);
@@ -311,7 +311,7 @@ test(
     }
     // A plan moves nothing, and is given wherever it is asked for.
     expect(await run(def(tree), ["install", "--plan"], io, { home }, standing(p.app))).toBe(0);
-    expect(holder(home, "crates")).toBe(untouched);
+    expect(holder(home, { name: "crates" })).toBe(untouched);
 
     // A copy that cannot be moved, for a reason nobody could see beforehand: what was moved before it goes
     // back, nothing is left half in place, and the app runs again on the build it was on.
@@ -333,7 +333,7 @@ test(
     expect(readInstalled(home, "crates")).toMatchObject({ build: { kind: "main" }, previous: { kind: "worktree" } });
     // The data was never touched, so the copies of it made for these three tries are not left lying.
     expect(copies()).toBe(kept);
-    expect(holder(home, "crates")).not.toBe(untouched);
+    expect(holder(home, { name: "crates" })).not.toBe(untouched);
     await cli(repo, "crate", "count", "--json");
     expect(JSON.parse(said.at(-1)!)).toEqual({ n: 1 });
 
@@ -344,11 +344,11 @@ test(
     expect(said.at(-2)).toContain("so crates is still on main");
     expect(said.at(-2)).toContain("but it did not start again: start it with `crates start`. No program can be started just now.");
     expect(said.at(-2)).not.toContain("and running");
-    expect(holder(home, "crates")).toBeNull();
+    expect(holder(home, { name: "crates" })).toBeNull();
     // An app that was stopped is left stopped, and nothing is said of its running.
     expect(await run(def(repo), ["rollback"], io, { home }, stuck([p.previous]))).toBe(1);
     expect(said.at(-2)).toMatch(/so crates is still on main at \w+\.$/);
-    expect(holder(home, "crates")).toBeNull();
+    expect(holder(home, { name: "crates" })).toBeNull();
     // Where the system does let go of a folder someone stands in, the command is not refused for standing
     // there: it goes on, here as far as the copy that is stuck.
     expect(await run(def(repo), ["rollback"], io, { home }, stuck([p.previous], { platform: "linux", cwd: () => p.app }))).toBe(1);
@@ -379,17 +379,17 @@ test(
     // asked of it. It can still be stopped, and is then not started until the file is put right.
     const settings = readFileSync(paths(home, "crates").config, "utf8");
     writeFileSync(paths(home, "crates").config, `${settings}[page\n`);
-    const core = holder(home, "crates");
+    const core = holder(home, { name: "crates" });
     expect(await cli(repo, "restart")).toBe(1);
     expect(said.at(-1)).toContain("cannot be read, so nothing was done");
-    expect(holder(home, "crates")).toBe(core);
+    expect(holder(home, { name: "crates" })).toBe(core);
     expect(await cli(repo, "crate", "count")).toBe(1);
     expect(said.at(-1)).toContain("cannot be read, so nothing was done");
     expect(await cli(repo, "stop")).toBe(0);
     expect(said.at(-1)).toBe("crates is stopped.");
     expect(await cli(repo, "start")).toBe(1);
     expect(said.at(-1)).toContain("cannot be read, so nothing was done");
-    expect(holder(home, "crates")).toBeNull();
+    expect(holder(home, { name: "crates" })).toBeNull();
     writeFileSync(paths(home, "crates").config, settings);
     expect(await cli(repo, "start")).toBe(0);
     expect(await cli(repo, "stop")).toBe(0);
@@ -530,11 +530,11 @@ test("a lock that names some other live program is never taken for the core, and
   // A core ended without letting its lock go, and its number went to another program: this test's parent,
   // which started at some other time.
   writeFileSync(lock, `${process.ppid}\n1000000000`);
-  expect(holder(home, "crates")).toBeNull();
+  expect(holder(home, { name: "crates" })).toBeNull();
   expect(await stopApp(crates, home, sys)).toBe(false);
   // A lock with no start time, as an early kit wrote it, naming a live program that is no core: stale too.
   writeFileSync(lock, String(process.ppid));
-  expect(holder(home, "crates")).toBeNull();
+  expect(holder(home, { name: "crates" })).toBeNull();
   expect(await stopApp(crates, home, sys)).toBe(false);
   expect(killed).toEqual([]);
   // The same lock naming a live program that may be a core, by its command: neither shown to be this app's nor
@@ -542,7 +542,7 @@ test("a lock that names some other live program is never taken for the core, and
   const other = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 60000)", "serve"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
   try {
     writeFileSync(lock, String(other.pid));
-    expect(() => holder(home, "crates")).toThrow("could not be told whether that is crates running");
+    expect(() => holder(home, { ...crates, title: "Crates" })).toThrow("could not be told whether that is Crates running");
     await expect(stopApp(crates, home, sys)).rejects.toThrow("Nothing was changed");
     expect(killed).toEqual([]);
     expect(other.exitCode).toBeNull();

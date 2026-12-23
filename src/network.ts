@@ -438,7 +438,7 @@ function current(def: AppDef, home: string, sys: Sys): string {
   // Whether it runs is said when it can be told; how the page is reached is said either way.
   let running: boolean | null = null;
   try {
-    running = holder(home, def.name, titleOf(def)) !== null;
+    running = holder(home, def) !== null;
   } catch {
     // The lock names a process that could not be read.
   }

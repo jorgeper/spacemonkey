@@ -5,10 +5,13 @@ import { join, resolve } from "node:path";
 import type { AppDef } from "./core.ts";
 import { CliError } from "./errors.ts";
 
-/** An app's name as the start of its environment variables: `photo-box` is `PHOTO_BOX`. */
-/** The app's name as people read it: `title`, or the name it is run by when it gives none. For a sentence, never for a command, a path or an identifier. */
-export const titleOf = (app: { name: string; title?: string }): string => app.title ?? app.name;
+/** What an app is called: `name` where it is run by, `title` where people read it. */
+export type Named = { name: string; title?: string };
 
+/** The app's name as people read it: `title`, or the name it is run by when it gives none. For a sentence, never for a command, a path or an identifier. */
+export const titleOf = (app: Named): string => app.title ?? app.name;
+
+/** An app's name as the start of its environment variables: `photo-box` is `PHOTO_BOX`. */
 export const envName = (name: string): string => name.toUpperCase().replaceAll("-", "_");
 
 /** Where an app keeps everything: `<NAME>_HOME`, else `~/.<name>`. */

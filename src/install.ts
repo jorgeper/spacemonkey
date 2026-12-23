@@ -441,7 +441,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   const before = readInstalled(home, def.name);
   const first = !existsSync(p.app);
   // Asked before anything is fetched: when it cannot be told whether the app runs, nothing is begun.
-  const running = holder(home, def.name, titleOf(def)) !== null;
+  const running = holder(home, def) !== null;
   // A plan changes nothing here: what it looks at is put together in a folder of its own, and thrown away.
   const staged = asked.plan ? join(mkdtempSync(join(tmpdir(), `${def.name}-plan-`)), "app") : p.next;
   if (!asked.plan) {

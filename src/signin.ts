@@ -6,15 +6,12 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BrowserSessions } from "./browser-sessions.ts";
 import type { Identify } from "./core.ts";
-import { installer, type Network, titleOf } from "./home.ts";
+import { installer, type Named, type Network, titleOf } from "./home.ts";
 
 const LINK_MS = 5 * 60 * 1000;
 const KEY = /^[a-f0-9]{64}$/;
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const linkFile = (home: string) => join(home, "state", "link");
-
-/** The app as its sign-in names it: what it is run by, and what people read. */
-type App = { name: string; title?: string };
 
 /** Where a request reached the page, and whose sessions count there; null for one that came another way. */
 type Via = { address: string; owner: string };
@@ -60,7 +57,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
  * link leads, it spends the link's key; anywhere else it keeps the address that was asked for, in the browser,
  * and the browser is taken back there once a link has signed it in.
  */
-function signInPage(app: App): Response {
+function signInPage(app: Named): Response {
   const title = esc(titleOf(app));
   const nonce = randomBytes(16).toString("base64");
   const body = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -137,7 +134,7 @@ export type SignIn = {
  * The link sign-in for `app` in `home`. `pagePort` only names the cookie, so two apps on one computer
  * keep apart. `who` is the id the person it signs in has: the installer's, whatever this computer calls them.
  */
-export function linkSignIn(app: App, home: string, net: Network, pagePort: number, who: string = installer(), now = Date.now): SignIn {
+export function linkSignIn(app: Named, home: string, net: Network, pagePort: number, who: string = installer(), now = Date.now): SignIn {
   const sessions = new BrowserSessions(home, app.name, pagePort, now);
   const session = (req: Request) => {
     const at = via(req, net);

@@ -1,5 +1,5 @@
 import { CliError } from "./errors.ts";
-import { envName, homeDir, ownerToken, paths, ports, readEnv, requireConfig, titleOf } from "./home.ts";
+import { envName, homeDir, type Named, ownerToken, paths, ports, readEnv, requireConfig, titleOf } from "./home.ts";
 
 /** How long one call waits for the core's answer. */
 const CALL_TIMEOUT_MS = 60_000;
@@ -11,7 +11,7 @@ const CALL_TIMEOUT_MS = 60_000;
  */
 export type Target = { home?: string; port?: number; token?: string; page?: { address: string; bearer: string } };
 
-type App = { name: string; title?: string; port: number; pagePort?: number; env?: { port?: string; pagePort?: string } };
+type App = Named & { port: number; pagePort?: number; env?: { port?: string; pagePort?: string } };
 type Reply = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
 
 /** The core's port and the token to call it with. */

@@ -8,7 +8,7 @@ import type { Build } from "./build.ts";
 import { call } from "./client.ts";
 import type { AppDef } from "./core.ts";
 import { CliError } from "./errors.ts";
-import { envName, paths, titleOf } from "./home.ts";
+import { envName, type Named, paths, titleOf } from "./home.ts";
 import { CORE_LOCK, lockHolder } from "./lock.ts";
 import { complaint, isDefaultHome, type Sys } from "./system.ts";
 
@@ -42,15 +42,14 @@ export function entryOf(root: string, name: string): string {
  * The process of the core running in `home`, when there is one: the live process the home's lock names, shown
  * to be a core by when it started and what it runs. A lock left by a core that ended without releasing it may
  * name a number the system has since given to another program, and that one is never taken for the core.
- * `title` is what the app is called when that cannot be told.
  */
-export function holder(home: string, name: string, title = name): number | null {
-  const lock = paths(home, name).lock;
+export function holder(home: string, app: Named): number | null {
+  const lock = paths(home, app.name).lock;
   const held = lockHolder(lock, CORE_LOCK);
   // Neither shown to be the core nor shown not to be: nothing is done on a guess either way. Taking it for
   // the core could end another program; taking it for nothing would change the app's files under a core that runs.
   if (held !== null && !held.verified) {
-    throw new CliError(`${lock} names process ${held.pid}, and it could not be told whether that is ${title} running. Nothing was changed. Run this again; when ${title} is not running, delete that file first.`, "not_shown");
+    throw new CliError(`${lock} names process ${held.pid}, and it could not be told whether that is ${titleOf(app)} running. Nothing was changed. Run this again; when ${titleOf(app)} is not running, delete that file first.`, "not_shown");
   }
   return held?.pid ?? null;
 }
@@ -77,7 +76,7 @@ export async function startApp(def: AppDef, home: string, sys: Sys): Promise<Abo
   const p = paths(home, def.name);
   const entry = join(p.app, entryOf(p.app, def.name));
   if (!existsSync(entry)) throw notInstalled(def);
-  const running = holder(home, def.name, titleOf(def));
+  const running = holder(home, def);
   if (running !== null) return await call<About>(def, "about", {}, { home });
   rmSync(p.stop, { force: true });
   // Only what this start says is its reason when it fails, not what the log held before.
@@ -105,7 +104,7 @@ export async function startApp(def: AppDef, home: string, sys: Sys): Promise<Abo
 export async function stopApp(def: AppDef, home: string, sys: Sys): Promise<boolean> {
   const p = paths(home, def.name);
   // Only a process shown to be the core is asked to stop, and later ended. Any other is left alone.
-  const pid = holder(home, def.name, titleOf(def));
+  const pid = holder(home, def);
   if (pid === null) return false;
   // Windows has no signal one program can send and another catch: the core watches for this file instead.
   if (sys.platform === "win32") writeFileSync(p.stop, String(pid));
