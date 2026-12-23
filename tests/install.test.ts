@@ -395,6 +395,17 @@ test(
       writeFileSync(second, "after");
       expect(await cli("rollback")).toBe(0);
       expect(readFileSync(second, "utf8")).toBe("before");
+
+      // Going back to a build that only adds a table of the kit's saves the data first, as an install does.
+      await cli("stop");
+      const lacking = new Database(p.db);
+      lacking.run("DROP TABLE sm_audit");
+      lacking.close();
+      expect(readInstalled(home, "crates")!.backup).toBeNull();
+      expect(await cli("rollback")).toBe(0);
+      const kept = new Database(join(readInstalled(home, "crates")!.backup!, "state", "crates.db"), { readonly: true });
+      expect(kept.query("SELECT name FROM sqlite_master WHERE name = 'sm_audit'").all()).toEqual([]);
+      kept.close();
     } finally {
       await cli("stop");
     }
