@@ -25,7 +25,7 @@ export type About = {
 type Me = { kind: string; administration?: string; name?: string; id?: string; picture?: string };
 
 export type AppSettings = {
-  /** The app's name as people read it. Left out, as it should be: the `title` of the app's definition. */
+  /** Only for an app that gives no `title` in its definition: its name as people read it. Left out, that title is used. */
   name?: string;
   /** The app's own pages, in their groups, shown before the kit's. */
   groups?: SettingsGroup[];
