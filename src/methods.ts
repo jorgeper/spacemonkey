@@ -25,8 +25,9 @@ export type Person = {
 export type Caller = { kind: "owner" } | { kind: "agent"; name: string } | { kind: "person"; person: Person; grant?: string };
 
 /**
- * The word in a method's `who` for the app's administrator: the one person who administers the installation,
- * whatever role they have. The core says who that is (`core.access.admin`); no role is ever this word.
+ * The word in a method's `who` for the app's administrator: the one person who administers the installation.
+ * The core says who that is (`core.access.admin`): a "member" whose login is the administrator's. No role is
+ * ever this word.
  */
 export const ADMINISTRATOR = "administrator";
 

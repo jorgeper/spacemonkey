@@ -641,3 +641,16 @@ test('a method with "administrator" in who is the administrator\'s and the owner
     own.stop();
   }
 });
+
+test("the administrator is a member: under another role of the app's own, nobody on the page is", async () => {
+  const folder = method({ about: "Where files are kept.", who: ["administrator", "editor"], run: ({ caller, access }) => access!.admin(caller) });
+  const def = notes({ methods: { "folder.show": folder }, identify: () => ({ id: "ada@example.net", role: "editor" }) });
+  const app = await open(def, tmpHome('[admin]\nlogin = "ada@example.net"\n'));
+  try {
+    // Let in by the role, and not as the administrator.
+    expect((await (await app.fetch(rpc(LOCAL, "folder.show"))).json()).result).toBe(false);
+    expect((await (await app.fetch(rpc(LOCAL, "admin.inspect"))).json()).error.code).toBe("forbidden");
+  } finally {
+    app.stop();
+  }
+});
