@@ -5,6 +5,9 @@ import { join, resolve } from "node:path";
 import type { AppDef } from "./core.ts";
 import { CliError } from "./errors.ts";
 
+/** What an app can be named: it is a command, a folder and a section of config.toml. */
+export const APP_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+
 /** What an app is called: `name` where it is run by, `title` where people read it. */
 export type Named = { name: string; title?: string };
 
@@ -221,10 +224,12 @@ function withSetting(before: string, section: string, key: string, value: Settin
   return lines.join("\n");
 }
 
-/** The text of a home's config.toml; empty when there is none. */
-function configText(home: string): string {
-  const file = join(home, "config.toml");
-  return existsSync(file) ? readFileSync(file, "utf8") : "";
+/** The text of a config.toml; empty when there is none. */
+const configText = (file: string): string => (existsSync(file) ? readFileSync(file, "utf8") : "");
+
+/** Writes a config.toml, when what it is to say is not what it says. */
+function saveConfig(file: string, before: string, text: string): void {
+  if (text !== before) writeFileSync(file, text, { mode: 0o600 });
 }
 
 /**
@@ -234,14 +239,14 @@ function configText(home: string): string {
  */
 export function setConfig(home: string, section: KitSection, key: string, value: Setting): void {
   const file = join(home, "config.toml");
-  const before = configText(home);
+  const before = configText(file);
   const text = withSetting(before, section, key, value);
   try {
     Bun.TOML.parse(text);
   } catch {
     throw new Error(`config.toml could not be changed: check ${file} by hand first.`);
   }
-  if (text !== before) writeFileSync(file, text, { mode: 0o600 });
+  saveConfig(file, before, text);
 }
 
 /**
@@ -256,7 +261,7 @@ export function setConfig(home: string, section: KitSection, key: string, value:
  */
 export function setOwnConfig(app: Pick<AppDef, "name" | "configProblem">, home: string, settings: Record<string, Setting>): void {
   const section = app.name;
-  if (!/^[a-z][a-z0-9-]*$/.test(section)) throw new Error(`"${section}" is not an app's name.`);
+  if (!APP_NAME.test(section)) throw new Error(`"${section}" is not an app's name.`);
   if ((KIT_SECTIONS as readonly string[]).includes(section)) throw new Error(`\`[${section}]\` in config.toml is the kit's own section.`);
   for (const key of Object.keys(settings)) {
     if (!/^[A-Za-z0-9_-]+$/.test(key)) throw new Error(`The setting "${key}" must be named with letters, digits, _ and -.`);
@@ -264,7 +269,7 @@ export function setOwnConfig(app: Pick<AppDef, "name" | "configProblem">, home: 
   const file = join(home, "config.toml");
   const refusal = (why: string) => new CliError(`\`[${section}]\` in ${file} was not changed: ${why}`, "config");
   const values = requireConfig(home);
-  const before = configText(home);
+  const before = configText(file);
   const text = Object.entries(settings).reduce((t, [key, value]) => withSetting(t, section, key, value), before);
 
   // What would be written must say what was asked, and the same as before everywhere else.
@@ -281,7 +286,7 @@ export function setOwnConfig(app: Pick<AppDef, "name" | "configProblem">, home: 
   }
   const problem = app.configProblem?.(after) ?? null;
   if (problem !== null) throw refusal(oneLine(problem));
-  if (text !== before) writeFileSync(file, text, { mode: 0o600 });
+  saveConfig(file, before, text);
 }
 
 const isPort = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 65535;

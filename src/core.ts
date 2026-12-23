@@ -6,7 +6,7 @@ import { type Clock, realClock } from "./clock.ts";
 import { RpcError } from "./errors.ts";
 import { Hub } from "./hub.ts";
 import { appRoot, buildWords, KIT_VERSION, lookVersion, readBuild } from "./build.ts";
-import { type Installer, installationFrom, installerOf, type Network, paths, requireConfig, titleOf } from "./home.ts";
+import { APP_NAME, type Installer, installationFrom, installerOf, type Network, paths, requireConfig, titleOf } from "./home.ts";
 import type { Target } from "./client.ts";
 import type { Log } from "./log.ts";
 import { type Caller, checked, checkTable, type Ctx, type Match, method, type Person, resolve, type Table, type To } from "./methods.ts";
@@ -159,7 +159,6 @@ export type AppDef = {
   commands?: Record<string, { about: string; run(args: string[], io: CommandIo): Promise<number> | number }>;
 };
 
-const APP_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 /** Names the kit's own commands and methods use. */
 const RESERVED = ["me", "about", "token.create", "token.list", "token.revoke"];
 

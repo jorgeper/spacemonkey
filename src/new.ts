@@ -1,9 +1,9 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { check, report } from "./check.ts";
+import { APP_NAME } from "./home.ts";
 import { colorFor, firstIcons } from "./icons.ts";
 
-const NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const here = join(import.meta.dir,"..");
 
 /**
@@ -26,7 +26,7 @@ function files(dir: string): string[] {
  * app gets the kit from, when not from its tagged release (a folder on this machine, to try a change).
  */
 export function scaffold(name: string, dir: string, kit?: string): string {
-  if (!NAME.test(name)) throw new Error("An app's name is lower-case letters, digits and -, starting with a letter.");
+  if (!APP_NAME.test(name)) throw new Error("An app's name is lower-case letters, digits and -, starting with a letter.");
   if (existsSync(dir)) throw new Error(`${dir} is already there.`);
   const pkg = JSON.parse(readFileSync(join(here, "package.json"), "utf8")) as { version: string; repository: string; dependencies: { tofu: string } };
   const title = name
