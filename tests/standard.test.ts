@@ -1,16 +1,18 @@
 // What every app has without asking: its versions and build, Administration, and a way to sign in on the
 // network it is set up for.
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { buildWords, KIT_VERSION, lookVersion, readBuild } from "../src/build.ts";
 import { run } from "../src/cli.ts";
+import { call, events } from "../src/client.ts";
 import { type AppDef, Core } from "../src/core.ts";
 import { adminLogin, asInstaller, ensureInstaller, ensureToken, installation, installer, installerOf, loadConfig, network, paths, setConfig } from "../src/home.ts";
 import { type Caller, method } from "../src/methods.ts";
 import { open, start } from "../src/serve.ts";
 import { makeLink } from "../src/signin.ts";
+import type { Sys } from "../src/system.ts";
 import { OWNER, tmpEmptyDir, tmpHome } from "./helpers.ts";
 
 /** A made-up app that says nothing about who its people are, or what they may do beyond its methods. */
@@ -506,33 +508,56 @@ test("nothing is done in a home whose config.toml cannot be read, and what is wr
   const home = tmpHome(broken);
   ensureToken(home, "notes");
   const file = join(home, "config.toml");
-  const notes: AppDef = { name: "notes", port: 4900, methods: { "note.list": method({ about: "The notes.", run: () => [] }) } };
+  const ran: string[] = [];
+  const notes: AppDef = {
+    name: "notes",
+    port: 4900,
+    methods: { "note.list": method({ about: "The notes.", run: () => [] }) },
+    commands: { tidy: { about: "Tidy the home.", run: () => ran.push("tidy") } },
+  };
   const said: string[] = [];
   const io = { out: (s: string) => void said.push(s), err: (s: string) => void said.push(s) };
+  // A computer that cannot be asked for anything but what it is: a command that was not refused fails here,
+  // and makes no device, fetches no release and starts nothing on the computer the tests run on.
+  const nowhere = new Proxy({ platform: "linux" } as Sys, {
+    get: (known, key) => {
+      if (key in known) return known[key as keyof Sys];
+      throw new Error(`the system was asked for ${String(key)}`);
+    },
+  });
+  const cli = (...args: string[]) => run(notes, args, io, { home }, nowhere);
   const refused = async (...args: string[]) => {
     said.length = 0;
-    expect(await run(notes, args, io, { home })).toBe(1);
+    expect(await cli(...args)).toBe(1);
     expect(said).toEqual([expect.stringContaining(`${file} cannot be read, so nothing was done (`)]);
     expect(said[0]).toContain("Expected ']'");
   };
 
-  // The app is told no more than the kit knows: an app that kept going on what a file it could not read said is another app's bug.
+  // An app is never stopped by asking: it is told there is no address to give out and no administrator, and why.
   expect(loadConfig(home)).toEqual({ values: {}, problem: expect.stringContaining("config.toml could not be read: ") });
-  expect(() => installation(notes, home)).toThrow("cannot be read, so nothing was done");
+  expect(installation(notes, home)).toMatchObject({ address: null, administrator: null });
+  expect(installation({ ...notes, identify: () => null, permissions: { admin: "root" } }, home).administrator).toBeNull();
   expect(() => ensureInstaller(home)).toThrow("cannot be read");
 
-  // No core is started, with a port or without one, and the home's lock is not taken.
+  // No core is started, with a port or without one: the store is not even made.
   await refused("serve");
   await expect(start(notes, home, { port: 0 })).rejects.toThrow("cannot be read");
   await expect(open(notes, home)).rejects.toThrow("cannot be read");
-  expect(existsSync(paths(home, "notes").lock)).toBe(false);
   expect(existsSync(paths(home, "notes").db)).toBe(false);
 
-  // No core is asked anything: whatever answers on the app's usual ports is another installation.
+  // No core is asked anything, from the command line or from code: whatever answers on the app's usual ports
+  // is another installation.
   await refused("note", "list");
   await refused("about");
   await refused("web", "link");
   await refused("web", "sessions");
+  await refused("mcp");
+  await expect(call(notes, "note.list", {}, { home })).rejects.toThrow("cannot be read");
+  expect(() => events(notes, { home })).toThrow("cannot be read");
+
+  // The app's own commands are refused as the kit's are: none works on settings read as empty.
+  await refused("tidy");
+  expect(ran).toEqual([]);
 
   // Nothing is installed, gone back to, started, restarted or put on a network.
   mkdirSync(join(home, "app", "src"), { recursive: true });
@@ -542,11 +567,31 @@ test("nothing is done in a home whose config.toml cannot be read, and what is wr
   expect(readFileSync(file, "utf8")).toBe(broken);
   expect(existsSync(join(home, "tailnet"))).toBe(false);
 
-  // What needs no settings still runs: the way out is not closed too.
-  for (const args of [["help"], ["version"], ["setup"], ["stop"], ["_facts"]]) expect(await run(notes, args, io, { home })).toBe(0);
-  expect(said.at(-2)).toBe("notes is not running.");
+  // What needs no setting still runs: the way out is not closed too.
+  for (const args of [["help"], ["version"], ["setup"], ["startup"], ["_facts"], ["stop"]]) expect(await cli(...args)).toBe(0);
+  expect(said.at(-1)).toBe("notes is not running.");
+
+  // Something in the file's place that cannot be opened is no more an empty file than one that is not TOML.
+  const folder = tmpHome();
+  ensureToken(folder, "notes");
+  mkdirSync(join(folder, "config.toml"));
+  expect(loadConfig(folder).problem).not.toBeNull();
+  said.length = 0;
+  expect(await run(notes, ["about"], io, { home: folder }, nowhere)).toBe(1);
+  expect(said).toEqual([expect.stringContaining(`${join(folder, "config.toml")} cannot be read, so nothing was done (`)]);
+  // Nor is a link to a file that is gone. Where this account may not make a link, there is none to try.
+  const linked = tmpHome();
+  const made = (() => {
+    try {
+      symlinkSync(join(linked, "gone.toml"), join(linked, "config.toml"));
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  if (made) expect(() => ensureInstaller(linked)).toThrow("cannot be read");
 
   // Put right, the home is the one it says it is.
   writeFileSync(file, '[core]\nport = 4990\n');
-  expect(installation(notes, home).ports).toEqual({ core: 4990, page: 4991 });
+  expect(installation(notes, home)).toMatchObject({ address: "http://127.0.0.1:4991", ports: { core: 4990, page: 4991 } });
 });

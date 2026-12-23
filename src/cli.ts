@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
-import { call, CliError, events, mcpMessage, mcpTokenName, type Target, usageError, where } from "./client.ts";
+import { call, events, mcpMessage, mcpTokenName, type Target, where } from "./client.ts";
 import { type AppDef, checkDef, describe } from "./core.ts";
+import { CliError, usageError } from "./errors.ts";
 import { browserCommands } from "./browser-sessions.ts";
-import { ensureHome, ensureToken, homeDir, loadConfig, network, paths, ports, readConfig } from "./home.ts";
+import { ensureHome, ensureToken, homeDir, loadConfig, network, paths, ports, requireConfig } from "./home.ts";
 import { makeLink } from "./signin.ts";
 import { inert, safeJson } from "./inert.ts";
 import { serveStdio, toolsOf } from "./mcp.ts";
@@ -157,20 +158,12 @@ type Commands = NonNullable<AppDef["commands"]>;
 /**
  * The commands of the kit's own sign-in, for an app that leaves `identify` to it: a link that signs a browser
  * in, the browsers signed in, and signing one out. On a tailnet Tailscale says who is looking, and there is
- * only the sentence that says so. In a home whose `config.toml` cannot be read each of them refuses, and the
- * commands that need no settings (`help`, `version`, `setup`, `stop`) are not kept from running by that.
+ * only the sentence that says so. In a home whose `config.toml` cannot be read this only names them for
+ * `help`: `run` has refused before any of them is run.
  */
 function signInCommands(def: AppDef, home: string): Commands {
   if (def.identify !== undefined) return {};
-  const read = loadConfig(home);
-  if (read.problem === null) return signInWith(def, home, read.values);
-  return Object.fromEntries(Object.entries(signInWith(def, home, {})).map(([name, c]) => [name, { ...c, run: () => {
-    readConfig(home);
-    return 1;
-  } }]));
-}
-
-function signInWith(def: AppDef, home: string, config: Record<string, unknown>): Commands {
+  const config = loadConfig(home).values;
   const net = network(config);
   const page = ports(def.name, config, def).page;
   if (net.mode === "tailscale") {
@@ -199,6 +192,14 @@ function signInWith(def: AppDef, home: string, config: Record<string, unknown>):
   };
 }
 
+/**
+ * The commands that need no setting, by their first word, the app's own of that name included: asking how the
+ * app is used, setting its home up, stopping it and whether it starts at sign-in. They are the way out of a
+ * home whose `config.toml` cannot be read, where every other command refuses. `_facts` is asked of code
+ * before it is installed.
+ */
+const NO_SETTINGS = new Set(["help", "--help", "-h", "version", "--version", "setup", "stop", "startup", "_facts"]);
+
 /** The command the first words of `args` name, the one of most words first, and the words after it. */
 function commandOf(commands: Commands, args: readonly string[]): { name: string; rest: string[] } | null {
   for (let n = Math.min(args.length, 4); n > 0; n--) {
@@ -215,6 +216,7 @@ function commandOf(commands: Commands, args: readonly string[]): { name: string;
  * before the kit's own: an app may have its own `help`, and `spacemonkey check` says when one takes the place of a
  * command that sets up, installs or runs the app. `--json` among a method's words prints its result as JSON.
  * Everything printed is made inert first (see `inert`): what is stored is never a terminal's instruction.
+ * In a home whose `config.toml` cannot be read, only the commands that need no setting run (`NO_SETTINGS`).
  */
 export async function run(def: AppDef, args: readonly string[], given: Io, target: Target = {}, system?: Sys): Promise<number> {
   checkDef(def);
@@ -222,6 +224,9 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
   const home = target.home ?? homeDir(def.name);
   const io: Io = { ...given, out: (s) => given.out(inert(s)), err: (s) => given.err(inert(s)) };
   try {
+    // The one place a file that cannot be read is refused for the command line: before the app's own commands
+    // and the kit's, so that none stops, moves or asks anything on settings that would be a guess.
+    if (args[0] !== undefined && !NO_SETTINGS.has(args[0])) requireConfig(home);
     const commands: Commands = { ...signInCommands(def, home), ...def.commands };
     const own = commandOf(commands, args);
     if (own !== null) {
@@ -261,8 +266,6 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
         return 0;
       }
       if (rest.length > 0) throw usageError(`Use it as: ${def.name} ${first}`);
-      // A restart that could not start again leaves the app as it is. Stopping needs no settings.
-      if (first === "restart") readConfig(home);
       const stopped = first === "start" ? false : await stopApp(def, home, sys);
       if (first === "stop") {
         io.out(stopped ? `${def.name} is stopped.` : `${def.name} is not running.`);

@@ -122,13 +122,13 @@ export function ensureToken(home: string, name: string): string {
 export type Config = {
   /** The whole file as written; an app reads its own sections from it. Empty when it could not be read. */
   values: Record<string, unknown>;
-  /** Why the file could not be read, when it could not. The kit then does nothing in that home. */
+  /** Why the file could not be read, when it could not. No command that needs a setting runs in that home. */
   problem: string | null;
 };
 
 /**
  * `config.toml` of a home: `{}` when there is none. A file that cannot be read gives no values and a
- * `problem`, for an app that wants to say so in its own words; nothing is ever done on the empty values.
+ * `problem`, and never stops whoever asks: what is done in that home goes through `requireConfig`.
  */
 export function loadConfig(home: string): Config {
   const { values, wrong } = parsed(home);
@@ -138,7 +138,8 @@ export function loadConfig(home: string): Config {
 /** What the file says, or what is wrong in it, in the words of whatever could not read it. */
 function parsed(home: string): { values: Record<string, unknown>; wrong: string | null } {
   const file = join(home, "config.toml");
-  if (!existsSync(file)) return { values: {}, wrong: null };
+  // Asked of the name itself: a link to a file that is gone is a file that cannot be read, not no file.
+  if (lstatSync(file, { throwIfNoEntry: false }) === undefined) return { values: {}, wrong: null };
   try {
     return { values: Bun.TOML.parse(readFileSync(file, "utf8")) as Record<string, unknown>, wrong: null };
   } catch (e) {
@@ -149,9 +150,11 @@ function parsed(home: string): { values: Record<string, unknown>; wrong: string 
 /**
  * `config.toml` of a home, for doing something there: what the file says, or a refusal that names the file
  * and what is wrong in it. A file that cannot be read is never taken for an empty one: the ports, the network
- * and the person who installed the app would all be guessed, and the guess is another installation's.
+ * and the person who installed the app would all be guessed, and the guess is another installation's. The
+ * command line asks this once, before any command that needs a setting; starting a core and calling one ask
+ * it themselves, for code that does either without the command line.
  */
-export function readConfig(home: string): Record<string, unknown> {
+export function requireConfig(home: string): Record<string, unknown> {
   const { values, wrong } = parsed(home);
   if (wrong === null) return values;
   throw new CliError(`${join(home, "config.toml")} cannot be read, so nothing was done (${wrong}). Put the file right, then run this again.`, "config");
@@ -275,7 +278,7 @@ export const asInstaller = (who: Installer, login: string): string => (who.names
  * `also` is one more name that means the installer, learnt just now.
  */
 export function ensureInstaller(home: string, also = ""): Installer {
-  const config = readConfig(home);
+  const config = requireConfig(home);
   const who = installerOf(config);
   const said = typeof config.installer === "object" && config.installer !== null ? (config.installer as Record<string, unknown>) : {};
   const names = [...new Set([...who.names, also.trim().toLowerCase()])].filter((n) => n !== "");
@@ -340,8 +343,14 @@ export function installationFrom(def: Installed, config: Record<string, unknown>
  * wherever it needs its own address or its administrator, in a command or while it builds its definition,
  * and never reads the kit's sections of `config.toml` itself. It answers for the definition it is given: one
  * that leaves out `pagePort`, `env`, `identify` or `permissions.admin` is answered as an app without them.
- * In a home whose `config.toml` cannot be read there is no answer: it refuses, as every command of the kit does.
+ *
+ * It never refuses, so that an app that asks while it builds its definition can still be stopped and asked how
+ * it is used. In a home whose `config.toml` cannot be read it gives out no address and names no administrator
+ * (both null), and the rest is as a file that says nothing would have it: no command that needs a setting runs
+ * there, so nothing is done on it. `loadConfig(home).problem` says what is wrong in the file.
  */
 export function installation(def: Installed, home: string = homeDir(def.name)): Installation {
-  return installationFrom(def, readConfig(home));
+  const { values, wrong } = parsed(home);
+  const at = installationFrom(def, values);
+  return wrong === null ? at : { ...at, address: null, administrator: null };
 }

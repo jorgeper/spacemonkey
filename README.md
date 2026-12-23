@@ -318,7 +318,8 @@ computer.
   its definition, and never reads the kit's sections of `config.toml`. It answers for the definition it is
   given: an app that asks before its definition is built gives the same `name`, `port`, `pagePort`, `env`,
   `identify` and `permissions.admin` that definition will have. In a running core they are `core.address` and
-  `core.administrator`, and an app's `resources` and `facts` are handed both.
+  `core.administrator`, and an app's `resources` and `facts` are handed both. In a home whose `config.toml`
+  cannot be read it gives no address and no administrator (both null), and never refuses.
 - **`about`**, a method anyone let in may call: the app's version, the Space Monkey and Tofu versions, and
   the build it runs. The build is what installing wrote in `build.json` beside the code: a release, `main` at
   a commit, or a worktree by name, marked when it had uncommitted changes. With no such file the app is run
@@ -477,7 +478,7 @@ JSON still works in hosts without views. Errors and tools without `ui` keep thei
 | `~/.photos/app.previous` | The copy before it, for `rollback`. |
 | `~/.photos/install.json` | What installing last did: the build, the one before, where the code comes from. |
 | `~/.photos/.env` | The owner's token. |
-| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode`, `host` and `tunnel`, `[admin] login`, `[installer] id` and `names`, and `[install] backup` are the kit's, and the kit writes them; other sections are the app's, given to each method as `ctx.config`. When the file cannot be read, nothing is done in that home until it is put right: see below. |
+| `~/.photos/config.toml` | Settings. `[core] port`, `[page] port` and `origins`, `[network] mode`, `host` and `tunnel`, `[admin] login`, `[installer] id` and `names`, and `[install] backup` are the kit's, and the kit writes them; other sections are the app's, given to each method as `ctx.config`. When the file cannot be read, only the commands that need no setting run in that home: see below. |
 | `~/.photos/state/photos.db` | The store. |
 | `~/.photos/backups` | The data as it was before an install that changed its tables. |
 | `~/.photos/tailnet` | The app's own Tailscale device, when it is on a tailnet. |
@@ -487,11 +488,12 @@ JSON still works in hosts without views. Errors and tools without `ui` keep thei
 `PHOTOS_HOME`, `PHOTOS_PORT` and `PHOTOS_PAGE_PORT` override the folder and the ports.
 
 A `config.toml` that cannot be read is never taken for an empty one: the ports, the network and the person
-who installed the app would all be guessed. `serve`, `start`, `restart`, `install`, `rollback`, `network`,
-the sign-in commands and every command that asks the core then refuse, naming the file and what is wrong in
-it, and `installation()` refuses the same way. `stop`, `setup`, `help` and `version` still run. An app
-reading its own section with `loadConfig` gets no values and a `problem`; it need not check, since the kit
-has refused before the app's `started` is run.
+who installed the app would all be guessed. Every command then refuses, the app's own included, naming the
+file and what is wrong in it. Only `help`, `version`, `setup`, `stop` and `startup` run, by their first
+word, so the app can still be stopped. From code, `start`, `open` and `call` refuse the same way.
+`installation()` never refuses, so that an app that asks it while building its definition keeps those
+commands: it gives no address and no administrator. An app reading its own section with `loadConfig` gets no
+values and a `problem`; it need not check, since no core is started there and none of its commands is run.
 
 An app with a store from before it used the kit says where it is in `store`, and makes its first migration
 one that can meet the tables already there. `env` names the port variables when the app has its own.

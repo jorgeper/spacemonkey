@@ -8,9 +8,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { networkCommand } from "./network.ts";
 import { BUN_FLAGS, entryOf, holder, setStartup, startApp, startupState, stopApp } from "./background.ts";
 import { appRoot, type Build, BUILD_FILE, buildWords, readBuild } from "./build.ts";
-import { CliError, usageError } from "./client.ts";
+import { CliError, usageError } from "./errors.ts";
 import type { AppDef } from "./core.ts";
-import { ensureHome, ensureInstaller, ensureToken, network, paths, ports, readConfig, setConfig } from "./home.ts";
+import { ensureHome, ensureInstaller, ensureToken, network, paths, ports, requireConfig, setConfig } from "./home.ts";
 import type { Io } from "./serve.ts";
 import { complaint, samePath, type Sys, withoutLogin } from "./system.ts";
 
@@ -252,7 +252,7 @@ async function putBack(home: string, name: string, sys: Sys, backup: string, sto
 
 /** The ports to run on: the ones set, or, when another program has one of them, the next pair that is free. */
 function freePorts(def: AppDef, home: string, sys: Sys): { core: number; page: number; moved: boolean } {
-  const set = ports(def.name, readConfig(home), def);
+  const set = ports(def.name, requireConfig(home), def);
   if (sys.portFree(set.core) && sys.portFree(set.page)) return { ...set, moved: false };
   for (let core = set.core + 2; core < set.core + 400 && core < 65534; core += 2) {
     if (sys.portFree(core) && sys.portFree(core + 1)) return { core, page: core + 1, moved: true };
@@ -295,7 +295,7 @@ const sameBuild = (a: Build, b: Build) => {
 
 /** How the page is opened, in a sentence, once the app runs. */
 function howToOpen(def: AppDef, home: string): string {
-  const config = readConfig(home);
+  const config = requireConfig(home);
   const net = network(config);
   const local = `http://127.0.0.1:${ports(def.name, config, def).page}`;
   if (net.mode === "tailscale" && net.host !== null) return `Its page is at https://${net.host} on your tailnet.`;
@@ -307,8 +307,6 @@ function howToOpen(def: AppDef, home: string): string {
 export async function install(def: AppDef, home: string, args: readonly string[], io: Io, sys: Sys): Promise<number> {
   const asked = parse(def.name, args);
   const p = paths(home, def.name);
-  // Before anything is fetched, stopped or moved: a plan on settings that cannot be read would be a guess, too.
-  readConfig(home);
   const at = whereAmI(def, home, sys);
   // From a checkout: the worktree it is, or `main` from the main checkout. From the installed copy, it must be said.
   const source: Source | null = asked.source ?? (at.installed ? null : at.checkout === at.main ? { kind: "main" } : { kind: "worktree" });
@@ -342,9 +340,9 @@ export async function install(def: AppDef, home: string, args: readonly string[]
   const store = facts?.store ?? def.store ?? null;
   const had = applied(store ?? p.db);
   const database: Plan["database"] = had === null ? "same" : facts === null ? "unknown" : facts.migrations === had ? "same" : facts.migrations < had ? "older" : "changes";
-  const remembered = (readConfig(home).install as { backup?: unknown } | undefined)?.backup;
+  const remembered = (requireConfig(home).install as { backup?: unknown } | undefined)?.backup;
   const backup = (database === "changes" || database === "unknown") && (asked.backup ?? (typeof remembered === "boolean" ? remembered : true));
-  const configured = ports(def.name, readConfig(home), def);
+  const configured = ports(def.name, requireConfig(home), def);
 
   if (asked.plan) {
     rmSync(dirname(staged), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -433,7 +431,7 @@ export async function install(def: AppDef, home: string, args: readonly string[]
     setStartup(def, home, sys, true);
   }
   // The tailnet or the tunnel still points at the port the page had: it is pointed at the new one.
-  const mode = network(readConfig(home)).mode;
+  const mode = network(requireConfig(home)).mode;
   if (free.moved && mode !== "local") {
     try {
       return await networkCommand(def, home, [mode], io, sys);
@@ -451,8 +449,6 @@ export async function install(def: AppDef, home: string, args: readonly string[]
 export async function rollback(def: AppDef, home: string, args: readonly string[], io: Io, sys: Sys): Promise<number> {
   if (args.some((a) => a !== "--keep-data")) throw usageError(`Use it as: ${def.name} rollback [--keep-data]`);
   const p = paths(home, def.name);
-  // Before the app is stopped: it could not be started again.
-  readConfig(home);
   if (!existsSync(p.previous)) throw new CliError(`There is no build before this one to go back to.`, "rollback");
   const before = readInstalled(home, def.name);
   const from = before?.build ?? readBuild(p.app);

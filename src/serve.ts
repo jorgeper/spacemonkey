@@ -7,7 +7,7 @@ import { type AppDef, Core, type Ended, type Identify } from "./core.ts";
 import { tailscaleIdentity } from "./identity.ts";
 import { linkSignIn, type SignIn } from "./signin.ts";
 import { type Front, pageRoute, serveCore, servePage, withHeaders } from "./fronts.ts";
-import { asInstaller, ensureInstaller, origins, ownerToken, paths, ports, readConfig } from "./home.ts";
+import { asInstaller, ensureInstaller, origins, ownerToken, paths, ports, requireConfig } from "./home.ts";
 import { acquireLock, CORE_LOCK, LockHeldError, releaseLock } from "./lock.ts";
 import { jsonLogger, type Log } from "./log.ts";
 import { buildPage } from "./page.ts";
@@ -94,8 +94,9 @@ export async function open(def: AppDef, home: string, opts: { as?: string; clock
 
 /**
  * Starts an app in `home`: takes the home's lock, opens the store, builds the page and listens on both
- * ports. Throws a plain `Error` whose message is one sentence when it cannot: the home is not set up, its
- * `config.toml` cannot be read, another core holds the lock, a port is taken. `as` is passed to the page port (see `servePage`).
+ * ports. Throws an `Error` whose message is for the person, with nothing to trace, when it cannot: the home
+ * is not set up, its `config.toml` cannot be read, another core holds the lock, a port is taken. `as` is
+ * passed to the page port (see `servePage`).
  */
 export async function start(
   def: AppDef,
@@ -106,7 +107,7 @@ export async function start(
   const token = ownerToken(home, def.name);
   if (token === null || !existsSync(p.home)) throw new Error(`${def.name} is not set up here. Run \`${def.name} setup\`.`);
   // Settings that cannot be read are not taken for none: refused before the home's lock is taken.
-  readConfig(home);
+  const config = requireConfig(home);
   try {
     acquireLock(p.lock, { check: CORE_LOCK });
   } catch (e) {
@@ -137,7 +138,7 @@ export async function start(
       log("the installer could not be written to config.toml", { error: e });
     }
     // Ports given here win over the environment and config.toml: a test asks for 0, any free one.
-    const found = ports(def.name, readConfig(home), { port: def.port, pagePort: def.pagePort, env: def.env });
+    const found = ports(def.name, config, { port: def.port, pagePort: def.pagePort, env: def.env });
     const want = { core: opts.port ?? found.core, page: opts.pagePort ?? (opts.port === 0 ? 0 : found.page) };
     // The core is told the page's port from the start, so its address is the same whenever it is read.
     core = new Core(def, home, log, opts.clock, want.page);
@@ -187,7 +188,7 @@ export async function runServe(def: AppDef, home: string, io: Io, opts: { as?: s
   rmSync(paths(home, def.name).stop, { force: true });
   const watch = setInterval(() => stopAsked(home, def.name) && stop(), 300);
   // What the app's network needs running beside the core: its own tailnet node, or its tunnel.
-  const endBeside = opts.sys === undefined ? () => {} : await beside(def, home, opts.sys, io.err);
+  const endBeside = opts.sys === undefined ? () => {} : await beside(def, home, running.core.network.mode, opts.sys, io.err);
   try {
     io.out(`Core: http://127.0.0.1:${running.port}`);
     io.out(`Page: http://127.0.0.1:${running.pagePort}`);

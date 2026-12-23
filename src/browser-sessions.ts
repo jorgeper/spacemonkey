@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { CliError } from "./client.ts";
+import { CliError } from "./errors.ts";
 import type { AppDef } from "./core.ts";
 
 const idleSeconds = 90 * 24 * 60 * 60;

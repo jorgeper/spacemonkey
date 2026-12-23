@@ -1,7 +1,5 @@
 import { CliError } from "./errors.ts";
-import { envName, homeDir, ownerToken, ports, readConfig } from "./home.ts";
-
-export { CliError, usageError } from "./errors.ts";
+import { envName, homeDir, ownerToken, ports, requireConfig } from "./home.ts";
 
 /** How long one call waits for the core's answer. */
 const CALL_TIMEOUT_MS = 60_000;
@@ -21,7 +19,7 @@ export function where(app: App, target: Target = {}): { port: number; token: str
   const home = target.home ?? homeDir(app.name);
   const token = target.token ?? ownerToken(home, app.name);
   if (!token) throw new CliError(`${app.name} is not set up here. Run \`${app.name} setup\`.`, "not_set_up");
-  return { port: target.port ?? ports(app.name, readConfig(home), app).core, token };
+  return { port: target.port ?? ports(app.name, requireConfig(home), app).core, token };
 }
 
 async function postCore(app: App, path: "/rpc" | "/mcp", body: string, target: Target): Promise<unknown> {
