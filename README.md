@@ -252,7 +252,8 @@ photos rollback --keep-data        # back to the build before, with the data as 
   `--remember` with `--backup` or `--no-backup` settles it for this app's later changes to the tables
   (`[install] backup` in config.toml).
 - `--backup` saves the data whatever the tables do. The kit sees only the store: use it when a build changes
-  what the app keeps in other files in `state`.
+  what the app keeps in other files in `state`. `rollback` then puts all of that data back too;
+  `rollback --keep-data` leaves it as it is now.
 - The first install gives the app its command, and makes it start when you sign in to the computer
   (`--no-startup` leaves that out; `photos startup on` and `off` change it later). On Windows that is a task
   in Task Scheduler, under `Space Monkey`, that runs the app with no window.
