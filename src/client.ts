@@ -15,12 +15,19 @@ export type Target = { home?: string; port?: number; token?: string; page?: { ad
 type App = Named & Pick<AppDef, "port" | "pagePort" | "env" | "configProblem">;
 type Reply = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
 
-/** The core's port and the token to call it with. */
+const notRunning = (app: App) => new CliError(`${titleOf(app)} is not running. Start it with \`${app.name} start\`.`, "not_running");
+
+/**
+ * The core's port and the token to call it with. A port of 0 is one nobody named: a program that calls another
+ * app gives 0 when it does not know that app's usual port, and is told "no_port" when the home names none either.
+ */
 export function where(app: App, target: Target = {}): { port: number; token: string } {
   const home = target.home ?? homeDir(app.name);
   const token = target.token ?? ownerToken(home, app.name);
-  if (!token) throw new CliError(`${titleOf(app)} is not set up here. Run \`${app.name} setup\`.`, "not_set_up");
-  return { port: target.port ?? ports(app.name, requireConfig(home, app), app).core, token };
+  if (!token) throw new CliError(`${titleOf(app)} is not set up here. Run \`${app.name} install\`.`, "not_set_up");
+  const port = target.port ?? ports(app.name, requireConfig(home, app), app).core;
+  if (port === 0) throw new CliError(`No port is known for ${titleOf(app)}: its settings name none. \`${app.name} install\` writes it there.`, "no_port");
+  return { port, token };
 }
 
 async function postCore(app: App, path: "/rpc" | "/mcp", body: string, target: Target): Promise<unknown> {
@@ -35,7 +42,7 @@ async function postCore(app: App, path: "/rpc" | "/mcp", body: string, target: T
     });
   } catch (e) {
     if ((e as Error)?.name === "TimeoutError") throw timedOut();
-    throw new CliError(`${titleOf(app)} is not running. Start it with \`${app.name} serve\`.`, "not_running");
+    throw notRunning(app);
   }
   if (res.status === 401) throw new CliError(`Whatever answers on port ${port} did not accept the token. Is it another app's core?`, "token");
   if (path === "/mcp" && res.status === 202) return null;
@@ -52,7 +59,8 @@ export const mcpMessage = (app: App, body: string, target: Target) =>
 
 /**
  * Calls `method` on the app's core over `POST /rpc` on this machine. A refusal from the core is a `CliError`
- * with its sentence and code; a core that is not there is "not_running". The token is never put in an error.
+ * with its sentence and code. Where there is no core to ask, the code says why: "not_set_up" (the app has no home
+ * here), "no_port" (nothing names its port) or "not_running". The token is never put in an error.
  */
 export async function call<T>(app: App, method: string, params: object = {}, target: Target = {}): Promise<T> {
   if (target.page !== undefined) return pageCall<T>(app, target.page, method, params);
@@ -142,7 +150,7 @@ export function events(app: App, target: Target = {}): Promise<WebSocket> {
     });
   }
   const { port, token } = where(app, target);
-  return socket(`ws://127.0.0.1:${port}/events`, token, async () => new CliError(`${titleOf(app)} is not running. Start it with \`${app.name} serve\`.`, "not_running"));
+  return socket(`ws://127.0.0.1:${port}/events`, token, async () => notRunning(app));
 }
 
 /**

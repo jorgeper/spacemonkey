@@ -11,10 +11,12 @@
 - An app's `permissions.person` is handed where the app is and who administers it (`person(db, id, at)`), as `resources` and `facts` are, so an app whose people depend on either no longer asks `installation()` for them first.
 - A method can be kept to the app's administrator: `who: ["administrator"]`. The owner and the administrator may call it and no other member may, the kit checks it with the rest of `who`, and `api.json` and Administration's Interfaces show it (`ADMINISTRATOR` from `spacemonkey` is the word). Before, a setting's method had to be open to every member and check for the administrator itself. An app with such a method changes its `who` and drops the check (a change `checkApi` reports as a break, which it is for the other members).
 - An app can say what is wrong in its own section of `config.toml`: `configProblem(config)` in its definition answers a few words, or null. The kit then refuses as it does for a file it cannot read: `help`, `version`, `setup`, `stop` and `startup` run, and every other command names the file, says what is wrong and changes nothing. `start`, `open` and `call` refuse the same way from code. An app that kept its own copy of that list of commands, and printed the refusal itself, removes both; `spacemonkey check` finds such a copy (`own-refusal`).
+- An app that calls another with `call` or `events` is told when that app's port is not known, with the code `no_port`. Before, that was said as `not_running`. The README says how one app calls another.
 - On macOS an app can start when you sign in: `startup on` and `off`, and by default on the first install. Built, and not yet tried on a Mac.
 
 ### Fixed
 
+- What is said when an app is not running or not set up names the commands people use, `photos start` and `photos install`, where it named `photos serve` and `photos setup`. An app whose tests hold the old sentences changes them.
 - `install --plan` no longer says `startup: true` where the app cannot start at sign-in, such as in a home that is not the usual one. `whyNoStartup` says why.
 - `install --backup` saves the data whatever the store's tables do. Before, it saved nothing unless they changed, so an app that keeps files of its own in `state` could not ask for a copy. With no data there yet, it says that none is saved.
 - An install that only adds the kit's own tables to the store counts as a change to it: the plan says `database: "changes"`, and the data is saved first. Before, a store made by an older kit got new tables with nothing saved.

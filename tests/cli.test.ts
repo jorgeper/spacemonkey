@@ -123,9 +123,9 @@ test("a token made on the command line is printed once and works", async () => {
 test("with no core running, or no setup, it says what to run", async () => {
   app.stop();
   expect(await cli("album", "list")).toBe(1);
-  expect(err.pop()).toBe("albums is not running. Start it with `albums serve`.");
+  expect(err.pop()).toBe("albums is not running. Start it with `albums start`.");
   expect(await run(albums, ["album", "list"], io, { home: tmpEmptyDir() })).toBe(1);
-  expect(err.pop()).toContain("albums setup");
+  expect(err.pop()).toBe("albums is not set up here. Run `albums install`.");
 });
 
 // Unix mode bits carry no access information on Windows. Read the actual

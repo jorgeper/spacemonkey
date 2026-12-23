@@ -8,6 +8,7 @@ import { buildWords, KIT_VERSION, lookVersion, readBuild } from "../src/build.ts
 import { run } from "../src/cli.ts";
 import { call, events } from "../src/client.ts";
 import { type AppDef, checkDef, Core, describe } from "../src/core.ts";
+import { CliError } from "../src/errors.ts";
 import { adminLogin, asInstaller, ensureInstaller, ensureToken, installation, installer, installerOf, loadConfig, network, paths, setConfig } from "../src/home.ts";
 import { type Caller, method } from "../src/methods.ts";
 import { open, start } from "../src/serve.ts";
@@ -738,7 +739,7 @@ test("an app is called by its title where people read it, and by its name where 
   const said: string[] = [];
   const cli = (on: AppDef, ...args: string[]) => run(on, args, { out: (s) => void said.push(s), err: (s) => void said.push(s) }, { home });
   await cli(def, "note", "list");
-  expect(said.pop()).toBe("Field <Notes> is not set up here. Run `notes setup`.");
+  expect(said.pop()).toBe("Field <Notes> is not set up here. Run `notes install`.");
   await cli(def, "setup");
   expect(said.pop()).toStartWith(`Field <Notes> is set up in ${home}.`);
   expect(said).toEqual([]);
@@ -751,6 +752,29 @@ test("an app is called by its title where people read it, and by its name where 
   // With no title, the name is all there is to call it.
   await cli(notes(), "stop");
   expect(said.pop()).toBe("notes is not running.");
+});
+
+test("a program that calls another app is told which of three things keeps it from answering", async () => {
+  // It knows the other app by its name only: 0 is a port it does not know.
+  const other = { name: "photos", title: "Photo Box", port: 0 };
+  const asked = async (home: string) => {
+    const refusals = [await call(other, "about", {}, { home }).catch((e) => e), await (async () => events(other, { home }))().catch((e) => e)];
+    for (const e of refusals) expect(e).toBeInstanceOf(CliError);
+    expect(refusals[1]).toMatchObject({ code: refusals[0].code, message: refusals[0].message });
+    return { code: refusals[0].code, message: refusals[0].message };
+  };
+
+  const home = tmpHome();
+  expect(await asked(home)).toEqual({ code: "not_set_up", message: "Photo Box is not set up here. Run `photos install`." });
+  ensureToken(home, "photos");
+  expect(await asked(home)).toEqual({ code: "no_port", message: "No port is known for Photo Box: its settings name none. `photos install` writes it there." });
+
+  // A port the home names, that nothing listens on: one that was free a moment ago.
+  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+  const free = probe.port;
+  probe.stop(true);
+  writeFileSync(join(home, "config.toml"), `[core]\nport = ${free}\n`);
+  expect(await asked(home)).toEqual({ code: "not_running", message: "Photo Box is not running. Start it with `photos start`." });
 });
 
 test("what a core with an older kit says of itself, with no title, is shown by its name", () => {
