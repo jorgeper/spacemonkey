@@ -39,7 +39,7 @@ They read this table. Change a row by hand when it is wrong.
 
 | | |
 |---|---|
-| Worktrees | `../__name__-work/<slug>` (beside the main checkout), on the branch `work/<slug>` |
+| Worktrees | `../../src-worktrees/__name__/<slug>` (beside the folder the clones are in), on the branch `work/<slug>` |
 | After making a worktree | `bun install --frozen-lockfile` |
 | Check a change | `bun run typecheck`, then the nearest test file |
 | Check before landing | `bun run typecheck`, then `bun test`, then `bun run standard` |

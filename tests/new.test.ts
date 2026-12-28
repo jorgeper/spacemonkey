@@ -29,7 +29,7 @@ test("a new app is whole: what its repo says about itself, its icons, and the lo
   expect(pkg.dependencies.tofu).toBe(kit.dependencies.tofu);
   expect(pkg.scripts.standard).toBe("spacemonkey check");
   expect(read(dir, "AGENTS.md")).toContain("node_modules/spacemonkey/RULES.md");
-  expect(read(dir, "AGENTS.md")).toContain("| Worktrees | `../photo-box-work/<slug>`");
+  expect(read(dir, "AGENTS.md")).toContain("| Worktrees | `../../src-worktrees/photo-box/<slug>`");
   expect(read(dir, "CLAUDE.md")).toBe("@AGENTS.md\n");
   expect(read(dir, "CHANGELOG.md")).toContain("## Unreleased");
   expect(read(dir, "README.md")).toStartWith("# Photo Box\n");

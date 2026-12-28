@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- A new app's `AGENTS.md` puts its worktrees in `src-worktrees/<app>/`, one folder beside the one the clones are in, and no longer in a `<app>-work` folder beside the app. An app that is there already keeps its own row.
+
 ## 0.15.0 - 2026-12-23
 
 ### Added
