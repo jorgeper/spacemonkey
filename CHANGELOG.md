@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.16.0 - 2026-12-28
+
 ### Added
 
 - The administrator can remove a connected app, on the app's own page in Administration or with `photos admin change '{"op":"removeClient","name":"?"}'`. It is signed out for everyone and forgotten. Before, an app could be edited and never taken away.
