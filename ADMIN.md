@@ -37,7 +37,7 @@ export const def: AppDef = {
 Use HTTPS or 127.0.0.1 for a private trial. Only a trusted proxy may supply identity
 headers. Never publish serve --as. Recover by changing the installation identity and restarting.
 
-Every app has Administration, with or without this. Its sections are in a column at the side: "Who can do
+Every app has Administration, with or without this. Its first page has a row for each section: "Who can do
 what" (People, Roles, what the app lets you manage, Sign-in), "Other apps (OAuth)" (Connected apps, Address
 for apps) and "This app" (Activity, Methods, About). An app that declares no permissions has Sign-in,
 Activity, Methods and About, and its administrator is the person who installed it (see "What every app has"

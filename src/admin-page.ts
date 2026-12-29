@@ -9,19 +9,9 @@ main.t-page :is(section,details){padding:1rem;border:1px solid var(--t-hair);bor
 main.t-page :is(summary,label){cursor:pointer}main.t-page label{display:block}
 main.t-page :is(pre,[role=status]){white-space:pre-wrap}main.t-page :is(input,select){max-width:100%}`;
 
-// Administration: its sections in a column at the side, as Tofu has it in Settings, and the open one beside it. On
-// a narrow screen the column is the first page, and a section opens in its place.
-const ADMINISTRATION = `.adm{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100dvh}
-.adm:has(>.adm-page:only-child){display:block}
-.adm-nav{position:sticky;top:0;height:100dvh;overflow-y:auto;padding:var(--t-4) var(--t-2);border-right:.5px solid var(--t-hair)}
-.adm-top{padding:0 var(--t-3) var(--t-4)}
-.adm-top b{display:block;font:var(--t-title-weight) var(--t-text-lg)/1.3 var(--t-font-title);letter-spacing:-.02em}
-.adm-nav .t-group{margin-bottom:var(--t-4)}.adm-nav .t-group-title{padding:0 var(--t-3)}.adm-nav .t-group-body{background:none}
-.adm-nav .t-row{min-height:max(var(--t-tap),calc(40px * var(--t-density)));padding:calc(6px * var(--t-density)) var(--t-3);border-radius:var(--t-r-md)}
-.adm-nav .t-row::before,.adm-nav .t-chev{display:none}.adm-nav .t-row[aria-current=page]{background:var(--t-raised)}
-.adm-page{width:100%;max-width:var(--t-col);margin:0 auto;padding:var(--t-5);overflow-wrap:anywhere}
+// Administration: a first page with a row for each of the others, as Settings has on a phone, and one page at a time.
+const ADMINISTRATION = `.adm-page{width:100%;max-width:var(--t-col);margin:0 auto;padding:var(--t-5);overflow-wrap:anywhere}
 .adm-back{display:inline-flex;align-items:center;gap:var(--t-1);min-height:var(--t-tap);color:var(--t-link);font-size:var(--t-text-md);text-decoration:none}
-.adm-back.narrow{display:none}
 .adm-back>svg{width:1.3em;height:1.3em;flex:none;margin-left:-.35em}.adm-page .t-tile>svg{width:60%;height:60%}
 .adm-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--t-2);margin-bottom:var(--t-4)}
 .adm-head h1{flex:1;margin:0;font:var(--t-title-weight) var(--t-text-xl)/1.2 var(--t-font-title);letter-spacing:-.02em;outline:0}
@@ -35,13 +25,7 @@ const ADMINISTRATION = `.adm{display:grid;grid-template-columns:250px minmax(0,1
 .adm-dialog .t-dialog-acts{flex-wrap:wrap}.adm-dialog .t-wait-note{flex-basis:100%;order:-1;margin:0}
 .adm-answer{display:flex;align-items:center;justify-content:space-between;gap:var(--t-3);width:100%}
 @media (max-width:700px){
-.adm{display:block}.adm[data-open] .adm-nav,.adm:not([data-open]) .adm-page:not(:only-child){display:none}
-.adm-nav{position:static;height:auto;padding:var(--t-4);border-right:0}
-.adm-top{padding:0 var(--t-4) var(--t-5)}.adm-top b{font-size:var(--t-text-xl)}
-.adm-nav .t-group-title{padding:0 var(--t-4)}.adm-nav .t-group-body{background:var(--t-surface)}
-.adm-nav .t-row{min-height:max(var(--t-tap),calc(48px * var(--t-density)));padding:var(--t-2) var(--t-4);border-radius:0}
-.adm-nav .t-row+.t-row::before,.adm-nav .t-chev{display:block}.adm-nav .t-row[aria-current=page]{background:none}
-.adm-page{padding:var(--t-4)}.adm-back.narrow{display:inline-flex}
+.adm-page{padding:var(--t-4)}
 .adm-page .t-row.role{flex-wrap:wrap}.adm-page .t-row.role>.t-row-main{flex-basis:100%}
 .adm-dialog .t-wait-note{order:1}
 }`;

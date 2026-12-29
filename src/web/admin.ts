@@ -26,7 +26,7 @@ type Data = {
   clients: Client[]; grants: Grant[]; audit: Row[];
 };
 type View = { title: string; does?: HTMLElement[]; body: Node[] };
-type Page = { key: string; name: string; icon: IconName; draw: (id?: string) => View | undefined };
+type Page = { key: string; name: string; icon: IconName; holds?: string; draw: (id?: string) => View | undefined };
 type Request = { op: string; name: string } & Record<string, unknown>;
 
 const main = document.querySelector("main")!;
@@ -784,17 +784,19 @@ function empty(title: string, words: string): HTMLElement {
 /** The sections there are. An app that declares no permissions has no roles to give, and nothing for another app to be allowed. */
 function sections(): { title: string; pages: Page[] }[] {
   const shared = data.actions.length > 0;
-  const one = (key: string, name: string, glyph: IconName, all: () => View, single?: (id: string) => View | undefined): Page =>
-    ({ key, name, icon: glyph, draw: (id) => (id === undefined ? all() : single?.(id)) });
-  const how = one("sign-in", "Sign-in", "lock", signin);
+  const refused = data.audit.filter((x) => x.reason !== "allowed").length;
+  const one = (key: string, name: string, glyph: IconName, holds: string | number | undefined, all: () => View, single?: (id: string) => View | undefined): Page =>
+    ({ key, name, icon: glyph, holds: holds === undefined ? undefined : String(holds), draw: (id) => (id === undefined ? all() : single?.(id)) });
+  const how = one("sign-in", "Sign-in", "lock", data.provider, signin);
   return [
     { title: "Who can do what", pages: [
-      ...(shared ? [one("people", "People", "users", people, person), one("roles", "Roles", "shield", roles, role)] : []),
-      ...(data.manage ? [one("resources", data.manage, "folder", resources, resource)] : []), ...(shared ? [how] : []),
+      ...(shared ? [one("people", "People", "users", everyone().filter((s) => !isAgent(s)).length, people, person), one("roles", "Roles", "shield", data.roles.length, roles, role)] : []),
+      ...(data.manage ? [one("resources", data.manage, "folder", data.resources.length, resources, resource)] : []), ...(shared ? [how] : []),
     ] },
-    { title: "Other apps (OAuth)", pages: shared ? [one("connected-apps", "Connected apps", "link", apps, app), one("address", "Address for apps", "code", address)] : [] },
+    { title: "Other apps (OAuth)", pages: shared ? [one("connected-apps", "Connected apps", "link", data.clients.length, apps, app), one("address", "Address for apps", "code", undefined, address)] : [] },
     { title: "This app", pages: [
-      ...(shared ? [] : [how]), one("activity", "Activity", "activity", activity), one("methods", "Methods", "terminal", methods, methodPage), one("about", "About", "info", about),
+      ...(shared ? [] : [how]), one("activity", "Activity", "activity", refused ? `${refused} refused` : undefined, activity),
+      one("methods", "Methods", "terminal", undefined, methods, methodPage), one("about", "About", "info", data.version, about),
     ] },
   ].filter((g) => g.pages.length);
 }
@@ -813,34 +815,33 @@ function asked(): { key: string; id?: string } {
 
 const page = el("div", "adm-page");
 
-function draw() {
-  const groups = sections(), pages = groups.flatMap((g) => g.pages);
-  const { key, id } = asked();
-  const wanted = pages.find((p) => p.key === key);
-  const open = wanted ?? (data.actions.length ? pages[0]! : pages.find((p) => p.key === "about")!);
-  const single = wanted && id !== undefined ? open.draw(id) : undefined;
-  const view = single ?? open.draw()!;
-  main.toggleAttribute("data-open", !!wanted);
+/** The first page: a row for each of the others, with what it holds. */
+function front(): View {
+  return {
+    title: "Administration",
+    body: sections().map((g) => settingsGroup(g.title, g.pages.map((p) => {
+      const link = el("a", "t-row", el("span", "t-row-glyph", icon(p.icon)), el("span", "t-row-main", p.name),
+        p.holds !== undefined && el("span", "t-row-value", p.holds), el("span", "t-chev"));
+      link.href = to(p.key);
+      return link;
+    }))),
+  };
+}
 
-  const home = el("a", "adm-back", icon("chevron-left"), data.title);
-  home.href = "./";
-  const nav = el("nav", "adm-nav", el("div", "adm-top", home, el("b", "", "Administration")), ...groups.map((g) => settingsGroup(g.title, g.pages.map((p) => {
-    const link = el("a", "t-row", el("span", "t-row-glyph", icon(p.icon)), el("span", "t-row-main", p.name), el("span", "t-chev"));
-    link.href = to(p.key);
-    if (p === open) link.setAttribute("aria-current", "page");
-    return link;
-  }))));
-  nav.ariaLabel = "Administration";
-  const back = el("a", single ? "adm-back" : "adm-back narrow", icon("chevron-left"), single ? open.name : "Administration");
-  back.href = single ? to(open.key) : "#";
+function draw() {
+  const { key, id } = asked();
+  const open = sections().flatMap((g) => g.pages).find((p) => p.key === key);
+  const single = id === undefined ? undefined : open?.draw(id);
+  const view = single ?? open?.draw() ?? front();
+
+  const back = el("a", "adm-back", icon("chevron-left"), single ? open!.name : open ? "Administration" : data.title);
+  back.href = single ? to(open!.key) : open ? "#" : "./";
   const title = el("h1", "", view.title);
   title.tabIndex = -1;
   const lost = page.contains(document.activeElement);
   page.replaceChildren(back, el("div", "adm-head", title, ...(view.does ?? [])), ...view.body);
-  const at = main.querySelector(".adm-nav")?.scrollTop ?? 0;
-  main.replaceChildren(nav, page);
-  nav.scrollTop = at;
-  document.title = `${view.title} · ${data.title} Administration`;
+  if (!page.isConnected) main.replaceChildren(page);
+  document.title = open ? `${view.title} · ${data.title} Administration` : `${data.title} Administration`;
   if (lost) title.focus({ preventScroll: true });
 }
 
@@ -852,10 +853,20 @@ async function freshen() {
   if (JSON.stringify(data) !== before && !document.querySelector("dialog[open], [data-wait]") && !document.activeElement?.matches("select")) draw();
 }
 
+/** How far down each page was when another was opened from it, so that going back leads to the same row. */
+const places = new Map<string, number>();
+page.addEventListener("click", (event) => {
+  if ((event.target as Element).closest('a[href^="#"]')) places.set(location.hash, scrollY);
+});
+
+let last = location.hash;
+
 addEventListener("hashchange", () => {
+  const up = !location.hash || last.startsWith(location.hash + "/");
+  last = location.hash;
   if (!data) return;
   draw();
-  scrollTo(0, 0);
+  scrollTo(0, up ? places.get(location.hash) ?? 0 : 0);
   page.querySelector("h1")?.focus({ preventScroll: true });
   void freshen();
 });
