@@ -173,6 +173,26 @@ for (const resourcePath of ["/mcp","/rpc"] as const) test(resourcePath+" consent
       expect((await authorize()).status).toBe(400);
     }
     expect((await call("one")).status).toBe(401);
+    // Removed, an app is unknown: a consent on its way is refused, and under the same ID again it has none of what it had.
+    const known={op:"client",name:"brief",redirect:"https://brief.example.net/back",actions:["write"],resources:["one"]};
+    change(known);
+    params.set("client_id","brief");
+    params.set("redirect_uri",known.redirect);
+    const waiting=/name="nonce" value="([^"]+)"/.exec(await (await authorize()).text())![1]!;
+    const agreed=await post("/authorize",{nonce:waiting,action:JSON.stringify(["one","write"])});
+    const given=await (await post("/token",{...body,client_id:"brief",redirect_uri:known.redirect,code:new URL(agreed.headers.get("location")!).searchParams.get("code")!})).json() as {access_token:string};
+    const ask=async()=>(await app.fetch(new Request(origin+resourcePath,{method:"POST",headers:{authorization:"Bearer "+given.access_token},
+      body:JSON.stringify(resourcePath==="/rpc"?{method:"write",params:{book:"one"}}:{jsonrpc:"2.0",id:1,method:"tools/list",params:{}})}))).status;
+    expect(await ask()).toBe(200);
+    const again=/name="nonce" value="([^"]+)"/.exec(await (await authorize()).text())![1]!;
+    change({op:"removeClient",name:"brief"});
+    expect(()=>change({op:"removeClient",name:"brief"})).toThrow("no connected app");
+    expect(await ask()).toBe(401);
+    expect((await authorize()).status).toBe(400);
+    change(known);
+    expect(await ask()).toBe(401);
+    expect((await post("/authorize",{nonce:again,action:JSON.stringify(["one","write"])})).status).toBe(400);
+    expect(app.core.db.query("SELECT revoked FROM sm_grants WHERE client='brief'").all()).toEqual([{revoked:1}]);
     if(resourcePath==="/mcp") expect((await mcp("resources/read",{uri:"ui://notes/write"})).status).toBe(401);
   }finally{app.stop();rmSync(home,{recursive:true,force:true});}
 });

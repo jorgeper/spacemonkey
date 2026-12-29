@@ -92,9 +92,9 @@ function consent(a:Access,c:Caller,req:Request,params:URLSearchParams) {
     <button class="t-btn" name="decline" value="1">Decline</button></div></form>`);
 }
 
-export function html(content:string,status=200) {
+export function html(content:string,status=200,title="Service access",main="t-page t-stack") {
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <link rel="stylesheet" href="./admin.css"><title>Service access</title><body><main class="t-page t-stack">${content}</main></body></html>`,
+    <link rel="stylesheet" href="./admin.css"><title>${esc(title)}</title><body><main class="${main}">${content}</main></body></html>`,
     {status,headers:{...headers,"referrer-policy":status===200?"origin":"no-referrer","content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; font-src 'self' data:"}});
 }
 

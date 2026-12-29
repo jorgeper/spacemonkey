@@ -37,17 +37,21 @@ export const def: AppDef = {
 Use HTTPS or 127.0.0.1 for a private trial. Only a trusted proxy may supply identity
 headers. Never publish serve --as. Recover by changing the installation identity and restarting.
 
-Every app has Administration, with or without this: an app that declares no permissions has its
-Overview with the versions and the build, Interfaces, Audit, Diagnostics and Data, and its administrator is
-the person who installed it (see "What every app has" in the README).
+Every app has Administration, with or without this. Its sections are in a column at the side: "Who can do
+what" (People, Roles, what the app lets you manage, Sign-in), "Other apps (OAuth)" (Connected apps, Address
+for apps) and "This app" (Activity, Methods, About). An app that declares no permissions has Sign-in,
+Activity, Methods and About, and its administrator is the person who installed it (see "What every app has"
+in the README).
 There is one installation administrator, outside roles. The owner retains local recovery
 access. Neither a visitor nor an assigned role can replace the administrator.
 
 In Settings open Administration. Use Roles to make a contributor with read and add.
-In People give the role to a different login on Notes and preview it. In Connected apps
-register an ID and exact HTTPS callback (HTTP on 127.0.0.1 for tests), choose those two
-actions and Notes. Sign in as that person to authorize. Inspect and revoke the grant under
-Connected apps. Use Audit for the last 100 decisions. The local equivalents are
+In People press Give access to give the role to a different login on Notes, then Check access
+on that person's page to see what they may do. In Connected apps press Connect an app: its
+name is the client ID, and the address it sends people back to is its exact HTTPS callback
+(HTTP on 127.0.0.1 for tests). Choose those two actions and Notes. Sign in as that person to
+authorize. The app's own page then shows who let it in, with Revoke for each, and Remove this
+app. Activity has the last 100 decisions. The local equivalents are
 `notes admin inspect` and `notes admin change '<JSON>'`. Examples of requests:
 
 ```json
@@ -55,10 +59,12 @@ Connected apps. Use Audit for the last 100 decisions. The local equivalents are
 {"op":"assign","subject":"ada","name":"Writer","resources":["notes"]}
 {"op":"preview","name":"ada","resources":["notes"]}
 {"op":"client","name":"example","redirect":"https://example.net/back","actions":["read"],"resources":["notes"]}
+{"op":"removeClient","name":"example"}
 ```
 
 Remove takes the same fields as assign. Retire takes a role name, revoke takes the grant ID
-as name. Resource takes name and members for apps with a management adapter. An agent login
+as name. removeClient takes the client ID, signs that app out for everyone and forgets it: what
+people let it do stays revoked, also when an app is connected under the same ID later. Resource takes name and members for apps with a management adapter. An agent login
 starts with agent:. Client limits restrict delegated access independently of role assignments.
 
 ## Creating a resource for yourself
@@ -69,8 +75,8 @@ of built-in roles. The `create` callback must reject existing names, create memb
 the authenticated login, remember the selected role as a ceiling and return the new ID.
 `rolesFor` must return only roles within that ceiling for that creator. Clear the record
 when the membership ends. These callbacks run against the same database as administration.
-Creating the resource and assigning the role are one transaction. People shows how to
-preview, remove or restore these roles. Connected apps still require separate consent.
+Creating the resource and assigning the role are one transaction. Your own page under
+People is where you check, remove or restore these roles. Connected apps still require separate consent.
 
 ## Contract
 

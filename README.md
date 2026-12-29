@@ -180,7 +180,7 @@ setting to all of them; `who: ["administrator"]` keeps it to one. It is not a ro
 administrator by what `identify` calls them, and an app connected in their name is not either. The
 administrator is always a `member`: where an app's `identify` gives that login another role, nobody on the page
 is the administrator, and such a method is the owner's alone. `api.json` and
-Administration's Interfaces show the word as they show the others.
+Administration's Methods show the word as they show the others.
 
 ## Two ports
 

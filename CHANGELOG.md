@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- The administrator can remove a connected app, on the app's own page in Administration or with `photos admin change '{"op":"removeClient","name":"?"}'`. It is signed out for everyone and forgotten. Before, an app could be edited and never taken away.
+
 ### Changed
 
+- Administration is arranged anew. Its sections are in a column at the side, in three groups: "Who can do what", "Other apps (OAuth)" and "This app". Each person, role, connected app and method has a page of its own, with what can be done to it there: a role is given and taken away on the person's page, and an app is revoked for one person or removed on the app's page. On a phone the column comes first and a section opens in its place. Interfaces is called Methods, Audit is Activity, and Diagnostics and Data are in About; links to the old places still work. An app changes nothing for this.
 - A new app's `AGENTS.md` puts its worktrees in `src-worktrees/<app>/`, one folder beside the one the clones are in, and no longer in a `<app>-work` folder beside the app. An app that is there already keeps its own row.
 
 ### Fixed

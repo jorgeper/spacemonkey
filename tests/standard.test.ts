@@ -101,6 +101,11 @@ test("an app that declares no permissions still has Administration, for the pers
     expect(me.result).toMatchObject({ kind: "person", id: installer(), role: "member", administrator: true, administration: "/admin" });
     const admin = await app.fetch(new Request(`${LOCAL}/admin`, { headers: { cookie } }));
     expect(admin.status).toBe(200);
+    expect(await admin.text()).toContain("<title>Administration</title>");
+    const script = await app.fetch(new Request(`${LOCAL}/admin.js`, { headers: { cookie } }));
+    expect(script.headers.get("content-type")).toContain("javascript");
+    const code = await script.text();
+    for (const words of ["Who can do what", "Other apps (OAuth)", "Remove this app"]) expect(code).toContain(words);
     const seen = await (await app.fetch(rpc(LOCAL, "admin.inspect", { cookie }))).json();
     expect(seen.result).toMatchObject({ service: "notes", version: "2.1.0", kit: KIT_VERSION, provider: "Sign-in link", administrator: installer(), actions: [] });
     expect(seen.result.build).toBeString();

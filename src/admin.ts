@@ -8,7 +8,7 @@ import { titleOf } from "./home.ts";
 
 const text=z.string().trim().min(1).max(160).regex(/^[^\p{C}]+$/u);
 const change=z.object({
-  op:z.enum(["createForMe","resource","role","retire","assign","remove","client","editClient","revoke","preview"]),
+  op:z.enum(["createForMe","resource","role","retire","assign","remove","client","editClient","removeClient","revoke","preview"]),
   name:text, role:text.optional(), actions:z.array(text).default([]), resources:z.array(text).default([]),
   members:z.array(text).default([]), subject:text.optional(), redirect:z.string().url().optional()
 });
@@ -36,20 +36,39 @@ function creatorRoles(a:Access,c:Caller,r?:Resource) {
   });
 }
 
+/** Ends all a connected app holds: its tokens, a consent or a code still on its way, and what each person let it do. */
+function signOut(a:Access,client:string) {
+  a.db.run("DELETE FROM sm_credentials WHERE json_extract(payload,'$.client')=?",[client]);
+  a.db.run("UPDATE sm_grants SET revoked=1 WHERE client=?",[client]);
+}
+
+/** What the app calls the people it knows, by login: only those whose name is not their login. */
+function names(a:Access,logins:string[]) {
+  return Object.fromEntries([...new Set(logins)].flatMap(login=>{
+    const name=a.person(login)?.name;
+    return name && name!==login?[[login,name]]:[];
+  }));
+}
+
 function inspect(a:Access,c:Caller) {
   const {db,spec,core}=a;
   const about=core.about();
+  const resources=a.resources().filter(x=>!x.localOnly).map(r=>({...r,myRoles:creatorRoles(a,c,r)}));
+  const assignments=db.query<{subject:string;role:string;resource:string},[]>("SELECT * FROM sm_assign").all();
+  const grants=db.query<{subject:string},[]>("SELECT id,subject,client,limits,used,revoked FROM sm_grants").all();
   return {
     service:core.def.name, title:titleOf(core.def), version:core.def.version, actor:actor(c), provider:spec.provider,
     kit:about.kit, look:about.look, build:buildWords(about.build), network:about.network, administrator:spec.admin,
     storage:core.def.store===undefined?"Default SQLite store in the app home":"App-defined store",
     backup:core.def.backup==="state"?"State folder":"No state-folder backup declared",
     origin:a.origin, resourcePath:spec.resourcePath, manage:spec.manage?.label, singleOwner:spec.manage?.singleOwner, creatorRoles:creatorRoles(a,c),
-    resources:a.resources().filter(x=>!x.localOnly).map(r=>({...r,myRoles:creatorRoles(a,c,r)})), ...a.catalog(),
+    resources, ...a.catalog(),
+    names:names(a,[spec.admin,...resources.flatMap(r=>r.members??[]),...grants.map(g=>g.subject),
+      ...assignments.filter(x=>x.subject.startsWith("person:")).map(x=>x.subject.slice(7))].filter(Boolean)),
     roles:db.query("SELECT * FROM sm_roles").all(),
-    assignments:db.query("SELECT * FROM sm_assign").all(),
+    assignments,
     clients:db.query("SELECT * FROM sm_clients").all(),
-    grants:db.query("SELECT id,subject,client,limits,used,revoked FROM sm_grants").all(),
+    grants,
     audit:db.query("SELECT * FROM sm_audit ORDER BY rowid DESC LIMIT 100").all()
   };
 }
@@ -123,12 +142,17 @@ function apply(a:Access,c:Caller,input:string) {
         if(!saved) invalid();
         if(saved.redirect===redirect && saved.limits===limits) return {ok:true};
         // A pending consent or code must not survive a change to its registration.
-        db.run("DELETE FROM sm_credentials WHERE json_extract(payload,'$.client')=?",[name]);
-        db.run("UPDATE sm_grants SET revoked=1 WHERE client=?",[name]);
+        signOut(a,name);
         db.run("UPDATE sm_clients SET redirect=?,limits=? WHERE id=?",[redirect,limits,name]);
       }
       break;
     }
+    case "removeClient":
+      if(!db.query("SELECT 1 FROM sm_clients WHERE id=?").get(name)) throw new RpcError("invalid","There is no connected app with this ID.");
+      // What people let it do stays, revoked: an app registered under the same ID later gets none of it back.
+      signOut(a,name);
+      db.run("DELETE FROM sm_clients WHERE id=?",[name]);
+      break;
     case "revoke": db.run("UPDATE sm_grants SET revoked=1 WHERE id=?",[name]);break;
   }
   a.audit(c,op,name,"allowed");

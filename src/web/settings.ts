@@ -90,7 +90,7 @@ function administration(at: string): Node {
   const link = el("a", "t-row");
   link.href = at;
   link.append(el("span", "t-row-main", "Open Administration"), el("span", "t-chev"));
-  return settingsGroup(undefined, [link], "Who may do what, the apps connected to this one, the audit and diagnostics. Only you, as the administrator, see this.");
+  return settingsGroup(undefined, [link], "Who may do what, the apps connected to this one, what was done and how it runs. Only you, as the administrator, see this.");
 }
 
 async function signOut(): Promise<void> {
@@ -111,7 +111,7 @@ export async function settings(options: AppSettings = {}): Promise<Settings> {
     pages: [
       page("Appearance", "palette", "Theme", appearance),
       page("About", "info", about.version === null ? buildWords(about.build) : `Version ${about.version}`, () => aboutPage(name, about)),
-      ...(me.administration === undefined ? [] : [page("Administration", "shield", "Audit, diagnostics, permissions", () => administration(me.administration!))]),
+      ...(me.administration === undefined ? [] : [page("Administration", "shield", "People, connected apps, activity", () => administration(me.administration!))]),
     ],
   };
   return new Settings({
