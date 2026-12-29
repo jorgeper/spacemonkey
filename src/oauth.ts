@@ -95,7 +95,7 @@ function consent(a:Access,c:Caller,req:Request,params:URLSearchParams) {
 export function html(content:string,status=200,title="Service access",main="t-page t-stack") {
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <link rel="stylesheet" href="./admin.css"><title>${esc(title)}</title><body><main class="${main}">${content}</main></body></html>`,
-    {status,headers:{...headers,"referrer-policy":status===200?"origin":"no-referrer","content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; font-src 'self' data:"}});
+    {status,headers:{...headers,"referrer-policy":status===200?"origin":"no-referrer","content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; font-src 'self' data:; img-src 'self' data:"}});
 }
 
 function approve(a:Access,c:Caller,req:Request,p:URLSearchParams) {

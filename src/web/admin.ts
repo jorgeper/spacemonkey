@@ -36,8 +36,9 @@ let data: Data;
 
 /** The address is relative: an app can be served under a path of its own. */
 async function rpc<T>(method: string, params = {}): Promise<T> {
-  const res = await fetch("./rpc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method, params }) });
-  const said = await res.json();
+  const res = await fetch("./rpc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method, params }) }).catch(() => null);
+  const said = await res?.json().catch(() => null);
+  if (!said) throw Error("The app did not answer. Check that it is running, then try again.");
   if (!said.ok) throw Error(said.error.message);
   return said.result;
 }
@@ -315,7 +316,7 @@ function person(subject: string): View {
       act(b, [{ op: "remove", subject, name: x.role, resources: [r.id] }], `${name} is no longer ${x.role} in ${r.label}.`)));
     return line;
   });
-  const add = el("button", "t-row add", icon("add"), el("span", "t-row-main", "Add a role"));
+  const add = el("button", "t-row add", el("span", "t-row-glyph", icon("add")), el("span", "t-row-main", "Add a role"));
   add.type = "button";
   add.addEventListener("click", () => give(subject));
   const canAdd = data.resources.some((r) => rolesFor(subject, r).length);
@@ -631,7 +632,9 @@ function editApp(c?: Client) {
     may.node, where.node,
     ...(c && live(c.id).length ? [el("p", "t-dialog-body", "Saving a change signs it out for everyone. They let it in again.")] : []),
   ], c ? "Save" : "Connect", async () => {
-    const name = c?.id ?? id.value.trim();
+    const name = c?.id ?? id.value.trim(), at = new URL(back.value.trim());
+    if (at.protocol !== "https:" && at.hostname !== "127.0.0.1") throw Error("The address has to start with https://.");
+    if (!c && data.clients.some((x) => x.id === name)) throw Error("There is already an app with this name.");
     await send({ op: c ? "editClient" : "client", name, redirect: back.value.trim(),
       actions: some(may.values(), "Choose at least one thing it may do."), resources: some(where.values(), "Choose at least one thing it may do that in.") });
     return { said: c ? `Saved ${name}.` : `${name} is known now. Go back to it to sign in.`, go: to("connected-apps", name) };
@@ -748,7 +751,7 @@ function methodPage(name: string): View | undefined {
       note(m.about),
       details("How it is called", [
         ["Command line", `${data.service} ${m.cli}`, "mono"], ["Over HTTP", m.name, "mono"], m.tool ? ["Tool for agents", m.tool, "mono"] : undefined,
-        ["From connected apps", m.remote ? "Yes" : "No"], ["Who may", m.who.map((w) => WHO[w] ?? w).join(", ")],
+        ["From connected apps", m.remote ? "Yes" : "No"], ["Who may", list(m.who.map((w) => WHO[w] ?? w))],
         m.actions.length ? ["Needs", mayWords(m.actions)] : undefined,
       ]),
       ...(allowing.length ? [items("Roles that may", allowing.map((r) => item(to("roles", r.name), r.name, "")))] : []),
@@ -757,6 +760,8 @@ function methodPage(name: string): View | undefined {
   };
 }
 
+const NETWORKS: Record<string, string> = { local: "This computer only", tailscale: "Tailscale", "dev-tunnel": "Dev Tunnel" };
+
 function about(): View {
   return {
     title: "About",
@@ -764,7 +769,7 @@ function about(): View {
     body: [
       note(chip("Running", "ok")),
       details("Versions", [[data.title, data.version || "No version"], ["Space Monkey", data.kit], data.look ? ["Tofu", data.look] : undefined, ["Build", data.build]]),
-      details("Where it runs", [["Address", data.origin || location.origin, "mono wide"], ["Network", data.network]]),
+      details("Where it runs", [["Address", data.origin || location.origin, "mono wide"], ["Network", NETWORKS[data.network] ?? data.network]]),
       details("Data", [["Kept in", data.storage], ["Backed up", data.backup]]),
     ],
   };

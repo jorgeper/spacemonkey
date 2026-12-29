@@ -22,6 +22,7 @@ const ADMINISTRATION = `.adm{display:grid;grid-template-columns:250px minmax(0,1
 .adm-page{width:100%;max-width:var(--t-col);margin:0 auto;padding:var(--t-5);overflow-wrap:anywhere}
 .adm-back{display:inline-flex;align-items:center;gap:var(--t-1);min-height:var(--t-tap);color:var(--t-link);font-size:var(--t-text-md);text-decoration:none}
 .adm-back.narrow{display:none}
+.adm-back>svg{width:1.3em;height:1.3em;flex:none;margin-left:-.35em}.adm-page .t-tile>svg{width:60%;height:60%}
 .adm-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--t-2);margin-bottom:var(--t-4)}
 .adm-head h1{flex:1;margin:0;font:var(--t-title-weight) var(--t-text-xl)/1.2 var(--t-font-title);letter-spacing:-.02em;outline:0}
 .adm-note{margin:0 0 var(--t-4);color:var(--t-muted);font-size:var(--t-text-md)}
@@ -30,6 +31,7 @@ const ADMINISTRATION = `.adm{display:grid;grid-template-columns:250px minmax(0,1
 .adm-schema summary{cursor:pointer}.adm-schema pre{overflow-x:auto;font-size:var(--t-text-sm)}
 .adm-ticks{display:flex;flex-direction:column;align-items:flex-start;gap:var(--t-2);margin-top:var(--t-4)}
 .adm-dialog{max-height:calc(100dvh - 2 * var(--t-4));overflow-y:auto}.adm-dialog .t-dialog-body{margin-top:var(--t-3)}
+.adm-dialog :is(.t-input,.t-select){border:1px solid var(--t-hair)}
 .adm-dialog .t-dialog-acts{flex-wrap:wrap}.adm-dialog .t-wait-note{flex-basis:100%;order:-1;margin:0}
 .adm-answer{display:flex;align-items:center;justify-content:space-between;gap:var(--t-3);width:100%}
 @media (max-width:700px){
