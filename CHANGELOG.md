@@ -6,6 +6,10 @@
 
 - A new app's `AGENTS.md` puts its worktrees in `src-worktrees/<app>/`, one folder beside the one the clones are in, and no longer in a `<app>-work` folder beside the app. An app that is there already keeps its own row.
 
+### Fixed
+
+- On Windows, an app started by `install`, `start`, `restart`, `rollback` or `network` goes on when the terminal, the tab or the agent's session it was started from is closed. Before, a terminal that ends all that was started in it when it closes ended the app too, with its tailnet node or its tunnel and with nothing in the log. Where Windows does not let the app be started outside the terminal, the command says that it stops with it. An app that is running already keeps the fault until it is started again by a kit that has this: move its pin and install it, or restart it once it is installed.
+
 ## 0.15.0 - 2026-12-23
 
 ### Added

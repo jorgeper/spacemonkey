@@ -263,7 +263,7 @@ export async function run(def: AppDef, args: readonly string[], given: Io, targe
       return 0;
     }
     if (first === "install" || first === "rollback" || first === "start" || first === "stop" || first === "restart" || first === "startup" || first === "network") {
-      const sys = system ?? realSys(home, def.name);
+      const sys = system ?? realSys(home, def.name, io.err);
       if (first === "network") return await networkCommand(def, home, rest, io, sys);
       if (first === "install") return await install(def, home, rest, io, sys);
       if (first === "rollback") return await rollback(def, home, rest, io, sys);

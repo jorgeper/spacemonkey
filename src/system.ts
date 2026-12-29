@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { inJob, startApart } from "./apart.ts";
 import { systemProc, type ProcInfo } from "./lock.ts";
 
 /** What a program that was run to its end said. */
@@ -23,7 +24,7 @@ export type Sys = {
   binDir: string | null;
   /** Runs `argv` to its end, never through a shell. A program that is not there answers with code 127. */
   run(argv: string[], opts?: { cwd?: string; env?: Record<string, string | undefined>; timeout?: number }): Ran;
-  /** Starts `argv` on its own, with no window, what it says appended to `logFile`. Its process id. */
+  /** Starts `argv` on its own, with no window, what it says appended to `logFile`. Its process id. See `realSys` for how long it goes on. */
   spawnDetached(argv: string[], cwd: string, logFile: string, env?: Record<string, string>): number;
   alive(pid: number): boolean;
   /** What the process `pid` runs: null when it is gone, or could not be read. */
@@ -76,9 +77,20 @@ function commandFolder(bun: string): string | null {
   return own.find((dir) => existsSync(dir) && onPath.some((p) => samePath(p, dir))) ?? null;
 }
 
-/** The computer itself. `home` and `name` decide whether the app gets a command. */
-export function realSys(home: string, name: string): Sys {
+/**
+ * The computer itself. `home` and `name` decide whether the app gets a command. With `tied`, what is started
+ * detached goes on when the terminal it was started from closes, and `tied` is handed the sentence to say when
+ * that could not be had. Without it, it ends with that terminal where the terminal ends all that is in it: as
+ * it should for what runs beside a core that ends there too.
+ */
+export function realSys(home: string, name: string, tied?: (line: string) => void): Sys {
   const bun = Bun.which("bun") ?? process.execPath;
+  // Said once, however many programs a command starts.
+  let told = false;
+  const sayTied = (why: string) => {
+    if (!told) tied?.(`Windows ends what was started here when this terminal closes: it could not be started outside it (${why}). To have it go on, stop it and start it from another terminal.`);
+    told = true;
+  };
   return {
     platform: process.platform,
     bun,
@@ -101,12 +113,24 @@ export function realSys(home: string, name: string): Sys {
     },
     spawnDetached(argv, cwd, logFile, env = {}) {
       mkdirSync(dirname(logFile), { recursive: true });
+      let why = "";
+      // Not known counts as in one: starting apart does no harm where it was not needed.
+      if (tied !== undefined && process.platform === "win32" && inJob(process.pid) !== false) {
+        const started = startApart(bun, argv, cwd, logFile, { ...process.env, ...env });
+        if ("pid" in started) {
+          if (inJob(started.pid) === true) sayTied("Windows still holds it to something that can end it");
+          return started.pid;
+        }
+        why = started.why;
+      }
       const fd = openSync(logFile, "a");
       try {
         const child = spawn(argv[0]!, argv.slice(1), { cwd, env: { ...process.env, ...env }, stdio: ["ignore", fd, fd], detached: true, windowsHide: true });
         child.on("error", () => {});
         child.unref();
         if (child.pid === undefined) throw new Error(`${argv[0]} could not be run.`);
+        // A job may let go of what is started in it: said only of a program that is still in one.
+        if (why !== "" && inJob(child.pid) !== false) sayTied(why);
         return child.pid;
       } finally {
         closeSync(fd);

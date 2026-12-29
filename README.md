@@ -271,7 +271,9 @@ photos rollback --keep-data        # back to the build before, with the data as 
 - An app's ports come from its name when it is made. When another program has them on a computer, installing
   moves the app to the next free pair and writes them in config.toml.
 - `photos start`, `stop` and `restart` are the installed app in the background; what it says goes to
-  `logs/serve.log`.
+  `logs/serve.log`. It goes on when the terminal it was started from is closed, also on Windows, where a
+  terminal may end all that was started in it: the app is started outside it, and where Windows does not allow
+  that, the command says that the app stops with the terminal. `photos serve` is in the terminal and ends with it.
 - Stopping asks the core to stop and gives it thirty seconds. An app with something of its own to close (a
   second store, say) gives it back from `started` as a function; when that answers with a promise, the core
   waits for it before it closes the store and ends.
