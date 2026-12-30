@@ -502,6 +502,17 @@ The host sends the sandboxed view the tool result. For a successful tool with a 
 is the method's object, or `{ value: result }` for arrays, scalars and null. The usual text or formatted
 JSON still works in hosts without views. Errors and tools without `ui` keep their text-only answers.
 
+## The plugin
+
+This repo also holds a plugin, `spacemonkey`, for Claude Code, Copilot CLI and Codex, in [`plugin/`](plugin/).
+It is for a session that works in an app's repo, and has one skill: iconography, which draws the app's icons
+in the family's style, the colour one for launchers and home screens and the one-ink one for trays and menu
+bars. [`plugin/README.md`](plugin/README.md) says how it is used, and how it is installed, also from a clone
+of the kit you already have.
+
+The plugin is not in the package an app installs (`node_modules/spacemonkey`), and an app without it lacks
+nothing: its icons stay the ones drawn from its name.
+
 ## Where things are kept
 
 | | |

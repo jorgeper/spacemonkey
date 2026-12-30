@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- The kit's repo holds a plugin, `spacemonkey`, for Claude Code, Copilot CLI and Codex, in `plugin/`. It has one skill, iconography: it draws an app's icons in the family's style, the colour one for launchers and home screens and the one-ink one for trays and menu bars. `plugin/README.md` says how it is used and installed, also from a clone of the kit. It is not part of the package an app installs, and nothing changes for an app without it.
+
 ## 0.16.0 - 2026-12-28
 
 ### Added

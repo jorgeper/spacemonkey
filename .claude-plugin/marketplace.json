@@ -1,0 +1,11 @@
+{
+  "name": "spacemonkey",
+  "owner": { "name": "jorgeper" },
+  "plugins": [
+    {
+      "name": "spacemonkey",
+      "source": "./plugin",
+      "description": "For a repo that holds a Space Monkey app: draws the app's icons in the family's style."
+    }
+  ]
+}
